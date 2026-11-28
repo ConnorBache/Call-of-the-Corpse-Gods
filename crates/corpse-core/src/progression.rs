@@ -63,6 +63,18 @@ pub fn definition(id: &str) -> Option<&'static Ability> {
 pub fn definition_for_revision(revision:f64,id:&str)->Option<&'static Ability> {
     catalog_for_revision(revision).iter().find(|a|a.id==id)
 }
+/// Project live metadata without changing historical ability identities.
+pub fn definition_for_run(run: &Run, id: &str) -> Option<&'static Ability> {
+    if id == crate::soul_stone::ID && crate::soul_stone::current(run) {
+        static SOUL: std::sync::OnceLock<Ability> = std::sync::OnceLock::new();
+        return Some(SOUL.get_or_init(|| Ability {
+            id: id.into(), god_id: 10., name: "Soul Stone".into(),
+            description: "Other abilities and amulets use this abilities energy before using your own. It has 50 energy, and items that replenish your main energy also replenish this ability's energy.".into(),
+            flags: vec!["passive".into()],
+        }));
+    }
+    definition_for_revision(run.simulation_revision.value_or(29.), id)
+}
 /// O(A*O + description bytes and tag overlap), A catalog entries and O owned IDs,
 /// plus string-comparison bytes; same allocation/scan shape as legacy weighting.
 /// The old branch invokes the unchanged legacy function, preserving exact arithmetic.
@@ -274,9 +286,7 @@ pub fn choose_offer(r: &mut Run, id: &str) -> Result<bool, crate::engine::Engine
         {
             return Err(crate::engine::EngineError(format!("learning ability {id}")));
         }
-        let a = catalog_for_revision(r.simulation_revision.value_or(29.0))
-            .iter()
-            .find(|a| a.id == id)
+        let a = definition_for_run(r, id)
             .ok_or_else(|| crate::engine::EngineError(format!("unknown ability {id}")))?;
         if crate::revision50::enabled(r) {
             crate::revision50_ability_energy::acquire_for_revision(&mut r.player, &[id.into()], r.simulation_revision.value_or(29.))

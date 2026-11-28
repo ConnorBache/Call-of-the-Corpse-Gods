@@ -476,7 +476,7 @@ fn telepathic_for_owner(r: &Run, p: &Actor, target: &Actor, origins: &[&Actor]) 
         && crate::borge::is_marked_target(r,target) && crate::dreamwalking::same_plane(r,p,target))
         || (p.id==r.player.id && target.perfect.value_or(false))
         || origins.iter().any(|o| condition(o, "telepathic") > 0.0)
-        || (condition(p, "cameTurns") > 0.0 && condition(p, "cameTarget") == target.id)
+        || (!crate::river_on_stone::current(r) && condition(p, "cameTurns") > 0.0 && condition(p, "cameTarget") == target.id)
         || (has(p, "numo-mind-read")
             && origins.iter().any(|o| {
                 distance(point(o), point(target))

@@ -149,6 +149,56 @@ fn fast_actor_corpse_item_and_collapsed_floor_falls_skip_the_same_depth() {
         assert!(!r.actors.contains_key("4"));assert_eq!(r.floors.len(),4);
     }
 }
+fn use_descent_test_potion(r:&mut Run,x:f64,y:f64) {
+    r.inventory.push(crate::Item{id:800.,kind:"potion".into(),name:"Potion of Descent".into(),
+        effect:"descent".to_string().into(),identified:true.into(),..Default::default()});
+    let at=r.inventory.len()-1;
+    assert!(crate::potions::apply(r,at,x,y,true).unwrap());
+}
+
+#[test]
+fn descent_potion_floor_20_kills_grounded_administrator_and_starts_collapse() {
+    let mut r=room(&[37,40],true);
+    r.compressed_depths=true.into();
+    r.combat_pack_rules_from=0usize.into();
+    r.depth=40.;
+    r.player.x=8.;r.player.y=8.;
+    let (x,y)=(31.,13.);
+    r.floor_mut().unwrap().tiles[10*79+12]="floor".into();
+    r.actors_at_mut(40.).push(crate::finale::administrator_revision(400.,x,y,52.));
+    let mut flyer=crate::population::create_actor_revision("rat",401.,x+1.,y,false,52.).unwrap();
+    flyer.conditions.insert("flying".into(),40.);
+    r.actors_at_mut(40.).push(flyer);
+    use_descent_test_potion(&mut r,x,y);
+    assert!(r.actors_at(40.).iter().all(|a|a.id!=400.));
+    assert!(r.actors_at(40.).iter().any(|a|a.id==401.&&a.hp>0.));
+    assert_eq!(r.collapse.as_ref().unwrap().boss_id,400.);
+    assert_eq!(r.floor().unwrap().tiles[y as usize*79+x as usize],"chasm");
+    assert_eq!(r.status,"playing");
+    r.player.x=x+1.;r.player.y=y;
+    assert!(crate::travel::jump_chasm(&mut r).unwrap());
+    assert_eq!(r.status,"dead");
+    assert_eq!(r.run_stats.as_ref().unwrap().death.as_ref().unwrap().reason,"Fell into nothingness");
+    assert!(r.floors.iter().all(|f|f.depth<=40.));
+}
+
+#[test]
+fn descent_potion_above_floor_20_still_drops_grounded_enemies_to_lower_floor() {
+    let mut r=room(&[1,3,5,7],true);
+    r.compressed_depths=true.into();
+    r.combat_pack_rules_from=0usize.into();
+    r.depth=3.;
+    let (x,y)=(31.,13.);
+    let mut a=crate::population::create_actor_revision("rat",400.,x,y,false,52.).unwrap();
+    let max=a.max_hp;
+    a.state="sleeping".into();
+    r.actors_at_mut(3.).push(a);
+    use_descent_test_potion(&mut r,x,y);
+    let survivor=r.actors_at(5.).iter().find(|a|a.id==400.).unwrap();
+    assert!(survivor.hp>0.&&survivor.hp<max);
+    assert!(r.collapse.is_missing());
+    assert_eq!(r.depth,3.);
+}
 #[test]
 fn fast_player_fall_and_flying_chase_record_effective_destination() {
     let mut r=room(&[1,3,5,7],true);r.depth=3.;r.player.x=11.;

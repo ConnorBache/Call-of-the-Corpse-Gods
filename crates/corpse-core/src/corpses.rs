@@ -59,44 +59,56 @@ pub fn reset_corpse_revival(a: &mut Actor) {
     a.corpse_age = Field::Value(0.);
     a.conditions.shift_remove("monsterPhoenixRolls");
 }
-pub fn corpse_roll_chance(a: &Actor) -> f64 {
+pub fn first_roll_age(modern: bool) -> f64 {
+    if modern { 161. } else { 81. }
+}
+
+fn phoenix(a: &Actor) -> bool {
+    a.abilities.iter().any(|x| x == "enemy:beast:phoenix")
+}
+
+/// Remaining eligible checks. Terrain that blocks revival can postpone them.
+pub fn revival_window(a: &Actor, modern: bool) -> Option<(usize, usize)> {
+    if !a.dead.value_or(false) || !can_revive_corpse(a) { return None; }
+    let age=a.corpse_age.value_or(0.);
+    let earliest=(first_roll_age(modern)-age).max(1.) as usize;
+    let latest=if phoenix(a) {
+        let rolls=a.conditions.get("monsterPhoenixRolls").copied().unwrap_or(0.) as usize;
+        earliest + (if modern {8usize} else {7usize}).saturating_sub(rolls)
+    } else {
+        let certainty=if modern {758.} else {378.};
+        (certainty-age).max(1.) as usize
+    };
+    Some((earliest,latest))
+}
+
+pub fn corpse_roll_chance(a: &Actor) -> f64 { corpse_roll_chance_with(a,false) }
+pub(crate) fn corpse_roll_chance_with(a: &Actor, modern: bool) -> f64 {
     let age = a.corpse_age.value_or(0.);
-    if age <= 80. {
-        return 0.;
-    }
-    if a.abilities.iter().any(|x| x == "enemy:beast:phoenix") {
-        (0.01
-            * 2f64.powf(
-                a.conditions
-                    .get("monsterPhoenixRolls")
-                    .copied()
-                    .unwrap_or(0.)
-                    .min(7.),
-            ))
-        .min(1.)
+    if age < first_roll_age(modern) { return 0.; }
+    if phoenix(a) {
+        let rolls=a.conditions.get("monsterPhoenixRolls").copied().unwrap_or(0.);
+        let (initial,cap)=if modern { (0.005,8.) } else { (0.01,7.) };
+        (initial*2f64.powf(rolls.min(cap))).min(1.)
+    } else if modern {
+        ((1.+((age-161.)/3.).floor())/200.).min(1.)
     } else {
         corpse_revival_chance(age)
     }
 }
-/// Exactly one sample even at certainty; no sample for ineligible corpses.
 pub fn roll_corpse_revival(a: &mut Actor, random: impl FnOnce() -> f64) -> bool {
-    if !a.dead.value_or(false) || !can_revive_corpse(a) {
-        return false;
-    }
-    let chance = corpse_roll_chance(a);
-    if chance <= 0. {
-        return false;
-    }
-    let success = random() < chance;
-    if a.abilities.iter().any(|x| x == "enemy:beast:phoenix") {
-        let n = (a
-            .conditions
-            .get("monsterPhoenixRolls")
-            .copied()
-            .unwrap_or(0.)
-            + 1.)
-            .min(7.);
-        a.conditions.insert("monsterPhoenixRolls".into(), n);
+    roll_corpse_revival_with(a,false,random)
+}
+
+/// Exactly one sample even at certainty; no sample for ineligible corpses.
+pub(crate) fn roll_corpse_revival_with(a: &mut Actor, modern: bool, random: impl FnOnce() -> f64) -> bool {
+    if !a.dead.value_or(false) || !can_revive_corpse(a) { return false; }
+    let chance=corpse_roll_chance_with(a,modern);
+    if chance <= 0. { return false; }
+    let success=random()<chance;
+    if phoenix(a) {
+        let rolls=a.conditions.get("monsterPhoenixRolls").copied().unwrap_or(0.);
+        a.conditions.insert("monsterPhoenixRolls".into(),(rolls+1.).min(if modern {8.} else {7.}));
     }
     success
 }
@@ -229,5 +241,34 @@ mod tests {
         assert_eq!(corpse_revival_chance(83.), 0.01);
         assert_eq!(corpse_revival_chance(84.), 0.02);
         assert_eq!(corpse_revival_chance(1000.), 1.);
+    }
+}
+
+#[cfg(test)]
+mod current_window_tests {
+    use super::*;
+    #[test]
+    fn slower_revives_calculate_exact_eligible_roll_window() {
+        let mut a=Actor {dead:true.into(), name:"Rat".into(), ..Default::default()};
+        assert_eq!(revival_window(&a,true),Some((161,758)));
+        a.corpse_age=160.0.into();
+        assert_eq!(corpse_roll_chance_with(&a,true),0.);
+        assert_eq!(revival_window(&a,true),Some((1,598)));
+        a.corpse_age=161.0.into();
+        assert_eq!(corpse_roll_chance_with(&a,true),0.005);
+        a.corpse_age=164.0.into();
+        assert_eq!(corpse_roll_chance_with(&a,true),0.01);
+        a.corpse_age=758.0.into();
+        assert_eq!(corpse_roll_chance_with(&a,true),1.);
+        a.corpse_age=0.0.into();
+        a.abilities.push("enemy:beast:phoenix".into());
+        assert_eq!(revival_window(&a,true),Some((161,169)));
+        a.corpse_age=161.0.into();
+        for _ in 0..8 {
+            assert!(!roll_corpse_revival_with(&mut a,true,||0.99));
+        }
+        assert_eq!(corpse_roll_chance_with(&a,true),1.);
+        a.abilities.push("enemy:beast:no-revival".into());
+        assert_eq!(revival_window(&a,true),None);
     }
 }

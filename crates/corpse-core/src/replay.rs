@@ -65,6 +65,10 @@ pub struct ReplayRecord {
     pub phantasmii_birth_shards: Field<bool>,
     #[serde(rename = "executeRulesFrom", default, skip_serializing_if = "Field::is_missing")]
     pub execute_rules_from: Field<usize>,
+    #[serde(rename = "combatPackRulesFrom", default, skip_serializing_if = "Field::is_missing")]
+    pub combat_pack_rules_from: Field<usize>,
+    #[serde(rename = "soulStoneFrom", default, skip_serializing_if = "Field::is_missing")]
+    pub soul_stone_from: Field<usize>,
     #[serde(rename = "beckoningRulesFrom", default, skip_serializing_if = "Field::is_missing")]
     pub beckoning_rules_from: Field<usize>,
     #[serde(rename = "riptideRallyFrom", default, skip_serializing_if = "Field::is_missing")]
@@ -77,6 +81,8 @@ pub struct ReplayRecord {
     pub stone_seal_from: Field<usize>,
     #[serde(rename = "adjacentAttackSightFrom", default, skip_serializing_if = "Field::is_missing")]
     pub adjacent_attack_sight_from: Field<usize>,
+    #[serde(rename = "riverOnStoneFrom", default, skip_serializing_if = "Field::is_missing")]
+    pub river_on_stone_from: Field<usize>,
     #[serde(rename = "ichorFireRulesFrom", default, skip_serializing_if = "Field::is_missing")]
     pub ichor_fire_rules_from: Field<usize>,
     #[serde(default, skip_serializing_if = "Field::is_missing")]
@@ -144,13 +150,16 @@ impl ReplayRecord {
             phantasmii_blessings_from: match run.phantasmii_blessings_from { Field::Value(n) => n.into(), _ => Field::Missing },
             phantasmii_birth_shards: run.phantasmii_birth_shards.clone(),
             steam_rules_from: match run.steam_rules_from { Field::Value(n) => n.into(), _ => Field::Missing },
+            combat_pack_rules_from: run.combat_pack_rules_from.clone(),
             execute_rules_from: match run.execute_rules_from { Field::Value(n) => n.into(), _ => Field::Missing },
+            soul_stone_from: match run.soul_stone_from { Field::Value(n) => n.into(), _ => Field::Missing },
             beckoning_rules_from: match run.beckoning_rules_from { Field::Value(n) => n.into(), _ => Field::Missing },
             riptide_rally_from: match run.riptide_rally_from { Field::Value(n) => n.into(), _ => Field::Missing },
             star_power_from: match run.star_power_from { Field::Value(n) => n.into(), _ => Field::Missing },
             dream_shards_from: match run.dream_shards_from { Field::Value(n) => n.into(), _ => Field::Missing },
             stone_seal_from: match run.stone_seal_from { Field::Value(n) => n.into(), _ => Field::Missing },
             adjacent_attack_sight_from: match run.adjacent_attack_sight_from { Field::Value(n) => n.into(), _ => Field::Missing },
+            river_on_stone_from: match run.river_on_stone_from { Field::Value(n) => n.into(), _ => Field::Missing },
             ichor_fire_rules_from: match run.ichor_fire_rules_from { Field::Value(n) => n.into(), _ => Field::Missing },
             future_floor_rules_from: match run.future_floor_rules_from { Field::Value(n) => n.into(), _ => Field::Missing },
             firebolt_travel_from: match run.firebolt_travel_from { Field::Value(n) => n.into(), _ => Field::Missing },
@@ -286,6 +295,14 @@ impl ReplayRecord {
             && matches!(self.death_gas_rules_from, Field::Value(n) if n <= self.commands.len())) {
             return Err(StorageError("Unsupported Death Gas rules replay boundary".into()));
         }
+        if !self.combat_pack_rules_from.is_missing() && !(self.simulation_revision.value_or(29.) >= 52.
+            && matches!(self.combat_pack_rules_from, Field::Value(n) if n <= self.commands.len())) {
+            return Err(StorageError("Invalid Execute and potion replay boundary".into()));
+        }
+        if !self.soul_stone_from.is_missing() && !(self.simulation_revision.value_or(29.) >= 52.
+            && matches!(self.soul_stone_from, Field::Value(n) if n <= self.commands.len())) {
+            return Err(StorageError("Invalid Soul Stone command boundary".into()));
+        }
         if !self.execute_rules_from.is_missing() && !(self.simulation_revision.value_or(29.) >= 52.
             && matches!(self.execute_rules_from, Field::Value(n) if n <= self.commands.len())) {
             return Err(StorageError("Invalid Execute rules replay boundary".into()));
@@ -309,6 +326,10 @@ impl ReplayRecord {
         if !self.stone_seal_from.is_missing() && !(self.simulation_revision.value_or(29.) >= 52.
             && matches!(self.stone_seal_from, Field::Value(n) if n <= self.commands.len())) {
             return Err(StorageError("Invalid Stone Seal replay boundary".into()));
+        }
+        if !self.river_on_stone_from.is_missing() && !(self.simulation_revision.value_or(29.) >= 52.
+            && matches!(self.river_on_stone_from, Field::Value(n) if n <= self.commands.len())) {
+            return Err(StorageError("Invalid River on Stone replay boundary".into()));
         }
         if !self.adjacent_attack_sight_from.is_missing() && !(self.simulation_revision.value_or(29.) >= 52.
             && matches!(self.adjacent_attack_sight_from, Field::Value(n) if n <= self.commands.len())) {
@@ -362,12 +383,15 @@ impl ReplayRecord {
         crate::phantasmii_blessing_rules::apply_replay_policy(&mut engine.run, &self.phantasmii_blessings_from, cursor);
         crate::steam_rules::apply_replay_policy(&mut engine.run, &self.steam_rules_from, cursor);
         crate::execute_rules::apply_replay_policy(&mut engine.run, &self.execute_rules_from, cursor);
+        crate::combat_pack_rules::replay(&mut engine.run, &self.combat_pack_rules_from, cursor);
+        crate::soul_stone::apply_replay_policy(&mut engine.run, &self.soul_stone_from, cursor);
         crate::beckoning_rules::apply_replay_policy(&mut engine.run, &self.beckoning_rules_from, cursor);
         crate::riptide_rally::apply_replay_policy(&mut engine.run, &self.riptide_rally_from, cursor);
         crate::star_power::apply_replay_policy(&mut engine.run, &self.star_power_from, cursor);
         crate::phantasmii_blessing_rules::apply_dream_shards_policy(&mut engine.run, &self.dream_shards_from, cursor);
         crate::stone_seal_rules::apply_replay_policy(&mut engine.run, &self.stone_seal_from, cursor);
         crate::adjacent_attack_sight::apply_replay_policy(&mut engine.run, &self.adjacent_attack_sight_from, cursor);
+        crate::river_on_stone::apply_replay_policy(&mut engine.run,&self.river_on_stone_from,cursor);
         crate::ichor_fire_rules::apply_replay_policy(&mut engine.run, &self.ichor_fire_rules_from, cursor);
         crate::future_floor::apply_replay_policy(&mut engine.run, &self.future_floor_rules_from, cursor);
         crate::firebolt_travel::apply_replay_policy(&mut engine.run, &self.firebolt_travel_from, cursor);
@@ -428,12 +452,15 @@ impl ReplaySession {
         crate::phantasmii_blessing_rules::apply_replay_policy(&mut initial, &record.phantasmii_blessings_from, 0);
         crate::steam_rules::apply_replay_policy(&mut initial, &record.steam_rules_from, 0);
         crate::execute_rules::apply_replay_policy(&mut initial, &record.execute_rules_from, 0);
+        crate::combat_pack_rules::replay(&mut initial, &record.combat_pack_rules_from, 0);
+        crate::soul_stone::apply_replay_policy(&mut initial, &record.soul_stone_from, 0);
         crate::beckoning_rules::apply_replay_policy(&mut initial, &record.beckoning_rules_from, 0);
         crate::riptide_rally::apply_replay_policy(&mut initial, &record.riptide_rally_from, 0);
         crate::star_power::apply_replay_policy(&mut initial, &record.star_power_from, 0);
         crate::phantasmii_blessing_rules::apply_dream_shards_policy(&mut initial, &record.dream_shards_from, 0);
         crate::stone_seal_rules::apply_replay_policy(&mut initial, &record.stone_seal_from, 0);
         crate::adjacent_attack_sight::apply_replay_policy(&mut initial, &record.adjacent_attack_sight_from, 0);
+        crate::river_on_stone::apply_replay_policy(&mut initial,&record.river_on_stone_from,0);
         crate::ichor_fire_rules::apply_replay_policy(&mut initial, &record.ichor_fire_rules_from, 0);
         crate::future_floor::apply_replay_policy(&mut initial, &record.future_floor_rules_from, 0);
         let mut engine=Engine::new_for_replay(initial.clone())?;
@@ -493,12 +520,15 @@ impl ReplaySession {
         crate::phantasmii_blessing_rules::apply_replay_policy(&mut initial, &record.phantasmii_blessings_from, 0);
         crate::steam_rules::apply_replay_policy(&mut initial, &record.steam_rules_from, 0);
         crate::execute_rules::apply_replay_policy(&mut initial, &record.execute_rules_from, 0);
+        crate::combat_pack_rules::replay(&mut initial, &record.combat_pack_rules_from, 0);
+        crate::soul_stone::apply_replay_policy(&mut initial, &record.soul_stone_from, 0);
         crate::beckoning_rules::apply_replay_policy(&mut initial, &record.beckoning_rules_from, 0);
         crate::riptide_rally::apply_replay_policy(&mut initial, &record.riptide_rally_from, 0);
         crate::star_power::apply_replay_policy(&mut initial, &record.star_power_from, 0);
         crate::phantasmii_blessing_rules::apply_dream_shards_policy(&mut initial, &record.dream_shards_from, 0);
         crate::stone_seal_rules::apply_replay_policy(&mut initial, &record.stone_seal_from, 0);
         crate::adjacent_attack_sight::apply_replay_policy(&mut initial, &record.adjacent_attack_sight_from, 0);
+        crate::river_on_stone::apply_replay_policy(&mut initial,&record.river_on_stone_from,0);
         crate::ichor_fire_rules::apply_replay_policy(&mut initial, &record.ichor_fire_rules_from, 0);
         crate::future_floor::apply_replay_policy(&mut initial, &record.future_floor_rules_from, 0);
         let mut engine=Engine::new_for_replay(initial.clone())?;
@@ -526,7 +556,11 @@ impl ReplaySession {
         let outcome = self.engine.dispatch(&self.record.commands[self.cursor])?;
         self.cursor += 1;
         // Boundary at end must persist even before another command is played.
-        if self.record.remains_rules_from.as_ref()==Some(&self.cursor) || self.record.phantasmii_blessings_from.as_ref()==Some(&self.cursor) || self.record.mercuria_amulet_from.as_ref()==Some(&self.cursor) || self.record.local_floor_ticks_from.as_ref()==Some(&self.cursor) || self.record.banshee_shriek_from.as_ref()==Some(&self.cursor) || self.record.phantasmii_discount_from.as_ref()==Some(&self.cursor) || self.record.borge_throw_from.as_ref()==Some(&self.cursor) || self.record.minotaur_bump_from.as_ref()==Some(&self.cursor) || self.record.death_gas_rules_from.as_ref()==Some(&self.cursor) || self.record.screamer_range_from.as_ref()==Some(&self.cursor) || self.record.half_here_energy_from.as_ref()==Some(&self.cursor) || self.record.half_here_lock_from.as_ref()==Some(&self.cursor) || self.record.blood_mist_fire_rules_from.as_ref()==Some(&self.cursor) || self.record.future_floor_rules_from.as_ref()==Some(&self.cursor) || self.record.gas_rules_from.as_ref()==Some(&self.cursor) || self.record.commandment_rules_from.as_ref()==Some(&self.cursor) || self.record.screamer_rules_from.as_ref()==Some(&self.cursor) || self.record.ragelight_rules_from.as_ref()==Some(&self.cursor) || self.record.collapse_rules_from.as_ref()==Some(&self.cursor) || self.record.balance_rules_from.as_ref()==Some(&self.cursor) || self.record.beckoning_rules_from.as_ref()==Some(&self.cursor) || self.record.riptide_rally_from.as_ref()==Some(&self.cursor) || self.record.star_power_from.as_ref()==Some(&self.cursor) || self.record.dream_shards_from.as_ref()==Some(&self.cursor) || self.record.stone_seal_from.as_ref()==Some(&self.cursor) || self.record.adjacent_attack_sight_from.as_ref()==Some(&self.cursor) || self.record.ichor_fire_rules_from.as_ref()==Some(&self.cursor) || self.record.execute_rules_from.as_ref()==Some(&self.cursor) || self.record.steam_rules_from.as_ref()==Some(&self.cursor) || self.record.ember_rules_from.as_ref()==Some(&self.cursor) || self.record.ring_rules_from.as_ref()==Some(&self.cursor) || self.record.potion_rules_from.as_ref()==Some(&self.cursor) || self.record.potion_retirements_from.as_ref()==Some(&self.cursor) || self.record.amulet_rules_from.as_ref()==Some(&self.cursor) || self.record.snapshot_from.as_ref()==Some(&self.cursor) || self.record.firebolt_travel_from.as_ref()==Some(&self.cursor) {self.record.apply_policy(&mut self.engine,self.cursor).map_err(crate::engine::EngineError)?;}
+        if self.record.combat_pack_rules_from.as_ref()==Some(&self.cursor) {
+            crate::combat_pack_rules::replay(&mut self.engine.run, &self.record.combat_pack_rules_from, self.cursor);
+        }
+        if self.record.soul_stone_from.as_ref()==Some(&self.cursor)
+            || self.record.river_on_stone_from.as_ref()==Some(&self.cursor) || self.record.remains_rules_from.as_ref()==Some(&self.cursor) || self.record.phantasmii_blessings_from.as_ref()==Some(&self.cursor) || self.record.mercuria_amulet_from.as_ref()==Some(&self.cursor) || self.record.local_floor_ticks_from.as_ref()==Some(&self.cursor) || self.record.banshee_shriek_from.as_ref()==Some(&self.cursor) || self.record.phantasmii_discount_from.as_ref()==Some(&self.cursor) || self.record.borge_throw_from.as_ref()==Some(&self.cursor) || self.record.minotaur_bump_from.as_ref()==Some(&self.cursor) || self.record.death_gas_rules_from.as_ref()==Some(&self.cursor) || self.record.screamer_range_from.as_ref()==Some(&self.cursor) || self.record.half_here_energy_from.as_ref()==Some(&self.cursor) || self.record.half_here_lock_from.as_ref()==Some(&self.cursor) || self.record.blood_mist_fire_rules_from.as_ref()==Some(&self.cursor) || self.record.future_floor_rules_from.as_ref()==Some(&self.cursor) || self.record.gas_rules_from.as_ref()==Some(&self.cursor) || self.record.commandment_rules_from.as_ref()==Some(&self.cursor) || self.record.screamer_rules_from.as_ref()==Some(&self.cursor) || self.record.ragelight_rules_from.as_ref()==Some(&self.cursor) || self.record.collapse_rules_from.as_ref()==Some(&self.cursor) || self.record.balance_rules_from.as_ref()==Some(&self.cursor) || self.record.beckoning_rules_from.as_ref()==Some(&self.cursor) || self.record.riptide_rally_from.as_ref()==Some(&self.cursor) || self.record.star_power_from.as_ref()==Some(&self.cursor) || self.record.dream_shards_from.as_ref()==Some(&self.cursor) || self.record.stone_seal_from.as_ref()==Some(&self.cursor) || self.record.adjacent_attack_sight_from.as_ref()==Some(&self.cursor) || self.record.ichor_fire_rules_from.as_ref()==Some(&self.cursor) || self.record.execute_rules_from.as_ref()==Some(&self.cursor) || self.record.steam_rules_from.as_ref()==Some(&self.cursor) || self.record.ember_rules_from.as_ref()==Some(&self.cursor) || self.record.ring_rules_from.as_ref()==Some(&self.cursor) || self.record.potion_rules_from.as_ref()==Some(&self.cursor) || self.record.potion_retirements_from.as_ref()==Some(&self.cursor) || self.record.amulet_rules_from.as_ref()==Some(&self.cursor) || self.record.snapshot_from.as_ref()==Some(&self.cursor) || self.record.firebolt_travel_from.as_ref()==Some(&self.cursor) {self.record.apply_policy(&mut self.engine,self.cursor).map_err(crate::engine::EngineError)?;}
         Ok(Some(outcome))
     }
     pub fn finished(&self) -> bool {
@@ -569,12 +603,15 @@ impl ReplaySession {
         crate::phantasmii_blessing_rules::apply_replay_policy(&mut initial, &self.record.phantasmii_blessings_from, 0);
         crate::steam_rules::apply_replay_policy(&mut initial, &self.record.steam_rules_from, 0);
         crate::execute_rules::apply_replay_policy(&mut initial, &self.record.execute_rules_from, 0);
+        crate::combat_pack_rules::replay(&mut initial, &self.record.combat_pack_rules_from, 0);
+        crate::soul_stone::apply_replay_policy(&mut initial, &self.record.soul_stone_from, 0);
         crate::beckoning_rules::apply_replay_policy(&mut initial, &self.record.beckoning_rules_from, 0);
         crate::riptide_rally::apply_replay_policy(&mut initial, &self.record.riptide_rally_from, 0);
         crate::star_power::apply_replay_policy(&mut initial, &self.record.star_power_from, 0);
         crate::phantasmii_blessing_rules::apply_dream_shards_policy(&mut initial, &self.record.dream_shards_from, 0);
         crate::stone_seal_rules::apply_replay_policy(&mut initial, &self.record.stone_seal_from, 0);
         crate::adjacent_attack_sight::apply_replay_policy(&mut initial, &self.record.adjacent_attack_sight_from, 0);
+        crate::river_on_stone::apply_replay_policy(&mut initial,&self.record.river_on_stone_from,0);
         crate::ichor_fire_rules::apply_replay_policy(&mut initial, &self.record.ichor_fire_rules_from, 0);
         crate::future_floor::apply_replay_policy(&mut initial, &self.record.future_floor_rules_from, 0);
         self.engine = Engine::new_for_replay(initial)?;
@@ -625,7 +662,7 @@ mod avatar_starter_policy_tests {
         let json = serde_json::to_string(&record).unwrap();
         let mut restored: ReplayRecord = serde_json::from_str(&json).unwrap();
         assert!(restored.validate_policy().is_ok());
-        restored.avatar_starter_policy = Field::Value(2);
+        restored.avatar_starter_policy = Field::Value(3);
         assert!(restored.validate_policy().is_err());
         restored.avatar_starter_policy = Field::Null;
         assert!(restored.validate_policy().is_err());

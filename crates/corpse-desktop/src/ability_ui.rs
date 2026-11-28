@@ -100,6 +100,16 @@ pub const RAGELIGHT_DESCRIPTION:&str="Whenever you would die, if you can pay the
 const LEGACY_RAGELIGHT_DESCRIPTION:&str="When active, whenever you would die, instead be reduced to 1 HP and spend X energy and double the cost. X starts at 0 and goes to 1 on first use, and when you level up, reduce the cost back to 0.";
 pub const FUTURE_FLOOR_DESCRIPTION:&str="Whenever you activate this ability or die, you are reset to when you last entered the floor. This can only be used once per floor.";
 pub fn display_description<'a>(run: &Run, id: &str, original: &'a str) -> &'a str {
+    if corpse_core::combat_pack_rules::current(run) {
+        match id {
+            "kative-bottomless-pack" => return "Increase your amulet carrying capacity by 2.",
+            "isheilah-tools-of-the-trade" => return "Consuming hearts does not consume your action. Increase your ring carrying capacity by 5.",
+            _ => {}
+        }
+    }
+    if id == corpse_core::river_on_stone::ID && corpse_core::river_on_stone::current(run) {
+        return corpse_core::river_on_stone::DESCRIPTION;
+    }
     if id == corpse_core::star_power::ID && corpse_core::star_power::current(run) {
         return corpse_core::star_power::DESCRIPTION;
     }
@@ -124,7 +134,9 @@ pub fn display_description<'a>(run: &Run, id: &str, original: &'a str) -> &'a st
     }
     if id=="morae-see-the-future" && corpse_core::future_floor::enabled(run) {return FUTURE_FLOOR_DESCRIPTION;}
     if id=="shrail-execute" && run.simulation_revision.value_or(29.)>=52. {
-        return if corpse_core::execute_rules::current(run) {EXECUTE_DESCRIPTION} else {LEGACY_EXECUTE_DESCRIPTION};
+        return if corpse_core::combat_pack_rules::current(run) {
+            "When active, if your hit would leave an enemy alive but drop it to below 25% HP, spend 10 energy to kill them."
+        } else if corpse_core::execute_rules::current(run) {EXECUTE_DESCRIPTION} else {LEGACY_EXECUTE_DESCRIPTION};
     }
     if id==corpse_core::divine_rescues::RAGE {
         return if corpse_core::ragelight_rules::current(run) {RAGELIGHT_DESCRIPTION} else {LEGACY_RAGELIGHT_DESCRIPTION};
@@ -369,6 +381,8 @@ pub fn observe_detail(r: &Run, id: &str) -> AbilityView {
     let mut row = observe(r, id);
     let modern = r.simulation_revision.value_or(29.) >= 52. && match id {
         "shrail-execute" => corpse_core::execute_rules::current(r),
+        "kative-bottomless-pack" if corpse_core::combat_pack_rules::current(r) => false,
+        corpse_core::soul_stone::ID => !corpse_core::soul_stone::current(r),
         "etill-half-here" => corpse_core::half_here::paid_placement(r),
         "etill-riptide" => corpse_core::riptide_rally::current(r),
         "shrail-fight-long" | "lichor-overflowing" | "ursa-sudden-sleep"
@@ -393,6 +407,10 @@ pub fn observe_detail(r: &Run, id: &str) -> AbilityView {
 
 fn observe_with_forecast(r:&Run,id:&str,forecast:&corpse_core::abilities::UpkeepProjection)->AbilityView {
     let mut row=observe_inner(r,id);
+    if id == corpse_core::soul_stone::ID && corpse_core::soul_stone::owned(r,&r.player) {
+        row.reserve=Some((corpse_core::soul_stone::energy(r,&r.player),corpse_core::soul_stone::CAPACITY));
+        row.pending_reserve_loss=forecast.reserve_energy.get(id).copied().unwrap_or(0.);
+    }
     if id=="morae-fortune-teller" {
         let count=r.player.conditions.get("fortunes").copied().unwrap_or(3.).clamp(0.,3.) as u8;
         let until=if r.simulation_revision.value_or(29.)>=52. {corpse_core::fortune_schedule::turns_until(&r.player,r.tick)} else {(20.-r.tick.rem_euclid(20.)).ceil() as u8};
@@ -455,6 +473,15 @@ fn observe_with_forecast(r:&Run,id:&str,forecast:&corpse_core::abilities::Upkeep
 }
 fn observe_inner(r: &Run, id: &str) -> AbilityView {
     let _timing = corpse_core::timing::span("desktop.ability");
+    if id == corpse_core::river_on_stone::ID && corpse_core::river_on_stone::current(r) {
+        return AbilityView {
+            id: id.into(), name: corpse_core::river_on_stone::NAME.into(),
+            description: corpse_core::river_on_stone::DESCRIPTION.into(),
+            color: god_color(1), cost: String::new(), state: "Passive".into(),
+            mode: "Passive".into(), active: false, supported: true,
+            reserve: None, pending_reserve_loss: 0., fortunes: None, indicator: None,
+        };
+    }
     if matches!(id, corpse_core::dreamwalking::WAKE_UP_ID | corpse_core::dreamwalking::DREAMWALK_ID) {
         if let Some(row) = dream_row(r).filter(|row| row.id == id) { return row; }
     }
@@ -466,7 +493,7 @@ fn observe_inner(r: &Run, id: &str) -> AbilityView {
             return row;
         }
     }
-    let Some(a) = progression::definition_for_revision(r.simulation_revision.value_or(29.), id) else {
+    let Some(a) = progression::definition_for_run(r, id) else {
         return AbilityView {
         reserve: None, indicator:None, fortunes:None,pending_reserve_loss: 0.,
             id: id.into(),
@@ -492,7 +519,7 @@ fn observe_inner(r: &Run, id: &str) -> AbilityView {
         || flag("target")
         || flag("action")
         || matches!(n, "Revert" | "Blood Letting"));
-    let active = if passive_ragelight || n == "Hanged" { false } else if n == "See The Future" {
+    let active = if passive_ragelight || matches!(n,"Hanged"|"Soul Stone") { false } else if n == "See The Future" {
         r.future.as_ref().is_some()
     } else {
         p.active.iter().any(|i| i == id)
@@ -700,9 +727,11 @@ fn observe_inner(r: &Run, id: &str) -> AbilityView {
         .or_else(||r50(r).then(||"Reserve not configured".into()))).flatten();
     if let Some(summary)=&reserve { cost=format!("{summary} · {cost}"); }
     let upkeep_due=(upkeep-corpse_core::abilities::prepaid_upkeep(r,&r.player,id)).max(0.);
-    let activation_blocker=payment_blocker(r,id,activation+upkeep_due);
+    let negated = callable && corpse_core::abilities::ability_negated(r, p);
+    let activation_blocker=if negated {Some("You can't use abilities while Negated".into())}
+        else {payment_blocker(r,id,activation+upkeep_due)};
     let supported = runtime_supported(r, id);
-    let unavailable = !supported || callable
+    let unavailable = negated || !supported || callable
         && (r.status != "playing"
             || !r.offers.is_empty()
             || c("paralyzed") > 0.
@@ -800,7 +829,7 @@ fn observe_inner(r: &Run, id: &str) -> AbilityView {
     if id == corpse_core::revision50_ability_energy::FUTURE_ID {
         row.description.push_str("\nSpends all your energy.");
     }
-    if let Some(reason)=activation_blocker.filter(|_|r50(r) && !active) {
+    if let Some(reason)=activation_blocker.filter(|_|r50(r) && (!active || negated)) {
         row.description.push_str(&format!("\nUnavailable: {reason}."));
     }
     row
@@ -821,10 +850,15 @@ pub fn r50_uses_energy(id:&str)->bool {
         "morae-turning-the-wheel" | "morae-sever-fate" | "morae-see-the-future" | "morae-all-seeing-eyes")
 }
 fn uses_energy_in(r: &Run, id: &str) -> bool {
-    r50_uses_energy(id) || (id == corpse_core::half_here::ID && corpse_core::half_here::paid_placement(r))
+    if id == corpse_core::soul_stone::ID && corpse_core::soul_stone::current(r) {return false;}
+    !(id == corpse_core::river_on_stone::ID && corpse_core::river_on_stone::current(r))
+        && (r50_uses_energy(id) || (id == corpse_core::half_here::ID && corpse_core::half_here::paid_placement(r)))
 }
 /// Expected O(ID bytes), O(text bytes) output; no resource mutation or defaults.
 pub fn reserve_summary(r: &Run, id: &str) -> Option<String> {
+    if id == corpse_core::soul_stone::ID && corpse_core::soul_stone::owned(r,&r.player) {
+        return Some(format!("Reserve {}/{}",corpse_core::soul_stone::energy(r,&r.player),corpse_core::soul_stone::CAPACITY));
+    }
     if !r50(r) || !uses_energy_in(r, id) {return None;}
     let mut summary = format_reserve(&r.player,id,r.simulation_revision.value_or(29.))?;
     if let Some(reserve) = r.player.ability_reserves.as_ref().and_then(|m|m.get(id)) {
@@ -853,13 +887,13 @@ fn format_reserve(actor: &corpse_core::Actor, id: &str, revision:f64) -> Option<
 /// Mirrors atomic core split payment and Future's own-reserve/player drain.
 pub fn payment_blocker(r: &Run, id: &str, cost: f64) -> Option<String> {
     if !r50(r) {return (r.player.energy<cost).then(||format!("Needs {cost:.0} energy"));}
-    use corpse_core::revision50_ability_energy::{plan_payment_for_revision, plan_future_payment_for_revision, EnergyError, FUTURE_ID};
+    use corpse_core::revision50_ability_energy::{plan_payment_with_soul, plan_future_payment_for_revision, EnergyError, FUTURE_ID};
     let plan = if id == FUTURE_ID {
         if r.future.is_some() { return None; }
         plan_future_payment_for_revision(&r.player,r.simulation_revision.value_or(29.))
     } else {
         if cost == 0. { return None; }
-        plan_payment_for_revision(r.player.ability_reserves.as_ref(),id,r.player.energy,cost,r.simulation_revision.value_or(29.))
+        plan_payment_with_soul(r.player.ability_reserves.as_ref(),id,r.player.energy,cost,r.simulation_revision.value_or(29.),corpse_core::soul_stone::energy(r,&r.player))
     };
     if id == FUTURE_ID && plan.as_ref().is_ok_and(|p| p.actor_energy_spent() > 0. || p.reserve_energy_spent() > 0.)
         && corpse_core::abilities::energy_activation_silenced(r, &r.player) {
@@ -1060,7 +1094,7 @@ pub fn command_binding_allowed(r: &Run, id: &str) -> bool {
     if id == corpse_core::divine_rescues::RAGE && corpse_core::ragelight_rules::current(r) { return false; }
     if r50(r) {
         if !runtime_supported(r, id) { return false; }
-        if progression::definition_for_revision(r.simulation_revision.value_or(29.), id).is_some_and(|a| a.flags.iter().all(|flag| flag == "passive") && a.name != "Blood Letting") { return false; }
+        if progression::definition_for_run(r, id).is_some_and(|a| a.flags.iter().all(|flag| flag == "passive") && a.name != "Blood Letting") { return false; }
     }
     !(r.simulation_revision.value_or(29.0) >= 41.0 && id == progression::WEAVE_ID)
 }

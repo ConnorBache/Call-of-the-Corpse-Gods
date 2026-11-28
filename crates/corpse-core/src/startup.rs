@@ -461,7 +461,7 @@ pub fn new_run_shell_revision(
     new_run_shell_revision_policy(seed, mode, dev, revision, &crate::Field::Missing)
 }
 pub(crate) fn new_run_shell_revision_policy(seed: &str, mode: &str, dev: bool, revision: f64, starter_policy: &crate::Field<u8>) -> Result<Run,String> {
-    if !starter_policy.is_missing() && (!matches!(starter_policy,crate::Field::Value(1)) || mode!="Avatar" || revision!=52.) {
+    if !starter_policy.is_missing() && (!matches!(starter_policy,crate::Field::Value(1 | 2)) || mode!="Avatar" || revision!=52.) {
         return Err("Invalid Avatar starter policy".into());
     }
     if ![29.0, 30.0, 31.0, 32.0, 33.0, 34.0, 35.0, 36.0, 37.0, 38.0, 39.0, 40.0, 41.0, 42.0, 43.0, 44.0, 45.0, 46.0, 50.0, 51.0, 52.0].contains(&revision) {
@@ -562,6 +562,8 @@ pub(crate) fn new_run_shell_revision_policy(seed: &str, mode: &str, dev: bool, r
         phantasmii_blessings_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
         phantasmii_birth_shards: if revision >= 52. { true.into() } else { crate::Field::Missing },
         steam_rules_from: if revision >= 50. { 0usize.into() } else { crate::Field::Missing },
+        combat_pack_rules_from: crate::Field::Missing,
+        soul_stone_from: crate::Field::Missing,
         execute_rules_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
         beckoning_rules_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
         riptide_rally_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
@@ -569,6 +571,7 @@ pub(crate) fn new_run_shell_revision_policy(seed: &str, mode: &str, dev: bool, r
         dream_shards_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
         stone_seal_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
         adjacent_attack_sight_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
+        river_on_stone_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
         ichor_fire_rules_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
         future_floor_rules_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
         future_floor: None,
@@ -616,10 +619,10 @@ pub(crate) fn new_run_shell_revision_policy(seed: &str, mode: &str, dev: bool, r
         let index = (crate::rng::random(&mut r) * pool.len() as f64).floor() as usize;
         r.player.abilities.push(pool[index].clone());
     }
-    if matches!(starter_policy,crate::Field::Value(1)) {
+    if let crate::Field::Value(policy) = starter_policy {
         // Preserve the legacy three global draws; isolated selection cannot shift
         // procedural generation solely because its rejection count differs.
-        r.player.abilities=crate::avatar_starters::choose(&r.seed,&r.gods)?;
+        r.player.abilities=crate::avatar_starters::choose_for_policy(&r.seed,&r.gods,*policy)?;
         r.avatar_starter_policy=starter_policy.clone();
     }
     crate::revision50_ability_energy::reconcile_acquired(&mut r)
@@ -794,7 +797,10 @@ fn finish_new_run(mut r: Run, revision: f64) -> Result<Run, String> {
 /// Authored content coordinates remain internal; route and rewards are explicit.
 /// Historical replays must use their explicit revision/mode constructor instead.
 pub fn create_avatar_run(seed: &str) -> Result<Run, String> {
-    create_avatar_run_replay_policies(seed, &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &crate::Field::Value(crate::avatar_starters::POLICY))
+    let mut r = create_avatar_run_replay_policies(seed, &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &crate::Field::Value(crate::avatar_starters::LIVE_POLICY))?;
+    crate::combat_pack_rules::admit(&mut r)?;
+    r.soul_stone_from = 0usize.into();
+    Ok(r)
 }
 pub(crate) fn create_avatar_run_replay_policies(seed: &str, policy: &crate::Field<usize>, potion_policy: &crate::Field<usize>, retirement_policy: &crate::Field<usize>, ring_policy: &crate::Field<usize>, gas_policy: &crate::Field<usize>, future_policy: &crate::Field<usize>, phantasmii_policy: &crate::Field<usize>, dream_shards_policy: &crate::Field<usize>, starter_policy: &crate::Field<u8>) -> Result<Run, String> {
     let mut r = new_run_shell_revision_policy(seed, "Avatar", false, 52., starter_policy)?;

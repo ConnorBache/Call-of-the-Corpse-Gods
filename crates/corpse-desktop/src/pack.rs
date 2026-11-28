@@ -79,7 +79,14 @@ impl PackTarget {
             }
             out.area=self.application_preview(run,hover);return out;
         }
-        let trace=crate::targeting_ui::observe(run,Some(crate::targeting_ui::Point{x,y}));
+        let weapon=match *self {
+            Self::Shoot(_)=>true,
+            Self::Throw(id)=>run.inventory.iter().any(|i|i.id==id && i.kind=="weapon"),
+            Self::UseAt(_)=>false,
+        };
+        let point=Some(crate::targeting_ui::Point{x,y});
+        let trace=if weapon {crate::targeting_ui::observe_weapon(run,point)}
+            else {crate::targeting_ui::observe(run,point)};
         out.delivery=trace.path.into_iter().map(|p|(p.x,p.y)).collect();
         if matches!(trace.stop_reason,crate::targeting_ui::StopReason::Target|crate::targeting_ui::StopReason::Creature|crate::targeting_ui::StopReason::Terrain) {
             out.impact=out.delivery.last().copied();
@@ -3313,7 +3320,8 @@ fn category_headers(run: &Run) -> Vec<String> {
         format!("Trinkets {} · unlimited", used[0]),
         format!("Amulets {}/{}", used[1], c.amulets),
         format!("Rings {}/{}", used[2], c.rings),
-        format!("Potions {}/{}", used[3], c.potions),
+        if corpse_core::combat_pack_rules::current(run) { format!("Potions {} · unlimited", used[3]) }
+        else { format!("Potions {}/{}", used[3], c.potions) },
         format!("Hearts {}/{}", used[4], c.hearts),
     ];
     if unsupported { headers.push(format!("Unsupported items {}", used[5])); }

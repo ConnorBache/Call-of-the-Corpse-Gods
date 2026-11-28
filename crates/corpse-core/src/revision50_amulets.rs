@@ -53,6 +53,8 @@ pub struct ActivationPlan {
     after: AmuletState,
     ledger_after: ActivationLedger,
     player_after: f64,
+    soul_before: f64,
+    soul_after: f64,
     consumes_action: bool,
     missing_state: bool,
 }
@@ -69,7 +71,12 @@ fn valid_ledger(ledger: &ActivationLedger, tick: u64) -> bool {
 /// O(1) read-only plan. Old draft cooldown deadlines are deliberately ignored.
 pub fn plan_activation(spec: Option<&AmuletSpec>, state: &AmuletState, ledger: &ActivationLedger,
     player_energy: f64, normal_tick: u64, blessings: Blessings) -> Result<ActivationPlan, AdmissionError> {
+    plan_activation_with_soul(spec, state, ledger, player_energy, normal_tick, blessings, 0.)
+}
+fn plan_activation_with_soul(spec: Option<&AmuletSpec>, state: &AmuletState, ledger: &ActivationLedger,
+    player_energy: f64, normal_tick: u64, blessings: Blessings, soul_energy: f64) -> Result<ActivationPlan, AdmissionError> {
     use AdmissionError::*;
+    if !(0. ..=crate::soul_stone::CAPACITY).contains(&soul_energy) { return Err(InvalidState); }
     let spec = *spec.ok_or(MissingSpec)?;
     if !matches!(spec.capacity, 10. | BASE_ENERGY) || !spec.activation_cost.is_finite() || spec.activation_cost < 0.0 { return Err(InvalidSpec); }
     if !state.energy.is_finite() || state.energy < 0.0 || state.energy > BASE_ENERGY
@@ -79,15 +86,19 @@ pub fn plan_activation(spec: Option<&AmuletSpec>, state: &AmuletState, ledger: &
     after.energy = after.energy.min(spec.capacity);
     let available = after.energy;
     let mut player_after = player_energy;
+    let mut soul_after = soul_energy;
     if cost == 0.0 {}
     else if available >= cost {
         after.energy -= cost;
         if after.energy == available { return Err(InvalidState); }
     } else {
         let remainder = cost - available;
+        let from_soul = remainder.min(soul_energy);
+        soul_after -= from_soul;
+        let remainder = remainder - from_soul;
         if player_energy < remainder { return Err(InsufficientPlayerEnergy); }
         player_after -= remainder;
-        if player_after == player_energy { return Err(InvalidState); }
+        if remainder > 0. && player_after == player_energy { return Err(InvalidState); }
         after.energy = 0.0;
     }
     let consumes_action = !blessings.spellslinger || ledger.last_free_normal_tick == Some(normal_tick);
@@ -96,7 +107,7 @@ pub fn plan_activation(spec: Option<&AmuletSpec>, state: &AmuletState, ledger: &
     ledger_after.last_activation_normal_tick = Some(normal_tick);
     ledger_after.commit_sequence = ledger.commit_sequence.checked_add(1).ok_or(TickOverflow)?;
     Ok(ActivationPlan { spec, before:*state, ledger_before:*ledger, player_before:player_energy,
-        tick:normal_tick, blessings, after, ledger_after, player_after, consumes_action, missing_state:false })
+        tick:normal_tick, blessings, after, ledger_after, player_after, soul_before: soul_energy, soul_after, consumes_action, missing_state:false })
 }
 /// O(1); rechecks every resource/ledger/spec input before either write.
 pub fn commit_activation(plan:&ActivationPlan,spec:Option<&AmuletSpec>,state:&mut AmuletState,
@@ -144,8 +155,8 @@ pub fn plan_item_activation(r:&Run,id:f64,spec:Option<&AmuletSpec>)->Result<Acti
     let state=item.amulet_state.as_ref().copied().unwrap_or(new_state(item,revision)?);
     if spec.is_some_and(|s| !matches!(s.capacity, 10. | BASE_ENERGY)) {return Err(AdmissionError::InvalidSpec);}
     let spec=spec.copied().map(|mut s| {s.capacity=crate::revision52_reserves::capacity(revision);s});
-    let mut plan=plan_activation(spec.as_ref(),&state,&r.player.amulet_ledger.as_ref().copied().unwrap_or_default(),
-        r.player.energy,normal_tick(r)?,blessings(r))?;
+    let mut plan=plan_activation_with_soul(spec.as_ref(),&state,&r.player.amulet_ledger.as_ref().copied().unwrap_or_default(),
+        r.player.energy,normal_tick(r)?,blessings(r),crate::soul_stone::energy(r,&r.player))?;
     plan.missing_state=item.amulet_state.is_missing();Ok(plan)
 }
 /// O(I+B) revalidation then existing resource-history and shared-owner sync costs.
@@ -157,6 +168,7 @@ pub fn commit_item_activation(r:&mut Run,id:f64,plan:&ActivationPlan,spec:Option
     if loss>0.0 {crate::resources::record_player_energy_loss(r,loss);}
     r.inventory[index].amulet_state=plan.after.into();
     r.player.amulet_ledger=plan.ledger_after.into();r.player.energy=plan.player_after;
+    if plan.soul_before > plan.soul_after { crate::soul_stone::write(&mut r.player, plan.soul_after); }
     crate::half_here::sync(r);
     if plan.amulet_energy_spent()>0. { crate::events::inventory(r,"amulet","reserve-drain",Some(id)); }
     if loss>0. { crate::events::inventory(r,"amulet","energy-drain",None); }

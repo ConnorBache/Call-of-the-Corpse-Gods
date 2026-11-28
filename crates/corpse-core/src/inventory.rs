@@ -33,6 +33,14 @@ pub fn carrying_capacity(r: &Run) -> Result<f64, EngineError> {
     }
     Ok(crate::crafting::capacity(&r.inventory))
 }
+fn live_stack_key(r: &Run, i: &Item) -> Option<String> {
+    if crate::combat_pack_rules::current(r) && i.kind == "potion" {
+        let effect = i.effect.as_ref()?.to_ascii_lowercase();
+        return Some(serde_json::json!(["potion", effect, i.diluted.value_or(false),
+            i.identified.value_or(false), i.potion_nature.as_ref(), i.magic_nature.as_ref()]).to_string());
+    }
+    stack_key(i)
+}
 pub fn stack_key(i: &Item) -> Option<String> {
     if i.source_actor_id.as_ref().is_some() { return None; }
     if is_arrow(i) {
@@ -117,11 +125,11 @@ pub fn collect_underfoot(r: &mut Run, capacity: f64) -> Result<usize, EngineErro
             remaining.push(e);
             continue;
         }
-        let key = stack_key(&e.item);
+        let key = live_stack_key(r, &e.item);
         let stack = key.as_ref().and_then(|k| {
             r.inventory
                 .iter()
-                .position(|i| stack_key(i).as_ref() == Some(k))
+                .position(|i| live_stack_key(r, i).as_ref() == Some(k))
         });
         if crate::revision50_inventory::enabled(r) && !crate::revision50_inventory::classified(&e.item) {
             remaining.push(e);
@@ -232,7 +240,7 @@ pub fn command(r: &mut Run, c: &Command) -> Result<Option<bool>, EngineError> {
     let hp_before_item_use = r.player.hp;
     let energy_before_item_use = r.player.energy;
     let tools_free = matches!(c, Command::Use { .. })
-        && matches!(item.kind.as_str(), "heart" | "potion")
+        && (item.kind == "heart" || (item.kind == "potion" && !crate::combat_pack_rules::current(r)))
         && r.player.abilities.iter().any(|a| a == "isheilah-tools-of-the-trade");
     let display_name = crate::revision50_item_knowledge::display_name(r, &item);
     if crate::phantasmii_generation::is_shard(&item) { return Ok(Some(false)); }
@@ -350,6 +358,7 @@ pub fn command(r: &mut Run, c: &Command) -> Result<Option<bool>, EngineError> {
                 } else {
                     energy.min(combat::effective_stats(r, &r.player).max_energy)
                 };
+                crate::soul_stone::replenish(r, r.player.id, item.energy.value_or(0.));
                 progression::award(r, rewards.blessings);
                 let creature = heart_creature_type(&item).unwrap_or("Unknown creature".into());
                 let s = r.run_stats.get_or_insert_with(|| RunStatistics {

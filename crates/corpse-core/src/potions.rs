@@ -75,7 +75,7 @@ pub fn apply(r: &mut Run, index: usize, x: f64, y: f64, thrown: bool) -> Result<
     } else {
         1.0
     };
-    let fresh = thrown || !r.player.abilities.iter().any(|a|a=="isheilah-tools-of-the-trade");
+    let fresh = thrown || crate::combat_pack_rules::current(r) || !r.player.abilities.iter().any(|a|a=="isheilah-tools-of-the-trade");
     if !crate::revision50_potions::apply(r,&effect,target,x,y,strength,fresh)? {
     match effect.as_str() {
         "Veridian Sap" => {
@@ -84,6 +84,7 @@ pub fn apply(r: &mut Run, index: usize, x: f64, y: f64, thrown: bool) -> Result<
                 let a = actor_mut_trusted(r, id).unwrap();
                 a.hp += (a.max_hp - a.hp) * strength;
                 a.energy += (cap - a.energy).max(0.0) * strength;
+                crate::soul_stone::replenish(r, id, crate::soul_stone::CAPACITY * strength);
                 if target == Some(r.player.id) {
                     crate::progression::award(
                         r,
@@ -101,6 +102,7 @@ pub fn apply(r: &mut Run, index: usize, x: f64, y: f64, thrown: bool) -> Result<
         "energy" => {
             if let Some(id) = pool {
                 actor_mut_trusted(r, id).unwrap().energy += 50.0 * strength;
+                crate::soul_stone::replenish(r, id, 50. * strength);
             }
         }
         "detect magic" | "telepathy" | "levitation" | "speed" | "invisibility" => {
@@ -112,7 +114,7 @@ pub fn apply(r: &mut Run, index: usize, x: f64, y: f64, thrown: bool) -> Result<
                     "speed" => ("hasted", 10.0),
                     _ => ("invisible", 20.0),
                 };
-                let fresh = thrown
+                let fresh = thrown || crate::combat_pack_rules::current(r)
                     || !r
                         .player
                         .abilities
@@ -258,7 +260,7 @@ pub fn apply(r: &mut Run, index: usize, x: f64, y: f64, thrown: bool) -> Result<
             i.name = format!("Potion of {display_effect}");
         }
     }
-    if !thrown
+    if !thrown && !crate::combat_pack_rules::current(r)
         && r.player
             .abilities
             .iter()
@@ -269,7 +271,11 @@ pub fn apply(r: &mut Run, index: usize, x: f64, y: f64, thrown: bool) -> Result<
         r.inventory[index].name = format!("Diluted potion of {display_effect}");
         crate::events::inventory(r,"P66","split-potion",Some(item.id));
     } else {
-        r.inventory.retain(|i| i.id != item.id);
+        if crate::combat_pack_rules::current(r) && crate::inventory::quantity(&r.inventory[index]) > 1. {
+            r.inventory[index].quantity = (crate::inventory::quantity(&r.inventory[index]) - 1.).into();
+        } else {
+            r.inventory.retain(|i| i.id != item.id);
+        }
         if item.diluted.value_or(false) { crate::events::inventory(r,"P66","fade-potion",Some(item.id)); }
     }
     if effect == "descent" {

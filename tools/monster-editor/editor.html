@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Call of the Corpse Gods | Monster Profile Editor</title>
+<style>
+:root{color-scheme:dark;--paper:#15141a;--panel:#201d27;--line:#40394a;--ink:#f8efff;--dim:#c4b5cc;--accent:#eaa2c7;--warning:#f6cd8c}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 system-ui,sans-serif}main{max-width:1250px;padding:clamp(16px,4vw,45px);margin:auto}.tag{font-size:11px;letter-spacing:.16em;text-transform:uppercase;font-weight:800;color:var(--accent)}h1{font-size:clamp(30px,5vw,51px);letter-spacing:-.04em;line-height:1.08;margin:6px 0 10px}h2{font-size:24px;line-height:1.2;margin:0}h3{margin-top:0}p{margin:5px 0 10px;color:var(--dim)}small{color:var(--dim)}header{margin-bottom:18px}.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:end}.bar label{display:grid;gap:3px}.bar label:first-child{flex:1;min-width:185px}input,button,select,textarea{color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;font:inherit;padding:8px 10px;min-width:0}input[type=checkbox]{accent-color:var(--accent)}button{cursor:pointer}button:disabled{opacity:.5;cursor:default}.primary{background:#6c2b4c;font-weight:bold;border-color:#a85980}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.shell{display:grid;grid-template-columns:minmax(200px,260px) minmax(0,1fr);gap:12px;align-items:start}.list,.editor{border:1px solid var(--line);border-radius:8px;background:#19171f}.list{display:flex;flex-direction:column;gap:2px;padding:6px;max-height:72vh;overflow:auto}.list button{text-align:left;border:0;background:transparent}.list button[aria-current=true]{background:#422d42;color:#fff}.list button:hover{background:#33283c}.list small{display:block}.editor{padding:clamp(12px,3vw,25px)}.title{display:flex;gap:9px;align-items:center;justify-content:space-between}.glyph{color:var(--accent);border:1px solid var(--line);border-radius:6px;padding:2px 7px;margin-right:6px}.tabs{display:flex;gap:4px;flex-wrap:wrap;margin:15px 0}.tabs button[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}.subsection{padding:12px;border:1px solid var(--line);border-radius:6px;margin:11px 0}.columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}.field{display:grid;gap:4px;margin:0 0 10px}.field textarea{resize:vertical;min-height:67px}pre{margin:0;min-height:38px;white-space:pre-wrap;overflow-wrap:anywhere;background:#141219;border:1px solid var(--line);border-radius:5px;padding:6px 9px;font:13px/1.4 ui-monospace,monospace}.help{color:var(--warning);min-height:1.6em;margin-top:8px}.choice{display:flex;align-items:center;gap:5px}.record{margin:0 0 12px}.record summary{cursor:pointer;color:var(--accent)}.record[open] summary{margin-bottom:8px}.remove{margin:3px 0 8px}.changed{color:var(--accent)}.empty{padding:10px}@media(max-width:700px){.shell{grid-template-columns:1fr}.list{max-height:11rem}.columns{grid-template-columns:1fr}}
+</style></head>
+<body><main>
+<header><div class="tag">Call of the Corpse Gods</div><h1>Monster Profile Editor</h1>
+<p>Look up a monster, compare the original values with your proposed replacements, then send all changes back in one JSON file. The editor works offline and does not modify the game.</p><small id="version"></small></header>
+<section class="bar" aria-label="Find monsters and manage edits">
+<label>Search <input id="query" type="search" placeholder="Name, ability, ID or source"></label>
+<label>Family <select id="family"><option value="">All families</option></select></label>
+<label>Game floor <select id="floor"><option value="">All floors</option></select></label>
+<button class="primary" id="export" disabled>Export edits</button><button id="import-button">Import edits</button><input hidden type="file" id="import" accept="application/json,.json">
+</section>
+<p class="help" id="message" role="status">Contains spoilers. Export a copy before moving this file; browser draft storage is best effort.</p>
+<div class="bar"><b id="count"></b><label class="choice" style="display:flex;align-items:center"><input type="checkbox" id="edited-only">Show edited only</label></div>
+<div class="shell"><nav class="list" id="list" aria-label="Matching monsters"></nav><section class="editor" id="editor" aria-label="Monster profile"></section></div>
+</main>
+<script type="application/json" id="catalog">__MONSTER_DATA__</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const data=JSON.parse($("catalog").textContent), originals=new Map(data.profiles.map(m=>[m.id,m])), edits=new Map();
+const tabs=["Profile","Stats","Abilities","Appearances"];
+const fields={Profile:["name","glyph","color","family","description","natural_history","forms"],Stats:["profiles"],Abilities:["mechanics","profiles"],Appearances:["appearances"]};
+const editable=new Set(Object.values(fields).flat());
+const titles={max_hp:"Maximum HP",max_energy:"Maximum energy",accuracy:"Accuracy",melee_damage:"Nominal melee damage",dodge:"Dodge",damage_reduction:"Damage reduction",perception:"Perception",offense:"Offense",defense:"Defense"};
+const draftKey="corpse-monster-profile-edits:"+data.source_commit;
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const clone=v=>v===undefined?null:JSON.parse(JSON.stringify(v));
+let selected=data.profiles[0]?.id, tab="Profile";
+function node(tag,text,klass){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(klass)n.className=klass;return n;}
+function option(s,v,vlabel=v){const o=node("option",vlabel);o.value=v;s.append(o);}
+for(const f of [...new Set(data.profiles.map(m=>m.family))].sort())option($("family"),f);
+for(let f=1;f<=20;f++)option($("floor"),f);
+$("version").textContent=`${data.profiles.length} profiles · revision ${data.revision} · source ${data.source_commit.slice(0,7)}`;
+function pack(){return {schema:1,kind:"corpse-gods-monster-profile-edits",game:"Call of the Corpse Gods",source_commit:data.source_commit,simulation_revision:data.revision,changes:[...edits].flatMap(([id,values])=>Object.entries(values).map(([field,replacement])=>({id,field,original:originals.get(id)[field]??null,replacement})))};}
+function shape(field,value){
+ if(field==="natural_history")return value===null||typeof value==="string";
+ if(!["forms","mechanics","profiles","appearances"].includes(field))return typeof value==="string";
+ const num=v=>typeof v==="number"&&Number.isFinite(v);
+ const depths=(v,max)=>Array.isArray(v)&&v.every(x=>Number.isInteger(x)&&x>0&&x<=max)&&new Set(v).size===v.length;
+ const str=v=>typeof v==="string";
+ const obj=v=>v&&typeof v==="object"&&!Array.isArray(v);
+ return Array.isArray(value)&&value.every(x=>obj(x)&&(
+ field==="forms"?str(x.label)&&str(x.description):
+ field==="mechanics"?str(x.name)&&str(x.text)&&(x.cost===null||num(x.cost)||str(x.cost)):
+ field==="appearances"?str(x.kind)&&str(x.note)&&str(x.basis)&&depths(x.game_floors,20)&&depths(x.content_depths,40):
+ depths(x.template_content_depths,40)&&obj(x.body)&&obj(x.body.stats)&&Object.keys(titles).every(k=>num(x.body.stats[k]))&&obj(x.body.mechanic_parameters)&&Object.values(x.body.mechanic_parameters).every(num)&&Array.isArray(x.body.abilities)&&x.body.abilities.every(y=>obj(y)&&str(y.id)&&(y.name===null||str(y.name))&&(y.description===null||str(y.description))&&(y.energy_cost===null||num(y.energy_cost))&&(y.passive===null||typeof y.passive==="boolean"))
+ ));
+}
+function decode(payload){
+ if(payload?.schema!==1||payload.kind!=="corpse-gods-monster-profile-edits"||payload.game!=="Call of the Corpse Gods"||payload.source_commit!==data.source_commit||payload.simulation_revision!==data.revision||!Array.isArray(payload.changes))throw Error("This JSON does not match this editor's catalog revision.");
+ const result=new Map(), keys=new Set();
+ for(const e of payload.changes){
+  const row=originals.get(e?.id), k=e?.id+"\0"+e?.field;
+  if(!row||!editable.has(e.field)||keys.has(k)||!same(row[e.field]??null,e.original)||!shape(e.field,e.replacement))throw Error("A field is unknown, invalid, repeated or no longer matches its original. No edits were imported.");
+  keys.add(k);
+  if(!same(e.original,e.replacement))result.set(e.id,{...result.get(e.id),[e.field]:e.replacement});
+ }
+ return result;
+}
+try{const draft=localStorage.getItem(draftKey);if(draft)for(const [id,changes]of decode(JSON.parse(draft)))edits.set(id,changes);}catch{}
+function save(){try{localStorage.setItem(draftKey,JSON.stringify(pack()));}catch{}}
+function working(id){return {...originals.get(id),...edits.get(id)};}
+function update(id,key,value){
+ const cur={...edits.get(id)};
+ if(same(value,originals.get(id)[key]??null))delete cur[key];else cur[key]=value;
+ if(Object.keys(cur).length)edits.set(id,cur);else edits.delete(id);
+ save();list(false);
+}
+function matches(){
+ const terms=$("query").value.toLowerCase().trim().split(/\s+/).filter(Boolean), family=$("family").value, floor=Number($("floor").value);
+ return data.profiles.filter(m=>{
+  const current=working(m.id);
+  return (!family||current.family===family)&&(!floor||current.appearances.some(a=>a.game_floors.includes(floor)))&&(!$("edited-only").checked||edits.has(m.id))&&
+   terms.every(t=>(JSON.stringify(m)+" "+JSON.stringify(current)).toLowerCase().includes(t));
+ });
+}
+function list(changeSelection=true){
+ const rows=matches();
+ if(changeSelection&&!rows.some(m=>m.id===selected))selected=rows[0]?.id;
+ $("list").replaceChildren(...rows.map(m=>{const b=node("button",working(m.id).name+(edits.has(m.id)?" *":""));b.setAttribute("aria-current",String(m.id===selected));b.append(node("small",m.family+" · "+m.id));b.onclick=()=>{selected=m.id;list(false);render();};return b;}));
+ if(!rows.length)$("list").append(node("small","No monsters match.","empty"));
+ const count=pack().changes.length;
+ $("count").textContent=`${rows.length} found · ${edits.size} edited`;
+ $("export").disabled=!count;$("export").textContent=count?`Export ${count} change${count===1?"":"s"}`:"Export edits";
+}
+function field(parent,label,old,current,commit,type="text"){
+ const root=node("div",undefined,"field"),pair=node("div",undefined,"columns"),read=node("div"),edit=node("label");
+ const f=node(type==="area"?"textarea":type==="bool"?"select":"input");
+ const displayed=v=>v===null||v===undefined?"":Array.isArray(v)?v.join(", "):String(v);
+ root.append(node("b",label),pair);read.append(node("small","Original"),node("pre",displayed(old)||"—"));edit.append(node("small","Replacement"),f);pair.append(read,edit);parent.append(root);
+ if(type==="num"){f.type="number";f.step="any";}
+ if(type==="bool"){option(f,"","Unspecified");option(f,"true","Passive");option(f,"false","Active");}
+ f.value=displayed(current);
+ f.setAttribute("aria-label",label+" replacement");
+ f.oninput=()=>{
+  let v=f.value;f.setCustomValidity("");
+  if(type==="num"){if(!v||!Number.isFinite(Number(v)))return;v=Number(v);}
+  if(type==="optionalnum"){if(v&&!Number.isFinite(Number(v)))return;v=v?Number(v):null;}
+  if(type==="cost")v=v===""?null:Number.isFinite(Number(v))?Number(v):v;
+  if(type==="bool")v=v===""?null:v==="true";
+  if(type==="nullable")v=v===""?null:v;
+  if(type==="floorlist"||type==="contentlist"){
+   const max=type==="floorlist"?20:40, parts=v.trim()?v.split(",").map(s=>s.trim()):[];
+   const d=parts.map(Number);
+   if(parts.some((s,i)=>!/^\d+$/.test(s)||d[i]<1||d[i]>max)||d.length!==new Set(d).size){
+    f.setCustomValidity(`Use unique numbers between 1 and ${max}, separated by commas.`);return;
+   }
+   v=d.sort((a,b)=>a-b);
+  }
+  commit(v);
+ };
+}
+function dataValue(id,key,indices,value){
+ const whole=clone(working(id)[key]??null);
+ if(!indices.length)return update(id,key,value);
+ let branch=whole;for(const part of indices.slice(0,-1))branch=branch[part];
+ branch[indices.at(-1)]=value;update(id,key,whole);
+}
+function section(parent,title){const s=node("div",undefined,"subsection");s.append(node("h3",title));parent.append(s);return s;}
+function records(parent,id,key,path,label,defaultValue,paint,add=true){
+ const read=(r)=>path.reduce((a,k)=>a?.[k],r[key])||[];
+ const list=read(working(id)), old=read(originals.get(id));
+ for(const [i,x]of list.entries()){
+  const d=node("details",undefined,"record");
+  d.open=list.length===1;
+  d.append(node("summary",label(x,i)));paint(d,x,old[i],i);
+  if(add){const rm=node("button","Remove record","remove");rm.type="button";rm.onclick=()=>{const v=clone(read(working(id)));v.splice(i,1);dataValue(id,key,path,v);render();};d.append(rm);}
+  parent.append(d);
+ }
+ if(!list.length)parent.append(node("p","None recorded."));
+ if(add){const b=node("button","Add record");b.onclick=()=>{const v=clone(read(working(id)));v.push(clone(defaultValue));dataValue(id,key,path,v);render();[...parent.querySelectorAll("details")].at(-1).open=true;};parent.append(b);}
+}
+function render(){
+ const root=$("editor");root.replaceChildren();
+ if(!selected){root.append(node("p","Choose a monster to review its profile."));return;}
+ const id=selected,m=working(id),old=originals.get(id),h=node("div",undefined,"title"),title=node("h2"), reset=node("button","Reset monster");
+ title.append(node("span",m.glyph||"·","glyph"),document.createTextNode(m.name||id));h.append(title,reset);root.append(h,node("p",m.family+" · "+id));
+ reset.disabled=!edits.has(id);reset.onclick=()=>{if(!confirm("Discard all proposed changes for "+m.name+"?"))return;edits.delete(id);save();list();render();};
+ const toolbar=node("div",undefined,"tabs");
+ for(const page of tabs){const b=node("button",page);b.setAttribute("aria-pressed",String(page===tab));b.onclick=()=>{tab=page;render();};toolbar.append(b);}root.append(toolbar);
+ const f=(parent,label,key,path,o,n,type)=>field(parent,label,o,n,v=>{dataValue(id,key,path,v);reset.disabled=!edits.has(id);},type);
+ const pair=(parent,key,i,x,o,fields)=>fields.forEach(([k,label,type])=>f(parent,label,key,[i,k],o?.[k],x[k],type));
+ if(tab==="Profile"){
+  for(const [key,label,type] of [["name","Name"],["glyph","Glyph"],["color","Color"],["family","Family"],["description","Bestiary description","area"],["natural_history","Natural history","nullable"]]) f(root,label,key,[],old[key],m[key],type);
+  const box=section(root,"Forms and disguises");
+  records(box,id,"forms",[],x=>x.label||"New form",{label:"",description:""},(d,x,o,i)=>pair(d,"forms",i,x,o,[["label","Form name"],["description","Description","area"]]));
+ }else if(tab==="Stats"){
+  root.append(node("p","Unwounded birth values. Nominal melee is before variance and the defender's damage reduction. Some values are derived from the others; exported values are proposals, not executable rules."));
+  for(const [i,row]of m.profiles.entries()){
+   const box=section(root,"Birth template · content reference "+row.template_content_depths.join(", "));
+   const before=old.profiles[i];
+   for(const [k,label] of Object.entries(titles)) f(box,label,"profiles",[i,"body","stats",k],before?.body.stats[k],row.body.stats[k],"num");
+   for(const [k,n]of Object.entries(row.body.mechanic_parameters)) f(box,k,"profiles",[i,"body","mechanic_parameters",k],before?.body.mechanic_parameters[k],n,"num");
+  }
+  if(!m.profiles.length)root.append(node("p","No fixed birth profile is available."));
+ }else if(tab==="Abilities"){
+  const b=section(root,"Bestiary mechanics");
+  records(b,id,"mechanics",[],x=>x.name||"New mechanic",{name:"",text:"",cost:null},(d,x,o,i)=>pair(d,"mechanics",i,x,o,[["name","Name"],["text","Explanation","area"],["cost","Cost","cost"]]));
+  for(const [i,row]of m.profiles.entries()){
+   const b=section(root,"Birth traits and abilities · content reference "+row.template_content_depths.join(", "));
+   b.append(node("p","Runtime traits carry their internal IDs. Authored names, costs and descriptions are shown where there is catalog metadata; scripted mechanics may also be listed above."));
+   records(b,id,"profiles",[i,"body","abilities"],x=>x.name||x.id||"New ability",{id:"",name:null,description:null,energy_cost:null,passive:null},(d,x,o,j)=>{
+    for (const [key,label,type]of [["id","Ability ID"],["name","Ability name","nullable"],["description","Description","nullable"],["energy_cost","Energy cost","optionalnum"],["passive","Activation type","bool"]])
+      f(d,label,"profiles",[i,"body","abilities",j,key],o?.[key],x[key],type);
+   });
+  }
+ }else{
+  root.append(node("p","Game floors are what players see (1–20). Content depths are the generator's internal 1–40 coordinates. An empty floor list is contextual, unavailable on the current route, or not resolved. All spawn ranges describe eligibility, not a guarantee."));
+  records(root,id,"appearances",[],x=>x.kind+" · "+(x.game_floors.length?"floors "+x.game_floors.join(", "):"contextual / not on route"),{kind:"",note:"",game_floors:[],content_depths:[],basis:"Proposed"},(d,x,o,i)=>pair(d,"appearances",i,x,o,[["kind","Source type"],["note","Appearance rule","area"],["game_floors","Game floors","floorlist"],["content_depths","Content depths","contentlist"],["basis","Data source"]]));
+ }
+}
+for(const id of ["query","family","floor","edited-only"])$(id).addEventListener(id==="query"?"input":"change",()=>{list();render();});
+$("import-button").onclick=()=>$("import").click();
+$("import").onchange=async()=>{
+ const f=$("import").files[0];if(!f)return;
+ try{const incoming=decode(JSON.parse(await f.text()));let copied=0, conflicts=0;
+  for(const [id,values]of incoming){const next={...edits.get(id)};for(const [key,value]of Object.entries(values)){
+   if(key in next){if(!same(next[key],value))conflicts++;continue;} next[key]=value;copied++;
+  }edits.set(id,next);}
+  save();list();render();$("message").textContent=`Imported ${copied} change(s). ${conflicts} local conflict(s) kept.`;
+ }catch(e){$("message").textContent=e.message;}finally{$("import").value="";}
+};
+$("export").onclick=()=>{
+ const href=URL.createObjectURL(new Blob([JSON.stringify(pack(),null,2)+"\n"],{type:"application/json"}));
+ const link=node("a");link.href=href;link.download="corpse-gods-monster-profile-edits.json";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(href),2000);
+ $("message").textContent="Exported all proposed replacements. No game files were changed.";
+};
+list();render();
+</script></body></html>

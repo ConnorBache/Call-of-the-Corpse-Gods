@@ -1727,3 +1727,7 @@ mod compressed_depth_tests {
         assert!(super::compressed_ranges(&[2,4,9,19,39]).is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "monster_editor_export.rs"]
+mod monster_editor_export;

@@ -97,6 +97,7 @@ pub fn name_equipment(i: &mut Item, perk: &str) {
     );
 }
 pub fn activate(r: &mut Run, target: Option<f64>) -> Result<bool, EngineError> {
+    if crate::soul_stone::current(r) { return Ok(false); }
     let Some(index) = r
         .inventory
         .iter()

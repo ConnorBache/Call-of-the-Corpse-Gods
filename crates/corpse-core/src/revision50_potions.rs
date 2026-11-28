@@ -201,13 +201,15 @@ fn shatter(r:&mut Run,x:f64,y:f64) {
         .filter(|m|m.kind==crate::revision50_terrain::Kind::Wall
             && m.cells.iter().any(|c|cells.contains(&(c.y as usize*w+c.x as usize))))
         .flat_map(|m|m.cells.iter().map(|c|c.y as usize*w+c.x as usize)).collect();
+    let river_walls: Vec<_> = cells.iter().copied()
+        .filter(|&at|crate::river_on_stone::wall_health(r,f,at).is_some()).collect();
     let f=r.floor_mut().unwrap();
     for &at in &wall_cells {
         let result=crate::revision50_terrain::damage_wall_revision(f,crate::revision50_terrain::Cell{x:(at%w) as i32,y:(at/w) as i32},crate::revision50_terrain::WALL_HP,revision);
         debug_assert!(result.is_ok());
     }
     for at in cells {
-        if wall_cells.contains(&at) {continue;}
+        if wall_cells.contains(&at) || river_walls.contains(&at) {continue;}
         let mut changed=false;
         if matches!(f.tiles[at].as_str(),"wall"|"tree") {
             // Cancel temporary wall restoration before opening the terrain.

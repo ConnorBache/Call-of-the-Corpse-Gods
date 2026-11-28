@@ -162,7 +162,14 @@ fn activate_inner(
     x: &Field<f64>,
     y: &Field<f64>,
 ) -> Result<bool, EngineError> {
+    if id == crate::river_on_stone::ID && crate::river_on_stone::current(r) {
+        return Ok(false);
+    }
     if id == crate::divine_rescues::RAGE && crate::ragelight_rules::current(r) {
+        return Ok(false);
+    }
+    if ability_negated(r, &r.player) {
+        log(r, NEGATED_MESSAGE, "player");
         return Ok(false);
     }
     // Target admission precedes revision-specific dispatch and all mutation.
@@ -1157,6 +1164,12 @@ fn valid_point(f: &Floor, x: f64, y: f64) -> bool {
         && x < f.width() as f64
         && y < f.height() as f64
 }
+pub const NEGATED_MESSAGE: &str = "You can't use abilities while Negated.";
+/// Current-rule Negated reuses the existing maintained silence and aura,
+/// including the authoritative same-plane and line-of-sight checks.
+pub fn ability_negated(r: &Run, target: &Actor) -> bool {
+    crate::combat_pack_rules::current(r) && energy_activation_silenced(r, target)
+}
 pub fn energy_activation_silenced(r: &Run, target: &Actor) -> bool {
     crate::engine::condition(target, "silenced") > 0.0
         || std::iter::once(&r.player)
@@ -1365,6 +1378,7 @@ pub fn projected_upkeep(r:&Run)->UpkeepProjection {
     let mut result=UpkeepProjection::default();
     if r.status!="playing" || r.player.hp<=0. {return result;}
     let actor=&r.player;let next_tick=r.tick+1.;let revision=r.simulation_revision.value_or(29.);
+    let mut soul=crate::soul_stone::energy(r,actor);
     let mut energy=actor.energy;let mut reserves=actor.ability_reserves.as_ref().cloned();
     for id in &actor.active {
         if actor.conditions.get(&format!("remembered:{id}")).is_some_and(|until|next_tick>=*until) {continue;}
@@ -1378,9 +1392,13 @@ pub fn projected_upkeep(r:&Run)->UpkeepProjection {
         } else {0.};
         let due=(cost-prepaid).max(0.);if due==0. {continue;}
         if crate::revision50::enabled(r) {
-            if let Ok(plan)=crate::revision50_ability_energy::plan_payment_for_revision(reserves.as_ref(),id,energy,due,revision) {
+            if let Ok(plan)=crate::revision50_ability_energy::plan_payment_with_soul(reserves.as_ref(),id,energy,due,revision,soul) {
                 if let Some(reserves)=reserves.as_mut(){
                     if crate::revision50_ability_energy::commit_payment(&plan,reserves,&mut energy).is_ok() {
+                        if plan.soul_energy_spent() > 0. {
+                            soul-=plan.soul_energy_spent();
+                            *result.reserve_energy.entry(crate::soul_stone::ID.into()).or_default()+=plan.soul_energy_spent();
+                        }
                         *result.reserve_energy.entry(id.clone()).or_default()+=plan.reserve_energy_spent();
                     }
                 }
@@ -1923,4 +1941,28 @@ mod remember_passive_reference {
   let out=crate::events::finish();export("all-seeing-eyes",&before,&r,&out);let e=out.iter().find(|e|e.animation.as_ref().is_some_and(|a|a.proposal=="P72")).unwrap();
   assert_eq!(e.animation.as_ref().unwrap().style,"map-reveal");assert_eq!(e.to,(&r.player).into());assert!(e.animation.as_ref().unwrap().cells.len()>1);
  }
+}
+
+#[cfg(test)]
+mod negated_tests {
+    use super::*;
+    #[test]
+    fn negation_blocks_free_abilities_without_payment_or_turn() {
+        let mut r=crate::storage::deserialize(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        r.simulation_revision=52.0.into();
+        r.combat_pack_rules_from=0usize.into();
+        r.offers.clear();
+        r.status="playing".into();
+        r.inventory.clear();
+        r.player.abilities=vec!["lichor-blood-letting".into()];
+        r.player.conditions.insert("silenced".into(),1.);
+        let before=(r.tick,r.player.hp,r.player.energy);
+        let action=crate::Command::Ability{id:"lichor-blood-letting".into(),target:Field::Missing,x:Field::Missing,y:Field::Missing};
+        let outcome=crate::engine::dispatch(&mut r,&action).unwrap();
+        assert!(!outcome.took_turn);
+        assert_eq!((r.tick,r.player.hp,r.player.energy),before);
+        assert!(ability_negated(&r,&r.player));
+        r.combat_pack_rules_from=Field::Missing;
+        assert!(!ability_negated(&r,&r.player));
+    }
 }

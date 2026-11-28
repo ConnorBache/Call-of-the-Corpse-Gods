@@ -48,6 +48,22 @@ fn layout(p: &Painter, title: &str, copy: &str, actions: Option<ItemActions>) ->
     let visible = ((height-top-32-after)/line).max(0) as usize;
     TextLayout { bounds: Rect(SHEET.0,SHEET.1,width,height), body_width, top, line, visible, rows }
 }
+/// Rows already passed direct optical admission. Resolve only this corpse ID;
+/// never substitute a different entity on the same floor square.
+pub fn corpse_timing(run: &Run, row: &crate::render::enemy_list::GroundEntity) -> Option<String> {
+    use crate::render::enemy_list::GroundKind;
+    if row.kind!=GroundKind::Corpse { return None; }
+    let actor=corpse_core::engine::actor(run,f64::from_bits(row.id))?;
+    if !actor.dead.value_or(false) || (actor.x,actor.y)!=(row.x as f64,row.y as f64) { return None; }
+    if run.floor().is_some_and(|f|corpse_core::revision51_stairs::blocks_revival(run,f,actor)) {
+        return Some("Cannot resurrect on this tile.".into());
+    }
+    Some(match corpse_core::corpses::revival_window(actor,corpse_core::combat_pack_rules::current(run)) {
+        Some((lo,hi)) if lo==hi => format!("Will resurrect in {lo} turn{}. If blocked, revival waits.", if lo==1 {""} else {"s"}),
+        Some((lo,hi)) => format!("Will resurrect in {lo}-{hi} turns. If blocked, revival waits."),
+        None => "Will not resurrect.".into(),
+    })
+}
 pub enum Detail {
     Enemy(inspection_ui::Report),
     Text { title:String, copy:String, actions:Option<ItemActions>, scroll:usize },
@@ -67,6 +83,9 @@ impl Detail {
         Self::text(pack::ground_name(run,item),pack::describe_item(run,item),item_actions)
     }
     pub fn ground(run:&Run,row:&crate::render::enemy_list::GroundEntity)->Option<Self> {
+        if row.kind==crate::render::enemy_list::GroundKind::Corpse {
+            return corpse_timing(run,row).map(|copy|Self::text(row.name.clone(),copy,None));
+        }
         if row.kind!=crate::render::enemy_list::GroundKind::Item{return None;}
         let r=crate::dream_ui::observation_run(run);
         let g=r.ground.get(&r.depth.to_string())?.iter().find(|g|
@@ -201,6 +220,24 @@ mod tests {
         assert_eq!(detail.click(&p,drop.0+2,drop.1+2),pack::PackAction::Command(Command::Drop{id:item.id}));
         assert_eq!(detail.click(&p,throw.0+2,throw.1+2),pack::PackAction::Target(pack::PackTarget::Throw(item.id)));
         assert_eq!(Detail::carried(&r,&item,false).click(&p,drop.0+2,drop.1+2),pack::PackAction::None);
+    }
+
+    #[test]
+    fn corpse_detail_shows_the_remaining_window_for_that_body() {
+        let mut r=corpse_core::startup::create_avatar_run("02-03-09:corpse-context").unwrap();
+        let d=r.depth;
+        let (x,y)=(r.player.x+1.,r.player.y);
+        let id=r.next_id; r.next_id+=1.;
+        let mut corpse=corpse_core::population::create_actor_revision("rat",id,x,y,false,52.).unwrap();
+        corpse.dead=true.into();corpse.hp=0.;corpse.corpse_age=79.0.into();
+        r.actors_at_mut(d).push(corpse);
+        let entity=row(GroundKind::Corpse,id,x as usize,y as usize);
+        let timing=corpse_timing(&r,&entity).unwrap();
+        assert!(timing.starts_with("Will resurrect in 82-679 turns."));
+        let Detail::Text{copy,actions,..}=Detail::ground(&r,&entity).unwrap() else {panic!("not corpse detail");};
+        assert_eq!(copy,timing);
+        assert!(actions.is_none());
+        assert!(corpse_timing(&r,&row(GroundKind::Corpse,id,x as usize+1,y as usize)).is_none());
     }
 
 }

@@ -660,9 +660,36 @@ pub(crate) fn travel_to(r: &mut Run, next: f64, falling: bool, vertical: bool) -
     if !crate::fast_mode::playable(r, next) { return Ok(false); }
     travel_inner(r, next, falling, vertical, false)
 }
+/// Floor 20 is authored at content depth 40. Earlier floors, including the
+/// other physical depths in legacy routes, retain ordinary fall behavior.
+pub(crate) fn bottomless_chasms(r:&Run, depth:f64) -> bool {
+    depth==40. && crate::combat_pack_rules::current(r)
+}
+fn fall_into_nothingness(r:&mut Run) -> Result<(),String> {
+    if r.status != "playing" {return Ok(());}
+    let player=r.player.clone();
+    crate::resources::record_loss(r,&player,"hp",player.hp.max(0.));
+    r.player.hp=0.;
+    engine::unpreventable_death(r,player.id,"bottomless-chasm").map_err(|e|e.0)?;
+    engine::log(r,"You fall into nothingness.","environment");
+    Ok(())
+}
+
+fn bottomless_boss_death(r:&mut Run,a:&Actor) -> Result<(),String> {
+    crate::resources::record_loss(r,a,"hp",a.hp.max(0.));
+    engine::actor_mut_trusted(r,a.id).ok_or("Falling Administrator missing")?.hp=0.;
+    engine::unpreventable_death(r,a.id,"bottomless-chasm").map_err(|e|e.0)
+}
+
 fn travel_inner(r: &mut Run, next: f64, falling: bool, vertical: bool, voluntary_chasm: bool) -> Result<bool, String> {
     if crate::dreamwalking::active(r) {engine::log(r,crate::dreamwalking::STAIRS_MESSAGE,"player");return Ok(false)}
     if falling && crate::finale::intercept_fall(r)? { return Ok(true); }
+    if falling && next > r.depth && bottomless_chasms(r,r.depth)
+        && r.floor().and_then(|f|crate::portals::cell(f,r.player.x,r.player.y)
+            .map(|at|f.tiles[at]=="chasm")).unwrap_or(false) {
+        fall_into_nothingness(r)?;
+        return Ok(true);
+    }
     let delta = next - r.depth;
     if !crate::fast_mode::playable(r, next) {
         return Ok(false);
@@ -1035,6 +1062,30 @@ pub fn fall_actors_one_level(
         crate::half_here::dismiss(r);
     }
     let next = crate::fast_mode::below(r, source_depth);
+    if bottomless_chasms(r,source_depth) && !falling.is_empty() {
+        let mut ordinary=HashSet::new();
+        for a in falling {
+            if a.id==r.player.id && source_depth==r.depth {
+                fall_into_nothingness(r)?;
+            } else if crate::finale::is_boss(&a) {
+                if source_depth==r.depth {
+                    bottomless_boss_death(r,&a)?;
+                } else {
+                    let mut proxy=depth_view(r,source_depth);
+                    bottomless_boss_death(&mut proxy,&a)?;
+                    copy_depth_changes(r,proxy);
+                    crate::finale::announce_start(r);
+                }
+            } else {
+                crate::maintained_links::end_maintained_links_to_dead_target(r,a.id);
+                if crate::half_here::is_clone(&a) {crate::half_here::dismiss(r);}
+                if a.abilities.iter().any(|id|id=="enemy:beast:fungal-gas") {crate::fungi::sever_source(r,a.id);}
+                ordinary.insert(a.id.to_bits());
+            }
+        }
+        r.actors_at_mut(source_depth).retain(|a|!ordinary.contains(&a.id.to_bits()));
+        return Ok(());
+    }
     if falling.is_empty() || !crate::fast_mode::playable(r, next) {
         return Ok(());
     }
@@ -1275,7 +1326,11 @@ pub fn descent_footprint(f: &Floor, x: f64, y: f64, radius: i32) -> Vec<usize> {
     cells
 }
 pub fn descent_cells(f: &Floor, x: f64, y: f64, diluted: bool) -> Vec<usize> {
-    if f.depth >= 40.0 {
+    descent_cells_with_void(f, x, y, diluted, false)
+}
+
+fn descent_cells_with_void(f: &Floor, x: f64, y: f64, diluted: bool, allow_void: bool) -> Vec<usize> {
+    if f.depth >= 40.0 && !allow_void {
         return vec![];
     }
     let w = f.width();
@@ -1341,7 +1396,9 @@ pub fn descent_cells(f: &Floor, x: f64, y: f64, diluted: bool) -> Vec<usize> {
 pub fn collapse_descent(r: &mut Run, x: f64, y: f64, diluted: bool) -> Result<bool, String> {
     let direct_roots = r.simulation_revision.value_or(29.) >= 51.;
     let source_depth = r.depth;
-    if !crate::fast_mode::playable(r, crate::fast_mode::below(r, source_depth)) {
+    let next = crate::fast_mode::below(r, source_depth);
+    let has_lower = crate::fast_mode::playable(r,next);
+    if !has_lower && !bottomless_chasms(r,source_depth) {
         engine::log(
             r,
             "The floor does not collapse: there is no floor below.",
@@ -1349,13 +1406,14 @@ pub fn collapse_descent(r: &mut Run, x: f64, y: f64, diluted: bool) -> Result<bo
         );
         return Ok(false);
     }
-    let cells = descent_cells(r.floor().ok_or("Missing descent source")?, x, y, diluted);
+    let cells = descent_cells_with_void(
+        r.floor().ok_or("Missing descent source")?, x, y, diluted, bottomless_chasms(r, source_depth),
+    );
     if cells.is_empty() {
         engine::log(r, "There is no collapsible floor here.", "player");
         return Ok(false);
     }
-    let next = crate::fast_mode::below(r, source_depth);
-    prepare_fall_destination(r, next)?;
+    if has_lower {prepare_fall_destination(r, next)?;}
     let w = r.floor().unwrap().width();
     let changed: HashSet<_> = cells.iter().copied().collect();
     let victims: Vec<_> = std::iter::once(&r.player)

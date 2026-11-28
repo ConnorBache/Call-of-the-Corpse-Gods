@@ -103,6 +103,9 @@ pub fn potion_description_for_run(run:&Run,item:&Item)->String {
     if crate::revision50_potions::retired(run,item) {
         return format!("{}\n{}",display_name(run,item),crate::revision50_potions::RETIRED_MESSAGE);
     }
+    if crate::combat_pack_rules::current(run) && item.effect.as_ref().is_some_and(|effect| effect == "descent") {
+        return format!("{}\nCollapses the ground around impact. Grounded creatures fall to the next floor, or die if there is no floor below.", display_name(run,item));
+    }
     if crate::potion_rules::current(run) {
         let description=match item.effect.as_ref().map(String::as_str) {
             Some("incineration")=>Some("Ignites a 5-tile-diameter circle at the impact location."),

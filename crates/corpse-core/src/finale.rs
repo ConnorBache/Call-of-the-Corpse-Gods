@@ -132,7 +132,8 @@ fn initial_hazard(f: &Floor, i: usize) -> bool {
 pub(crate) fn populate(r: &mut Run, f: &mut Floor, actors: &mut Vec<Actor>, ground: &[crate::GroundItem]) -> Result<(), String> {
     if !enabled(r) || f.depth != 40. { return Ok(()); }
     // The old bottomless-pit victory is not part of the new boss-and-ascent objective.
-    for tile in &mut f.tiles { if tile == "pit" { *tile = "floor".into(); } }
+    let bottomless = crate::travel::bottomless_chasms(r, f.depth);
+    for tile in &mut f.tiles { if tile == "pit" || (bottomless && tile == "down") { *tile = "floor".into(); } }
     if r.collapse.as_ref().is_some() || actors.iter().any(is_boss) { return Ok(()); }
     let up = stair(f, "up").ok_or("Administrator floor has no arrival stair")?;
     let w = f.width();

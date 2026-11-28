@@ -1766,6 +1766,34 @@ fn observe_tile_inner(r: &Run, x: usize, y: usize, terrain: Option<&vision::Terr
         report.identity_known=corpse_core::actor_presentation::identity_known(r,a);
         return report;
     }
+    // Observe stone only where the terrain snapshot confirms current optical
+    // sight. No synthetic actors enter the world's scheduling or target scans.
+    if o.direct && o.current && !o.dream_plane {
+        if let Some(hp)=corpse_core::river_on_stone::wall_health(r,f,o.index) {
+            let max=corpse_core::river_on_stone::HP as f64;
+            let min=corpse_core::river_on_stone::attack_damage(r,&r.player,0.75);
+            let high=corpse_core::river_on_stone::attack_damage(r,&r.player,1.25);
+            let damage=if min==high {format!("{min:.0} HP/hit.")}
+                else {format!("{min:.0}–{high:.0} HP/hit.")};
+            let card=CreatureReport {
+                title: "Wall".into(), description: "A wall.".into(), scene: "A wall.".into(),
+                resources: format!("Health {hp} / {max:.0}"),
+                hover_available: true, your_attack: format!("Your melee · {damage}"),
+                hover_resources: vec![HoverResource {
+                    label:"Health".into(), value:Some(hp as f64), maximum:Some(max),
+                    reference:max, color:[255,48,85],
+                }],
+                creature_card:Some(CreatureCard {
+                    conditions:String::new(), mechanics:Vec::new(),
+                    your_melee:damage, enemy_melee:String::new(), administrator:false,
+                }),
+                ..Default::default()
+            };
+            let mut report=card.report();
+            report.identity_known=true;
+            return report;
+        }
+    }
     let mut report = unknown();
     if o.current || (o.remembered && inspect_terrain) {
         let mut copy = if inspect_terrain { terrain_copy_parts(f, o) } else {
@@ -3848,9 +3876,9 @@ fn hanged_surrender_main_cost(
     {
         return None;
     }
-    let plan = corpse_core::revision50_ability_energy::plan_payment_for_revision(
+    let plan = corpse_core::revision50_ability_energy::plan_payment_with_soul(
         pool.ability_reserves.as_ref(), corpse_core::divine_reactions::SURRENDER,
-        pool.energy, 8., r.simulation_revision.value_or(29.),
+        pool.energy, 8., r.simulation_revision.value_or(29.), corpse_core::soul_stone::energy(r,pool),
     ).ok()?;
     let main_cost = plan.actor_energy_spent();
     if main_cost == 0. { return None; }

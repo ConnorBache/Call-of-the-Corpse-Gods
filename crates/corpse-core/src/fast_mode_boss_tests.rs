@@ -309,6 +309,9 @@ fn fast_production_all_bosses_activate_and_strict_load_with_destination_scaling(
         (1..40).step_by(2).chain(std::iter::once(40)).collect::<Vec<_>>());
     assert_eq!(r.floors.iter().filter(|f| f.godbeast).map(|f| f.depth as u32).collect::<Vec<_>>(), ARRIVALS);
     assert_eq!(r.actors_at(40.).iter().filter(|a| crate::finale::is_boss(a)).count(), 1);
+    let final_floor=r.floors.iter().find(|f|f.depth==40.).unwrap();
+    assert!(final_floor.tiles.iter().any(|tile|tile=="up"));
+    assert!(final_floor.tiles.iter().all(|tile|!matches!(tile.as_str(),"down"|"pit")));
     strict_round_trip(&r, "complete physical route including final40");
 }
 

@@ -38,6 +38,9 @@ fn observe_with(
     mask: &[bool],
     observable: impl Fn(&Actor) -> bool,
 ) -> Trace {
+    observe_with_wall(r,target,mask,observable,false)
+}
+fn observe_with_wall(r:&Run,target:Option<Point>,mask:&[bool],observable:impl Fn(&Actor)->bool,allow_wall:bool)->Trace {
     let Some(target) = target else {
         return Trace::stopped(vec![], StopReason::Invalid);
     };
@@ -60,6 +63,10 @@ fn observe_with(
     {
         return Trace::stopped(vec![], StopReason::Invalid);
     }
+    let target_at=target.y*width+target.x;
+    let wall_target=allow_wall && mask.get(target_at)==Some(&true)
+        && !corpse_core::dreamwalking::active(r)
+        && corpse_core::river_on_stone::wall_health(r,f,target_at).is_some();
     let occupied: HashSet<_> = r
         .actors_at(r.depth)
         .iter()
@@ -119,6 +126,7 @@ fn observe_with(
                 if unknown_pocket_entries[at] {
                     stop.set(StopReason::Unknown); return false;
                 }
+                if wall_target && point==to {return true;}
                 if !corpse_core::projectiles::terrain_pass(r.simulation_revision.value_or(29.),&known,point) {
                     stop.set(StopReason::Terrain);return false;
                 }
@@ -173,7 +181,7 @@ fn observe_with(
         if mask.get(at) != Some(&true) {
             return Trace::stopped(path, StopReason::Unknown);
         }
-        if !corpse_core::projectiles::terrain_pass(r.simulation_revision.value_or(29.),f,corpse_core::movement::Point{x,y})
+        if !(wall_target && (x,y)==(tx,ty)) && !corpse_core::projectiles::terrain_pass(r.simulation_revision.value_or(29.),f,corpse_core::movement::Point{x,y})
         {
             return Trace::stopped(path, StopReason::Terrain);
         }
@@ -194,6 +202,13 @@ pub fn observe(r: &Run, target: Option<Point>) -> Trace {
     let mask = vision::terrain_visibility(r);
     observe_with(r, target, &mask, |a| vision::visible_actor(r, a))
 }
+pub fn observe_weapon(r:&Run,target:Option<Point>)->Trace {
+    let dream_view = crate::dream_ui::observation_run(r);
+    let r = dream_view.as_ref();
+    let mask = vision::terrain_visibility(r);
+    observe_with_wall(r, target, &mask, |a| vision::visible_actor(r, a), true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

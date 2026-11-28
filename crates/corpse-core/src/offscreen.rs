@@ -382,7 +382,7 @@ fn rest(a: &mut Actor, elapsed: f64, cap: f64, suppressed: bool, revision: f64) 
     }
     true
 }
-/// Same intentionally stationary approximation as v48; at most 298 corpse rolls.
+/// Same stationary approximation as v48; at most 598 rolls per ordinary corpse.
 fn approximate(r: &mut Run, depth: f64, elapsed: f64) -> Result<(), String> {
     let _timing_function = crate::timing::span("offscreen.approximate");
     let f = r.floors.iter().find(|f| f.depth == depth).unwrap();
@@ -427,15 +427,18 @@ fn approximate(r: &mut Run, depth: f64, elapsed: f64) -> Result<(), String> {
             a.corpse_age = (age + elapsed).into();
             continue;
         }
+        let modern=crate::combat_pack_rules::current(r);
         let mut revived = None;
-        if age >= 378. {
+        if !modern && age >= 378. {
             revived = Some(1.);
         } else {
-            let first = (81. - age).max(1.) as usize;
-            let last_step = elapsed.min(378. - age) as usize;
+            let (first,last_step) = if modern {
+                let (lo,hi)=crate::corpses::revival_window(a,true).expect("eligible corpse");
+                (lo, (elapsed as usize).min(hi))
+            } else { ((81.-age).max(1.) as usize, elapsed.min(378.-age) as usize) };
             for step in first..=last_step {
                 a.corpse_age = (age + step as f64).into();
-                let yes = crate::corpses::roll_corpse_revival(a, || crate::rng::random(r));
+                let yes = crate::corpses::roll_corpse_revival_with(a, modern, || crate::rng::random(r));
                 if yes {
                     revived = Some(step as f64);
                     break;
@@ -763,10 +766,11 @@ fn precise_actor_phase(head: &mut Run, pending: &mut Vec<Transfer>) -> Result<()
                 .as_ref()
                 .and_then(|v| v.get(&at.to_string()))
                 .is_some_and(|&expiry| expiry >= tick);
-            let chance = crate::corpses::corpse_roll_chance(actor(head, id).unwrap());
+            let modern=crate::combat_pack_rules::current(head);
+            let chance = crate::corpses::corpse_roll_chance_with(actor(head, id).unwrap(),modern);
             if crate::corpses::can_revive_corpse(&a)
                 && !crate::revision51_stairs::blocks_revival(head,head.floor().unwrap(),&a)
-                && age > 80.
+                && age >= crate::corpses::first_roll_age(modern)
                 && !blocked
                 && !occupied_cell(head.floor().unwrap(),crate::portals::enabled(head),&occupied,at)
                 && !crate::environment::corpse_rooted(
@@ -778,7 +782,7 @@ fn precise_actor_phase(head: &mut Run, pending: &mut Vec<Transfer>) -> Result<()
             {
                 let random = crate::rng::random(head);
                 let a = actor_mut_trusted(head, id).unwrap();
-                if crate::corpses::roll_corpse_revival(a, || random) {
+                if crate::corpses::roll_corpse_revival_with(a, modern, || random) {
                     crate::corpses::revive_corpse(a, tick);
                     crate::ichor::mercurialize_on_revival(head, id, depth);
                     let a = actor_mut_trusted(head, id).unwrap();

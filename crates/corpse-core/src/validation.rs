@@ -177,9 +177,10 @@ pub fn validate_value(v: &Value) -> Result<()> {
     if revision >= 50.0 {
         let items: Vec<crate::Item> = serde_json::from_value(v["inventory"].clone())?;
         let abilities: Vec<String> = serde_json::from_value(v["player"]["abilities"].clone())?;
-        req(items.iter().filter(|i| !crate::revision50_inventory::unlimited(i)).count() <= 100,
+        let unlimited_potions = revision >= 52. && v.get("combatPackRulesFrom").and_then(Value::as_u64).is_some();
+        req(items.iter().filter(|i| !(crate::revision50_inventory::unlimited(i) || unlimited_potions && i.kind=="potion")).count() <= 100,
             "inventory capacity")?;
-        req(crate::revision50_inventory::finite_categories_fit_revision(&items, &abilities, revision),
+        req(crate::revision50_inventory::categories_fit(&items, &abilities, revision, unlimited_potions),
             "Revision 50 backpack category capacity")?;
     } else {
         req(inventory.len() <= 100, "inventory capacity")?;
@@ -478,6 +479,7 @@ fn item(i: &Value, quantity: bool, revision: f64) -> Result<()> {
         if let Some(q) = i.get("quantity") {
             let stack = i["kind"] == "heart"
                 && i["name"].as_str().is_some_and(|s| has_word(s, "Jackal"))
+                || revision >= 52. && i["kind"] == "potion"
                 || i["kind"] == "ammo" && i["effect"] == "arrows"
                 || i["kind"] == "quest" && (i["name"] == crate::phantasmii_generation::SHARD_NAME
                     || (revision >= 52. && i["name"] == crate::phantasmii_generation::FLOOR_SHARD_NAME));

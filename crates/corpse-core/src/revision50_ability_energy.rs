@@ -20,8 +20,11 @@ pub struct PaymentPlan {
     reserve_after: AbilityReserve,
     actor_before: f64,
     actor_after: f64,
+    soul_before: f64,
+    soul_after: f64,
 }
 impl PaymentPlan {
+    pub fn soul_energy_spent(&self) -> f64 { self.soul_before - self.soul_after }
     pub fn actor_energy_spent(&self) -> f64 { self.actor_before - self.actor_after }
     pub fn reserve_energy_spent(&self) -> f64 { self.reserve_before.energy.min(self.reserve_after.capacity) - self.reserve_after.energy }
 }
@@ -108,7 +111,14 @@ pub fn plan_payment_for_revision(
     reserves: Option<&IndexMap<String, AbilityReserve>>, ability_id: &str,
     actor_energy: f64, cost: f64, revision: f64,
 ) -> Result<PaymentPlan, EnergyError> {
+    plan_payment_with_soul(reserves, ability_id, actor_energy, cost, revision, 0.)
+}
+pub fn plan_payment_with_soul(
+    reserves: Option<&IndexMap<String, AbilityReserve>>, ability_id: &str,
+    actor_energy: f64, cost: f64, revision: f64, soul_energy: f64,
+) -> Result<PaymentPlan, EnergyError> {
     use EnergyError::*;
+    if !(0. ..=crate::soul_stone::CAPACITY).contains(&soul_energy) { return Err(InvalidActorEnergy); }
     if !cost.is_finite() || cost <= 0.0 { return Err(InvalidCost); }
     if !actor_energy.is_finite() || actor_energy < 0.0 { return Err(InvalidActorEnergy); }
     let before = *reserves.and_then(|m| m.get(ability_id)).ok_or(MissingReserve)?;
@@ -116,18 +126,22 @@ pub fn plan_payment_for_revision(
     let mut after = crate::revision52_reserves::project_reserve(before, revision);
     let available = after.energy;
     let mut actor_after = actor_energy;
+    let mut soul_after = soul_energy;
     if available >= cost {
         after.energy -= cost;
         if after.energy == available { return Err(InvalidReserve); }
     } else {
         let remainder = cost - available;
+        let from_soul = remainder.min(soul_energy);
+        soul_after -= from_soul;
+        let remainder = remainder - from_soul;
         if actor_energy < remainder { return Err(InsufficientEnergy); }
         actor_after -= remainder;
-        if actor_after == actor_energy { return Err(InvalidActorEnergy); }
+        if remainder > 0. && actor_after == actor_energy { return Err(InvalidActorEnergy); }
         after.energy = 0.0;
     }
     Ok(PaymentPlan { ability_id: ability_id.into(), reserve_before: before,
-        reserve_after: after, actor_before: actor_energy, actor_after })
+        reserve_after: after, actor_before: actor_energy, actor_after, soul_before: soul_energy, soul_after })
 }
 /// See The Future drains exactly its own reserve and player energy, including
 /// the valid zero/zero case. Other reserves never enter this payment plan.
@@ -140,7 +154,7 @@ pub fn plan_future_payment_for_revision(actor: &Actor, revision: f64) -> Result<
     if !valid_reserve(&before) { return Err(EnergyError::InvalidReserve); }
     Ok(PaymentPlan { ability_id: FUTURE_ID.into(), reserve_before: before,
         reserve_after: AbilityReserve { energy: 0.0, ..crate::revision52_reserves::project_reserve(before, revision) },
-        actor_before: actor.energy, actor_after: 0.0 })
+        actor_before: actor.energy, actor_after: 0.0, soul_before: 0., soul_after: 0. })
 }
 /// Revalidate before either mutation; rejected or stale plans leave both unchanged.
 pub fn commit_payment(
@@ -182,7 +196,7 @@ pub fn can_pay(r: &Run, endpoint: f64, ability_id: &str, cost: f64) -> bool {
     let Some(actor) = crate::engine::actor(r, owner) else { return false; };
     if !crate::revision50::enabled(r) { return actor.energy >= cost; }
     if !cost.is_finite() || cost < 0.0 { return false; }
-    cost == 0.0 || plan_payment_for_revision(actor.ability_reserves.as_ref(), ability_id, actor.energy, cost, r.simulation_revision.value_or(29.)).is_ok()
+    cost == 0.0 || plan_payment_with_soul(actor.ability_reserves.as_ref(), ability_id, actor.energy, cost, r.simulation_revision.value_or(29.), crate::soul_stone::energy(r, actor)).is_ok()
 }
 /// Ability-aware replacement for spend_shared. Silence/target/effect eligibility
 /// stays at call sites. Half Here and Dream Walk use the owner's reserve, not copies.
@@ -193,11 +207,12 @@ pub fn spend(r: &mut Run, endpoint: f64, ability_id: &str, cost: f64) -> bool {
     let owner = crate::half_here::owner_id(r, body);
     let Some(actor) = crate::engine::actor(r, owner) else { return false; };
     if cost == 0.0 { return true; }
-    let Ok(plan) = plan_payment_for_revision(actor.ability_reserves.as_ref(), ability_id, actor.energy, cost, r.simulation_revision.value_or(29.)) else { return false; };
+    let Ok(plan) = plan_payment_with_soul(actor.ability_reserves.as_ref(), ability_id, actor.energy, cost, r.simulation_revision.value_or(29.), crate::soul_stone::energy(r, actor)) else { return false; };
     let actor_before = actor.clone();
     let a = crate::engine::actor_mut_trusted(r, owner).unwrap();
     let Some(reserves) = a.ability_reserves.as_mut() else { return false; };
     if commit_payment(&plan, reserves, &mut a.energy).is_err() { return false; }
+    if plan.soul_energy_spent() > 0. { crate::soul_stone::write(a, plan.soul_after); }
     if endpoint != owner {
         // Preserve the existing shared-energy presentation. All future deductions
         // still resolve the canonical owner, regardless of stale copied reserves.

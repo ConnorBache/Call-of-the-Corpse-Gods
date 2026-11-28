@@ -41,7 +41,21 @@ impl Capacity {
     }
 }
 pub fn capacity(r: &Run) -> Capacity {
-    capacity_for_abilities_revision(&r.player.abilities, r.simulation_revision.value_or(29.))
+    capacity_for_run(r, &r.player.abilities)
+}
+pub fn capacity_for_run(r: &Run, abilities: &[String]) -> Capacity {
+    let mut c = capacity_for_abilities_revision(abilities, r.simulation_revision.value_or(29.));
+    if crate::combat_pack_rules::current(r) { c.potions = 0.; }
+    c
+}
+pub fn unlimited_in(r: &Run, i: &Item) -> bool {
+    unlimited(i) || (crate::combat_pack_rules::current(r) && i.kind == "potion")
+}
+pub fn categories_fit(items: &[Item], abilities: &[String], revision: f64, unlimited_potions: bool) -> bool {
+    let mut usage = Usage::of(items);
+    let mut limits = capacity_for_abilities_revision(abilities, revision);
+    if unlimited_potions { usage.potions = 0.; limits.potions = 0.; }
+    usage.fits(limits)
 }
 /// R52 adds five base heart slots; every existing ability capacity bonus is retained.
 /// O(B) existing ability scans, O(1) additional arithmetic and scratch.
@@ -70,7 +84,7 @@ pub fn units(i: &Item) -> f64 {
     else { crate::inventory::quantity(i) }
 }
 pub fn limited_occupancy(r: &Run) -> f64 {
-    r.inventory.iter().filter(|i| !unlimited(i)).map(units).fold(0., |total, units| total + units)
+    r.inventory.iter().filter(|i| !unlimited_in(r,i)).map(units).fold(0., |total, units| total + units)
 }
 #[derive(Default)]
 struct Usage { rings: f64, amulets: f64, potions: f64, hearts: f64 }
@@ -106,7 +120,7 @@ pub fn finite_categories_fit_revision(items: &[Item], abilities: &[String], revi
 /// Each finite category has its own budget, independent of every other category.
 /// Unlimited trinkets return this item's full quantity, never a nonfinite sentinel.
 pub fn space_for(r: &Run, item: &Item) -> f64 {
-    if category(item) == Some(Category::Trinket) { return crate::inventory::quantity(item); }
+    if unlimited_in(r, item) { return crate::inventory::quantity(item); }
     let c = capacity(r);
     let used = Usage::of(&r.inventory);
     match category(item) {

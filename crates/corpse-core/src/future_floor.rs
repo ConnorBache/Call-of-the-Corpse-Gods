@@ -96,12 +96,15 @@ pub fn restore(r:&mut Run)->Result<bool,String>{
     next.phantasmii_blessings_from=r.phantasmii_blessings_from.clone();
     next.phantasmii_birth_shards=r.phantasmii_birth_shards.clone();
     next.execute_rules_from=r.execute_rules_from.clone();
+    next.combat_pack_rules_from=r.combat_pack_rules_from.clone();
+    next.soul_stone_from=r.soul_stone_from.clone();
     next.beckoning_rules_from=r.beckoning_rules_from.clone();
     next.riptide_rally_from=r.riptide_rally_from.clone();
     next.star_power_from=r.star_power_from.clone();
     next.dream_shards_from=r.dream_shards_from.clone();
     next.stone_seal_from=r.stone_seal_from.clone();
     next.adjacent_attack_sight_from=r.adjacent_attack_sight_from.clone();
+    next.river_on_stone_from=r.river_on_stone_from.clone();
     crate::star_power::reconcile(&mut next);
     next.ichor_fire_rules_from=r.ichor_fire_rules_from.clone();
     next.avatar_starter_policy=r.avatar_starter_policy.clone();

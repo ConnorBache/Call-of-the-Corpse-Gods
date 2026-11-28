@@ -21,6 +21,7 @@ pub fn eat(r: &mut Run) -> bool {
         r.player.hp=r.player.max_hp;
         r.player.energy=energy;
     }
+    crate::soul_stone::replenish(r, r.player.id, crate::soul_stone::CAPACITY);
     crate::half_here::sync(r);
     crate::engine::log(r,if r.simulation_revision.value_or(29.0)>=43.0 {
         "You eat Royal Honey."

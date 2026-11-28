@@ -445,3 +445,17 @@ fn execute_crossing_admits_bows_and_weapon_throws_but_not_improvised_objects() {
             if eligible {0.} else {10.},"{kind}");
     }
 }
+
+#[test]
+fn execute_live_rule_accepts_nonlethal_direct_hits_below_threshold_but_never_ordinary_kills() {
+    for (hp, direct, proc) in [(24.,true,true),(25.,true,true),(5.,true,false),(24.,false,false),(28.,true,true),(30.,true,false)] {
+        let mut r=execute_room(10.,5.);
+        r.combat_pack_rules_from=0usize.into();
+        r.actors_at_mut(1.)[0].hp=hp;
+        let p=r.player.id;
+        if direct {engine::damage_direct(&mut r,1.,5.,p,"attack",true).unwrap();}
+        else {engine::damage_environment(&mut r,1.,5.,Some(p),"attack",true).unwrap();}
+        assert_eq!(r.player.ability_reserves.as_ref().unwrap()[c::EXECUTE].energy,if proc {0.} else {10.}, "{hp} {direct}");
+        assert_eq!(engine::actor(&r,1.).unwrap().hp.max(0.),if proc {0.} else {hp-5.}, "{hp} {direct}");
+    }
+}

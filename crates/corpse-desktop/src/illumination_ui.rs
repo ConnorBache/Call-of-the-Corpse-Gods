@@ -90,7 +90,7 @@ pub fn screen_tint(view: &crate::render::View) -> Option<Rgb> {
             "Poisoned" => active[1] = true,
             "Hemophilia" | "Bleeding" => active[2] = true,
             "Confused" => active[3] = true,
-            "Silenced" | "Silenced by aura" => active[4] = true,
+            "Negated" | "Silenced" | "Silenced by aura" => active[4] = true,
             _ => {} // In particular, Envenomed is not Poisoned.
         }
     }

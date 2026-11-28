@@ -95,6 +95,72 @@ pub fn hover_description(revision: f64, status: &Status) -> String {
         )
     )
 }
+/// Detached, player-facing status help. Avoid implying all sources have
+/// the same potency, modifier, or expiry when the label only carries duration.
+pub fn inspect_description(revision: f64, status: &Status) -> String {
+    let label = display_name(&status.name);
+    if revision >= 52. && matches!(label, "Fast" | "Haste") {
+        let full = hover_description(revision, status);
+        return full.split_once(": ").map_or(full.as_str(), |(_, body)| body).into();
+    }
+    let body = match label {
+        "Negated" => "You can't use abilities.",
+        "Silenced" | "Silenced by aura" => "Prevents energy-paid ability activation.",
+        "Paralyzed" => "Prevents movement and actions until paralysis wears off.",
+        "Telepathy" => "Senses creatures without relying on normal sight.",
+        "Invisible" => "Makes the creature harder to see.",
+        "Confused" => "Movement may go in the wrong direction.",
+        "Magic Sensitive" => "Perceives the magical nature of items.",
+        "Bleeding" => "Loses health from bleeding on subsequent turns.",
+        "Hemophilia" => "Actions can trigger a bout of blood loss.",
+        "Poisoned" => "Loses health from poison each turn.",
+        s if s.starts_with("Envenomed") => "Venom deals damage over time.",
+        "Slow" | "Slowed" => "Acts every other turn.",
+        "Held" => "Cannot move freely while held.",
+        "Weakened" | "Scream: weakened" => "Suffers a temporary combat penalty.",
+        "Emboldened" | "Scream: emboldened" => "Receives a temporary combat bonus.",
+        "Disoriented" => "Perception is reduced.",
+        "Hallucinating" => "Some creatures or items may appear to be something else.",
+        "Gas vulnerability" => "More vulnerable to harmful gas.",
+        "Temporary ally" => "Fights on your side until the effect ends.",
+        "Ranged recovery" => "Recovering before the next ranged attack.",
+        "Special-action cooldown" => "This creature's special action is recharging.",
+        "Discord" => "Fights nearby creatures indiscriminately.",
+        "Rooted" => "Cannot move.",
+        "Corroded" => "Damage reduction is lowered.",
+        "Fire immune" => "Protects against fire damage.",
+        "Burning" => "Takes ongoing fire damage while burning.",
+        "Flying" => "Can fly over floor hazards and gaps.",
+        "Lucky" => "Improves the next attack.",
+        "Unlucky" => "Hinders the next attack.",
+        "Distracted" => "The next attack misses.",
+        "Underwater" => "The creature is submerged and harder to detect.",
+        "Stuck" => "The next movement attempt is spent getting unstuck.",
+        "Charging moonbeam" => "A moonbeam is being prepared for the creature's next normal action.",
+        "Riptide" => "Cannot move voluntarily while the pull holds.",
+        "Bonded by Unseen Threads" | "Scarlet Threads" => "Links the two creatures so damage is shared.",
+        "Make Slippery" => "The linked creature can slip and slide when it moves.",
+        "Unspeak" => "Suppresses the linked creature's abilities.",
+        "Fated Duel" => "The two duelists are locked in the duel.",
+        "Slime-bound" => "This creature depends on slime for movement.",
+        "Sleeping" => "Does not act until it wakes.",
+        "Dreamwalking" => "Moving through the dream plane while the body stays behind.",
+        "Squirming helplessly" => "Cannot act normally outside its habitat.",
+        "I Came For You" => "The linked target can be sensed through telepathy.",
+        s if s.starts_with("Remember: ") => "Temporarily copies an ability from another creature.",
+        s if s.starts_with("HP ") => "Temporarily changes Health.",
+        s if s.starts_with("Damage ") => "Temporarily changes attack Damage.",
+        s if s.starts_with("accuracy ") => "Temporarily changes attack accuracy.",
+        s if s.starts_with("dodge ") => "Temporarily changes dodge.",
+        s if s.starts_with("perception ") => "Temporarily changes perception.",
+        _ => status.name.as_str(),
+    };
+    if let Some(turns) = status.duration {
+        format!("{body}\n{} {} remaining.", crate::stat_presentation::whole_number(turns),
+            if turns == 1. { "turn" } else { "turns" })
+    } else { body.into() }
+}
+
 /// Compact only authored R50 meter labels; observation and hover keep full text.
 pub fn compact_meter_name(name: &str) -> Option<&'static str> {
     match name {
@@ -387,6 +453,10 @@ pub fn observe(run: &Run, actor: &Actor) -> Vec<Status> {
     if slow_trait(actor) {
         push("Slow: acts every other turn", None);
     }
+    let modern_negation = corpse_core::combat_pack_rules::current(run);
+    if modern_negation && (condition(actor,"silenced") > 0. || condition(actor,"auraSilenced") > 0.) {
+        push("Negated", None);
+    }
     for (key, label) in [
         ("lucky", "Lucky: next attack"),
         ("unlucky", "Unlucky: next attack"),
@@ -398,7 +468,7 @@ pub fn observe(run: &Run, actor: &Actor) -> Vec<Status> {
         ("laserCharge", "Charging moonbeam: next normal action"),
         ("riptide", "Riptide: rooted"),
     ] {
-        if condition(actor, key) > 0. {
+        if condition(actor, key) > 0. && !(modern_negation && matches!(key, "silenced" | "auraSilenced")) {
             push(label, None);
         }
     }
@@ -836,5 +906,41 @@ mod revision52_venom_tests {
         assert_eq!(super::summary(&[status.clone()]),"Burning 3");
         assert_eq!(super::hover_description(52.,&status),"Burning 3 turns remaining.");
         assert_eq!(status.duration,Some(2.6));
+    }
+}
+
+#[cfg(test)]
+mod status_help_tests {
+    use super::*;
+    #[test]
+    fn negation_merges_silence_sources_and_uses_black_world_tint() {
+        let mut r=corpse_core::storage::deserialize(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        r.simulation_revision=52.0.into();
+        r.player.conditions.insert("silenced".into(),1.);
+        r.player.conditions.insert("auraSilenced".into(),1.);
+        assert!(observe(&r,&r.player).iter().any(|s|s.name=="Silenced"));
+        r.combat_pack_rules_from=0usize.into();
+        let v=crate::observe::observe(&r);
+        let negated=v.player_statuses.iter().find(|s|s.name=="Negated").unwrap();
+        assert_eq!(inspect_description(52.,negated),"You can't use abilities.");
+        assert_eq!(v.player_statuses.iter().filter(|s|s.name=="Negated").count(),1);
+        assert!(!v.player_statuses.iter().any(|s|s.name.starts_with("Silenced")));
+        assert_eq!(crate::illumination_ui::screen_tint(&v),Some([0,0,0]));
+    }
+    #[test]
+    fn player_status_help_follows_visible_meter_slots() {
+        let p=crate::render::Painter::new();
+        let t=p.hud_tracks();
+        let r=corpse_core::storage::deserialize(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        let mut v=crate::observe::observe(&r);
+        let statuses=(0..6).map(|i|Status{name:format!("Condition {i}"),duration:None}).collect::<Vec<_>>();
+        v.player_meters=ConditionMeters::default().measure(1.,&statuses);
+        v.player_status_offset=2;
+        let z=t.status;
+        assert_eq!(crate::game_hud::player_status_at(&v,t,z.0+1,z.1+1),Some(statuses[2].clone()));
+        let w=(z.2-24)/4;
+        assert_eq!(crate::game_hud::player_status_at(&v,t,z.0+w+1,z.1+1),None);
+        let p=Status{name:"Poisoned".into(),duration:Some(3.)};
+        assert_eq!(inspect_description(52.,&p),"Loses health from poison each turn.\n3 turns remaining.");
     }
 }

@@ -102,7 +102,7 @@ pub fn from_canonical(raw: &str) -> Result<Run> {
 /// Starter provenance is immutable. Missing is legacy even in a current save;
 /// unlike amendments to turn mechanics this policy never migrates at EOF.
 pub(crate) fn validate_avatar_starter_policy(policy: &crate::Field<u8>, revision: f64, mode: &str) -> std::result::Result<(), String> {
-    if policy.is_missing() || (matches!(policy, crate::Field::Value(1)) && revision == 52. && mode == "Avatar") {
+    if policy.is_missing() || (matches!(policy, crate::Field::Value(1 | 2)) && revision == 52. && mode == "Avatar") {
         Ok(())
     } else {
         Err("Unsupported Avatar starter policy".into())
@@ -180,12 +180,15 @@ pub fn validate(run: &Run) -> Result<()> {
     crate::ragelight_rules::validate(run).map_err(StorageError)?;
     crate::steam_rules::validate(run).map_err(StorageError)?;
     crate::execute_rules::validate(run).map_err(StorageError)?;
+    crate::combat_pack_rules::validate(run).map_err(StorageError)?;
+    crate::soul_stone::validate(run).map_err(StorageError)?;
     crate::beckoning_rules::validate(run).map_err(StorageError)?;
     crate::remains_rules::validate(run).map_err(StorageError)?;
     crate::star_power::validate(run).map_err(StorageError)?;
     crate::phantasmii_blessing_rules::validate_dream_shards(run).map_err(StorageError)?;
     crate::stone_seal_rules::validate(run).map_err(StorageError)?;
     crate::adjacent_attack_sight::validate(run).map_err(StorageError)?;
+    crate::river_on_stone::validate(run).map_err(StorageError)?;
     crate::ichor_fire_rules::validate(run).map_err(StorageError)?;
     crate::future_floor::validate(run).map_err(StorageError)?;
     crate::firebolt_travel::validate(run).map_err(StorageError)?;

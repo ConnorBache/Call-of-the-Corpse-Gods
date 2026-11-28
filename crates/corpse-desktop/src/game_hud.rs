@@ -71,7 +71,7 @@ pub fn observe(run: &Run) -> PackHud {
         let capacity = corpse_core::revision50_inventory::capacity(run);
         out.heart_capacity = Some(capacity.hearts as u32);
         out.ring_capacity = Some(capacity.rings as u32);
-        out.potion_capacity = Some(capacity.potions as u32);
+        out.potion_capacity = (!corpse_core::combat_pack_rules::current(run)).then_some(capacity.potions as u32);
     }
     let mut arrows = 0.;
     for i in &run.inventory {
@@ -240,6 +240,7 @@ pub fn paint_nav(p:&mut Painter,t:Tracks) {
 /// remain temporary even without a turn countdown.
 pub fn status_tint(name:&str,duration:Option<f64>,now:f64)->[u8;3] {
     let name=crate::statuses_ui::display_name(name);
+    if name == "Negated" { return [156,151,167]; } // readable over the dark HUD; the world tint is black
     if duration.is_none() && !matches!(name,"Lucky"|"Unlucky"|"Distracted"|"Stuck"|"Held"|"Silenced"|"Charging moonbeam"|"Riptide") {
         return [193,138,255];
     }
@@ -258,6 +259,18 @@ pub fn burning_ink(now:f64)->[u8;3] {
     let pulse=(1.-(now * std::f64::consts::TAU / 840.).cos())*0.5;
     [255, (117.+77.*pulse).round() as u8, (41.+25.*pulse).round() as u8]
 }
+/// Shared paint/input geometry; the gutter is not a clickable status.
+fn status_slot(z: Rect, i: usize) -> Rect {
+    let width = (z.2 - 8 * (STATUS_SLOTS as i32 - 1)) / STATUS_SLOTS as i32;
+    Rect(z.0 + i as i32 * (width + 8), z.1, width, z.3)
+}
+
+pub fn player_status_at(v: &View, t: Tracks, x: i32, y: i32) -> Option<crate::statuses_ui::Status> {
+    v.player_meters.iter().skip(v.player_status_offset).take(STATUS_SLOTS).enumerate()
+        .find(|(i, _)| status_slot(t.status, *i).contains(x,y))
+        .map(|(_, meter)| crate::statuses_ui::Status { name: meter.name.clone(), duration: meter.duration })
+}
+
 pub fn status_burning_visible(v:&View)->bool {
     v.player_meters.iter().skip(v.player_status_offset).take(STATUS_SLOTS)
         .any(|m|m.duration.is_some() && m.name=="Burning")
@@ -288,10 +301,9 @@ pub fn paint_resources(p:&mut Painter,v:&View,t:Tracks,now:f64) {
         let Rect(x,y,w,h) = t.vital(i);
         resource_ui::paint_bar_pending(p,name,&value,x,y,w,h,color,fill,13,pending);
     }
-    let z=t.status;
     for (i,m) in v.player_meters.iter().skip(v.player_status_offset).take(STATUS_SLOTS).enumerate(){
-        let w=(z.2-8*(STATUS_SLOTS as i32-1))/STATUS_SLOTS as i32;
-        p.condition_meter_tinted(m,z.0+i as i32*(w+8),z.1,w,status_tint(&m.name,m.duration,now));
+        let Rect(x,y,w,_) = status_slot(t.status,i);
+        p.condition_meter_tinted(m,x,y,w,status_tint(&m.name,m.duration,now));
     }
     let level = format!("LVL {:.0}",v.level);
     let value = format!("Blessings {:.0} / {:.0}",v.blessings,v.blessing_goal);
@@ -305,7 +317,7 @@ pub fn paint_depth(p:&mut Painter,v:&View,t:Tracks) {
     if !p.intersects_damage(r.0,r.1,r.2,r.3){return;}
     panel(p,r);
     p.text("Depth",r.0+10,r.1+13,11,MUTED);
-    p.text(&format!("{:.0}/{}",v.display_depth,v.max_depth),r.0+10,r.1+30,16,INK);
+    p.text(&format!("{:.0}",v.display_depth),r.0+10,r.1+30,16,INK);
 }
 
 fn supply_label(count: u32, max: Option<u32>) -> String {
@@ -670,11 +682,11 @@ mod tests {
         let summary=observe(&r);
         assert_eq!((summary.hearts,summary.potions),(2,3));
         assert_eq!(supply_label(summary.hearts,summary.heart_capacity),"2 / 10");
-        assert_eq!(supply_label(summary.potions,summary.potion_capacity),"3 / 5");
+        assert_eq!(supply_label(summary.potions,summary.potion_capacity),"3");
         let mut boosted = r.clone();
         boosted.player.abilities.extend(["isheilah-tools-of-the-trade".into(),"kative-bottomless-pack".into()]);
         let boosted = observe(&boosted);
-        assert_eq!(supply_label(boosted.potions,boosted.potion_capacity),"3 / 15");
+        assert_eq!(supply_label(boosted.potions,boosted.potion_capacity),"3");
         let mut legacy = r.clone();
         legacy.simulation_revision=49.0.into();
         assert_eq!(observe(&legacy).potion_capacity,None);

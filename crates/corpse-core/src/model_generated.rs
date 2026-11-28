@@ -1450,6 +1450,8 @@ pub struct Floor {
         skip_serializing_if = "Field::is_missing"
     )]
     pub environment: Field<EnvironmentalState>,
+    #[serde(rename = "riverWallHp", default, skip_serializing_if = "Field::is_missing")]
+    pub river_wall_hp: Field<IndexMap<usize, u16>>,
     #[serde(rename = "depth")]
     pub depth: f64,
     #[serde(rename = "domain")]
@@ -1774,6 +1776,10 @@ pub struct Run {
     pub phantasmii_birth_shards: Field<bool>,
     #[serde(rename = "executeRulesFrom", default, skip_serializing_if = "Field::is_missing")]
     pub execute_rules_from: Field<usize>,
+    #[serde(rename = "combatPackRulesFrom", default, skip_serializing_if = "Field::is_missing")]
+    pub combat_pack_rules_from: Field<usize>,
+    #[serde(rename = "soulStoneFrom", default, skip_serializing_if = "Field::is_missing")]
+    pub soul_stone_from: Field<usize>,
     #[serde(rename = "beckoningRulesFrom", default, skip_serializing_if = "Field::is_missing")]
     pub beckoning_rules_from: Field<usize>,
     #[serde(rename = "riptideRallyFrom", default, skip_serializing_if = "Field::is_missing")]
@@ -1786,6 +1792,8 @@ pub struct Run {
     pub stone_seal_from: Field<usize>,
     #[serde(rename = "adjacentAttackSightFrom", default, skip_serializing_if = "Field::is_missing")]
     pub adjacent_attack_sight_from: Field<usize>,
+    #[serde(rename = "riverOnStoneFrom", default, skip_serializing_if = "Field::is_missing")]
+    pub river_on_stone_from: Field<usize>,
     #[serde(rename = "ichorFireRulesFrom", default, skip_serializing_if = "Field::is_missing")]
     pub ichor_fire_rules_from: Field<usize>,
     #[serde(rename = "avatarStarterPolicy", default, skip_serializing_if = "Field::is_missing")]

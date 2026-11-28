@@ -61,9 +61,11 @@ pub fn lethal_hit(r: &mut Run, a: &Actor, b: &Actor) -> bool {
 }
 
 /// The caller has already applied ordinary HP loss, including redirection.
-/// Neither ordinary overkill nor targets already below the threshold spend energy.
+/// Natural kills never pay. Live R52 no longer requires crossing from above.
 pub fn execute_crossing(r: &mut Run, a: &Actor, b: &Actor, hp_before: f64, quarter: f64, hp_after: f64) -> bool {
-    crate::execute_rules::current(r) && hp_before >= quarter && hp_after > 0. && hp_after < quarter
+    crate::execute_rules::current(r)
+        && (hp_before >= quarter || crate::combat_pack_rules::current(r) && hp_before > hp_after)
+        && hp_after > 0. && hp_after < quarter
         && enemies(r, a, b) && pay_execute(r, a, b)
 }
 fn cell_open(r: &Run, a: &Actor, x: f64, y: f64, ignored: Option<f64>) -> bool {

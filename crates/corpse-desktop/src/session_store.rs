@@ -216,7 +216,7 @@ fn decode_legacy(raw: &str) -> Result<(corpse_core::temporal::Engine, Kind), Str
 /// An old experimental snapshot checkpoint without provenance remains unknown;
 /// it can load/save but cannot falsely claim a reproducible seed-only export.
 /// The flags report markerless journal policies for EOF adoption.
-fn decode_checkpoint_policy(raw:&str,legacy:Option<bool>)->Result<(corpse_core::temporal::Engine,Kind,bool,bool,bool,bool,bool,bool,bool,bool,bool,bool,bool,bool,bool, bool,bool,bool,bool,bool,bool,bool,bool,bool,bool),String>{
+fn decode_checkpoint_policy(raw:&str,legacy:Option<bool>)->Result<(corpse_core::temporal::Engine,Kind,bool,bool,bool,bool,bool,bool,bool,bool,bool,bool,bool,bool,bool, bool,bool,bool,bool,bool,bool,bool,bool,bool,bool,bool),String>{
     let v:serde_json::Value=serde_json::from_str(raw).map_err(|e|e.to_string())?;
     let(mut run,kind)=if v.get("nativeSaveVersion").is_some(){let envelope:SaveEnvelope=serde_json::from_value(v).map_err(|e|e.to_string())?;if envelope.native_save_version!=1{return Err("Unsupported native save version.".into())}(envelope.run,envelope.session)}else{(v,Kind::Genuine)};
     let mut firebolt_migrated=false;
@@ -235,6 +235,7 @@ fn decode_checkpoint_policy(raw:&str,legacy:Option<bool>)->Result<(corpse_core::
     let mut screamer_range_migrated=false;
     let mut steam_migrated=false;
     let mut execute_migrated=false;
+    let mut soul_stone_migrated=false;
     let mut beckoning_migrated=false;
     let mut riptide_migrated=false;
     let mut star_power_migrated=false;
@@ -294,6 +295,14 @@ fn decode_checkpoint_policy(raw:&str,legacy:Option<bool>)->Result<(corpse_core::
         execute_migrated=object.get("simulationRevision").and_then(serde_json::Value::as_f64)==Some(52.)
             && object.get("executeRulesFrom").is_none_or(serde_json::Value::is_null);
         if execute_migrated {object.insert("executeRulesFrom".into(),serde_json::Value::Null);}
+        soul_stone_migrated=object.get("simulationRevision").and_then(serde_json::Value::as_f64)==Some(52.)
+            && object.get("soulStoneFrom").is_none_or(serde_json::Value::is_null);
+        if soul_stone_migrated {object.insert("soulStoneFrom".into(),serde_json::Value::Null);}
+        if object.get("simulationRevision").and_then(serde_json::Value::as_f64)==Some(52.)
+            && !object.contains_key("riverOnStoneFrom") {
+            // Suppress live River adoption until the old journal prefix is replayed.
+            object.insert("riverOnStoneFrom".into(),serde_json::Value::Null);
+        }
         beckoning_migrated=object.get("simulationRevision").and_then(serde_json::Value::as_f64)==Some(52.)
             && object.get("beckoningRulesFrom").is_none_or(serde_json::Value::is_null);
         if beckoning_migrated {object.insert("beckoningRulesFrom".into(),serde_json::Value::Null);}
@@ -335,7 +344,7 @@ fn decode_checkpoint_policy(raw:&str,legacy:Option<bool>)->Result<(corpse_core::
         else {corpse_core::temporal::Engine::load(&raw)}.map_err(|e|e.to_string())?;
     if let Some(legacy)=legacy{engine.set_legacy_revert(legacy);}
     corpse_core::engine::validate_supported(&engine.run).map_err(|e|e.to_string())?;
-    Ok((engine,kind,firebolt_migrated,amulet_migrated,potion_migrated,ring_migrated,gas_migrated,future_migrated,commandment_migrated,screamer_migrated,ember_migrated,ragelight_migrated,steam_migrated,execute_migrated,beckoning_migrated,riptide_migrated,star_power_migrated,dream_shards_migrated,stone_seal_migrated,ichor_fire_migrated,balance_migrated,collapse_migrated,blood_mist_fire_migrated,half_here_energy_migrated,screamer_range_migrated))
+    Ok((engine,kind,firebolt_migrated,amulet_migrated,potion_migrated,ring_migrated,gas_migrated,future_migrated,commandment_migrated,screamer_migrated,ember_migrated,ragelight_migrated,steam_migrated,execute_migrated,soul_stone_migrated,beckoning_migrated,riptide_migrated,star_power_migrated,dream_shards_migrated,stone_seal_migrated,ichor_fire_migrated,balance_migrated,collapse_migrated,blood_mist_fire_migrated,half_here_energy_migrated,screamer_range_migrated))
 }
 
 pub fn utc_now() -> String {

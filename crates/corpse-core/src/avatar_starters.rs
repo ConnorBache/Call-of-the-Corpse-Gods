@@ -2,6 +2,7 @@
 //! Eligibility is an audited rules table, not a substring search of UI prose.
 use crate::{progression, rng};
 pub const POLICY: u8 = 1;
+pub const LIVE_POLICY: u8 = 2;
 pub const DIRECT_COMBAT: &[&str] = &[
  "shrail-rage-at-the-dying-of-the-light", "shrail-execute", "shrail-fight-long",
  "pelian-you-shall-never-be-rid-of-me", "pelian-fated-duel", "pelian-never-surrender", "pelian-bulwark-of-mind",
@@ -56,8 +57,15 @@ fn uniform_index(state: &mut u32, bound: usize) -> Result<usize,String> {
  Err("Starter rejection bound exceeded".into())
 }
 pub fn choose(seed: &str,gods: &[f64]) -> Result<Vec<String>,String> {
- let tuples=valid_tuples(gods)?;
- let mut state=rng::seed_hash(&format!("avatar-starters-v1:{seed}"));
+ choose_for_policy(seed,gods,POLICY)
+}
+pub fn choose_for_policy(seed: &str,gods:&[f64],policy:u8) -> Result<Vec<String>,String> {
+ let mut tuples=valid_tuples(gods)?;
+ if policy==LIVE_POLICY {
+  tuples.retain(|t|t.iter().any(|id| !matches!(*id,"kative-tinker"|"pelian-i-came-for-you") && energy_spender(id)));
+ }
+ if tuples.is_empty() {return Err("Selected gods have no current energy-paying starter".into());}
+ let mut state=rng::seed_hash(&format!("avatar-starters-v{policy}:{seed}"));
  let index=uniform_index(&mut state,tuples.len())?;
  Ok(tuples[index].iter().map(|id|(*id).to_owned()).collect())
 }
@@ -90,6 +98,13 @@ pub fn choose(seed: &str,gods: &[f64]) -> Result<Vec<String>,String> {
    for seed in 1..=100u32 {assert!(uniform_index(&mut seed.clone(),n as usize).unwrap()<n as usize);}
   }
   assert!(uniform_index(&mut 0,216).is_err());
+ }
+ #[test] fn live_starter_policy_never_counts_replacement_passives_as_energy_costs(){
+  for a in 0..12 {for b in a+1..12 {for c in b+1..12 {
+   let chosen=choose_for_policy("test",&[a as f64,b as f64,c as f64],LIVE_POLICY).unwrap();
+   assert!(chosen.iter().any(|id|direct_combat(id)));
+   assert!(chosen.iter().any(|id|!matches!(id.as_str(),"kative-tinker"|"pelian-i-came-for-you")&&energy_spender(id)));
+  }}}
  }
  #[test] fn maximum_output_is_rejected_using_nonzero_domain_cardinality() {
   fn undo_left(y:u32,n:u32)->u32 {let mut x=y;for _ in 0..32{x=y^(x<<n);}x}

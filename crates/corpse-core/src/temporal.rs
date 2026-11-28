@@ -52,7 +52,7 @@ impl Snapshot {
     pub fn value(&self) -> Result<Value> {
         let mut v = serde_json::to_value(&*self.state)?;
         let o = v.as_object_mut().unwrap();
-        for k in ["history", "replay", "hasteSnapshot", "logArchive", "runId", "replaySnapshotFrom", "fireboltTravelFrom", "amuletRulesFrom", "potionRulesFrom", "ringRulesFrom", "gasRulesFrom", "commandmentRulesFrom", "screamerRulesFrom", "avatarStarterPolicy", "emberRulesFrom", "ragelightRulesFrom", "balanceRulesFrom", "collapseRulesFrom", "bloodMistFireRulesFrom", "halfHereLockFrom", "halfHereEnergyFrom", "screamerRangeFrom", "steamRulesFrom", "executeRulesFrom", "beckoningRulesFrom","riptideRallyFrom", "starPowerFrom", "dreamShardsFrom", "stoneSealFrom", "adjacentAttackSightFrom", "ichorFireRulesFrom", "futureFloorRulesFrom"] {
+        for k in ["history", "replay", "hasteSnapshot", "logArchive", "runId", "replaySnapshotFrom", "fireboltTravelFrom", "amuletRulesFrom", "potionRulesFrom", "ringRulesFrom", "gasRulesFrom", "commandmentRulesFrom", "screamerRulesFrom", "avatarStarterPolicy", "emberRulesFrom", "ragelightRulesFrom", "balanceRulesFrom", "collapseRulesFrom", "bloodMistFireRulesFrom", "halfHereLockFrom", "halfHereEnergyFrom", "screamerRangeFrom", "steamRulesFrom", "soulStoneFrom","executeRulesFrom", "beckoningRulesFrom","riptideRallyFrom", "starPowerFrom", "dreamShardsFrom", "stoneSealFrom", "adjacentAttackSightFrom", "ichorFireRulesFrom", "futureFloorRulesFrom"] {
             o.shift_remove(k);
         }
         if let Some(c) = self.cursor {
@@ -128,6 +128,7 @@ impl Snapshot {
         o.shift_remove("phantasmiiBirthShards");
         o.shift_remove("steamRulesFrom");
         o.shift_remove("executeRulesFrom");
+        o.shift_remove("soulStoneFrom");
         o.shift_remove("beckoningRulesFrom");
         o.shift_remove("riptideRallyFrom");
         o.shift_remove("starPowerFrom");
@@ -176,12 +177,15 @@ impl Snapshot {
         restored.phantasmii_blessings_from = run.phantasmii_blessings_from.clone();
         restored.phantasmii_birth_shards = run.phantasmii_birth_shards.clone();
         restored.execute_rules_from = run.execute_rules_from.clone();
+        restored.combat_pack_rules_from = run.combat_pack_rules_from.clone();
+        restored.soul_stone_from = run.soul_stone_from.clone();
         restored.beckoning_rules_from = run.beckoning_rules_from.clone();
         restored.riptide_rally_from = run.riptide_rally_from.clone();
         restored.star_power_from = run.star_power_from.clone();
         restored.dream_shards_from = run.dream_shards_from.clone();
         restored.stone_seal_from = run.stone_seal_from.clone();
         restored.adjacent_attack_sight_from = run.adjacent_attack_sight_from.clone();
+        restored.river_on_stone_from = run.river_on_stone_from.clone();
         crate::star_power::reconcile(&mut restored);
         restored.ichor_fire_rules_from = run.ichor_fire_rules_from.clone();
         restored.avatar_starter_policy = run.avatar_starter_policy.clone();
@@ -619,12 +623,15 @@ pub fn remember_future(run: &mut Run, history: &History) -> Result<()> {
     copy.phantasmii_blessings_from = Field::Missing;
     copy.phantasmii_birth_shards = Field::Missing;
     copy.execute_rules_from = Field::Missing;
+    copy.combat_pack_rules_from = if crate::combat_pack_rules::current(run) { 0usize.into() } else { Field::Missing };
+    copy.soul_stone_from = Field::Missing;
     copy.beckoning_rules_from = Field::Missing;
     copy.riptide_rally_from = Field::Missing;
     copy.star_power_from = Field::Missing;
     copy.dream_shards_from = Field::Missing;
     copy.stone_seal_from = Field::Missing;
     copy.adjacent_attack_sight_from = Field::Missing;
+    copy.river_on_stone_from = Field::Missing;
     copy.ichor_fire_rules_from = Field::Missing;
     copy.avatar_starter_policy = Field::Missing;
     copy.ember_rules_from = Field::Missing;
@@ -681,12 +688,15 @@ fn commit_future41(run:&mut Run, history:&mut History, mut restored:Run, next_hi
     restored.phantasmii_blessings_from=run.phantasmii_blessings_from.clone();
     restored.phantasmii_birth_shards=run.phantasmii_birth_shards.clone();
     restored.execute_rules_from=run.execute_rules_from.clone();
+    restored.combat_pack_rules_from=run.combat_pack_rules_from.clone();
+    restored.soul_stone_from=run.soul_stone_from.clone();
     restored.beckoning_rules_from=run.beckoning_rules_from.clone();
     restored.riptide_rally_from=run.riptide_rally_from.clone();
     restored.star_power_from = run.star_power_from.clone();
     restored.dream_shards_from = run.dream_shards_from.clone();
     restored.stone_seal_from = run.stone_seal_from.clone();
     restored.adjacent_attack_sight_from = run.adjacent_attack_sight_from.clone();
+        restored.river_on_stone_from = run.river_on_stone_from.clone();
     crate::star_power::reconcile(&mut restored);
     restored.ichor_fire_rules_from=run.ichor_fire_rules_from.clone();
     restored.avatar_starter_policy=run.avatar_starter_policy.clone();
@@ -737,12 +747,15 @@ pub fn restore_future(run: &mut Run, history: &mut History) -> Result<bool> {
         restored.phantasmii_blessings_from = run.phantasmii_blessings_from.clone();
         restored.phantasmii_birth_shards = run.phantasmii_birth_shards.clone();
         restored.execute_rules_from = run.execute_rules_from.clone();
+        restored.combat_pack_rules_from = run.combat_pack_rules_from.clone();
+        restored.soul_stone_from = run.soul_stone_from.clone();
         restored.beckoning_rules_from = run.beckoning_rules_from.clone();
         restored.riptide_rally_from = run.riptide_rally_from.clone();
         restored.star_power_from = run.star_power_from.clone();
         restored.dream_shards_from = run.dream_shards_from.clone();
         restored.stone_seal_from = run.stone_seal_from.clone();
         restored.adjacent_attack_sight_from = run.adjacent_attack_sight_from.clone();
+        restored.river_on_stone_from = run.river_on_stone_from.clone();
         crate::star_power::reconcile(&mut restored);
         restored.ichor_fire_rules_from = run.ichor_fire_rules_from.clone();
         restored.avatar_starter_policy = run.avatar_starter_policy.clone();
@@ -909,7 +922,7 @@ fn snapshot_header(snapshot: &Snapshot, mask_dream_floors: bool) -> Run {
 fn inverse_header(snapshot: &Snapshot, mask_dream_floors: bool) -> Result<Value> {
     let _timing = crate::timing::span("history.journal_header");
     let mut value = serde_json::to_value(snapshot_header(snapshot, mask_dream_floors))?;
-    for key in ["history", "replay", "hasteSnapshot", "logArchive", "runId", "replaySnapshotFrom", "fireboltTravelFrom", "amuletRulesFrom", "potionRulesFrom", "ringRulesFrom", "gasRulesFrom", "commandmentRulesFrom", "screamerRulesFrom", "avatarStarterPolicy", "emberRulesFrom", "ragelightRulesFrom", "balanceRulesFrom", "collapseRulesFrom", "bloodMistFireRulesFrom", "halfHereLockFrom", "halfHereEnergyFrom", "screamerRangeFrom", "steamRulesFrom", "executeRulesFrom", "beckoningRulesFrom","riptideRallyFrom", "starPowerFrom", "dreamShardsFrom", "stoneSealFrom", "adjacentAttackSightFrom", "ichorFireRulesFrom", "futureFloorRulesFrom"] {
+    for key in ["history", "replay", "hasteSnapshot", "logArchive", "runId", "replaySnapshotFrom", "fireboltTravelFrom", "amuletRulesFrom", "potionRulesFrom", "ringRulesFrom", "gasRulesFrom", "commandmentRulesFrom", "screamerRulesFrom", "avatarStarterPolicy", "emberRulesFrom", "ragelightRulesFrom", "balanceRulesFrom", "collapseRulesFrom", "bloodMistFireRulesFrom", "halfHereLockFrom", "halfHereEnergyFrom", "screamerRangeFrom", "steamRulesFrom", "soulStoneFrom","executeRulesFrom", "beckoningRulesFrom","riptideRallyFrom", "starPowerFrom", "dreamShardsFrom", "stoneSealFrom", "adjacentAttackSightFrom", "ichorFireRulesFrom", "futureFloorRulesFrom"] {
         value.as_object_mut().unwrap().shift_remove(key);
     }
     Ok(value)
@@ -1180,6 +1193,7 @@ impl Engine {
     /// O(world validation + history import); replay provenance checks/addition O(1).
     pub fn new(mut run: Run) -> Result<Self> {
         crate::balance_rules::admit_current(&mut run).map_err(StorageError)?;
+        crate::combat_pack_rules::admit(&mut run).map_err(StorageError)?;
         crate::finale::admit_current(&mut run).map_err(StorageError)?;
         crate::blood_mist::admit_current(&mut run).map_err(StorageError)?;
         crate::half_here::admit_current(&mut run).map_err(StorageError)?;
@@ -1218,12 +1232,14 @@ impl Engine {
         crate::balance_rules::validate(&run).map_err(StorageError)?;
         crate::steam_rules::admit_current(&mut run).map_err(StorageError)?;
         crate::execute_rules::admit_current(&mut run).map_err(StorageError)?;
+        crate::soul_stone::admit_current(&mut run).map_err(StorageError)?;
         crate::beckoning_rules::admit_current(&mut run).map_err(StorageError)?;
         crate::riptide_rally::admit_current(&mut run).map_err(StorageError)?;
         crate::star_power::admit_current(&mut run).map_err(StorageError)?;
         crate::phantasmii_blessing_rules::admit_dream_shards(&mut run).map_err(StorageError)?;
         crate::stone_seal_rules::admit_current(&mut run).map_err(StorageError)?;
         crate::adjacent_attack_sight::admit_current(&mut run).map_err(StorageError)?;
+        crate::river_on_stone::admit_current(&mut run).map_err(StorageError)?;
         crate::ichor_fire_rules::admit_current(&mut run).map_err(StorageError)?;
         crate::future_floor::admit_current(&mut run).map_err(StorageError)?;
         crate::firebolt_travel::admit_current(&mut run).map_err(StorageError)?;
@@ -1283,12 +1299,14 @@ impl Engine {
         if matches!(run.phantasmii_blessings_from, Field::Null) { run.phantasmii_blessings_from = Field::Missing; }
         if matches!(run.steam_rules_from, Field::Null) { run.steam_rules_from = Field::Missing; }
         if matches!(run.execute_rules_from, Field::Null) { run.execute_rules_from = Field::Missing; }
+        if matches!(run.soul_stone_from, Field::Null) { run.soul_stone_from = Field::Missing; }
         if matches!(run.beckoning_rules_from, Field::Null) { run.beckoning_rules_from = Field::Missing; }
         if matches!(run.riptide_rally_from, Field::Null) { run.riptide_rally_from = Field::Missing; }
         if matches!(run.star_power_from, Field::Null) { run.star_power_from = Field::Missing; }
         if matches!(run.dream_shards_from, Field::Null) { run.dream_shards_from = Field::Missing; }
         if matches!(run.stone_seal_from, Field::Null) { run.stone_seal_from = Field::Missing; }
         if matches!(run.adjacent_attack_sight_from, Field::Null) { run.adjacent_attack_sight_from = Field::Missing; }
+        if matches!(run.river_on_stone_from, Field::Null) { run.river_on_stone_from = Field::Missing; }
         if matches!(run.ichor_fire_rules_from, Field::Null) { run.ichor_fire_rules_from = Field::Missing; }
         if matches!(run.future_floor_rules_from, Field::Null) { run.future_floor_rules_from = Field::Missing; }
         Self::new(run)
@@ -1329,6 +1347,9 @@ impl Engine {
             if self.run.status!="playing" || !self.run.offers.is_empty() || crate::debug_floor::preparing(&self.run)
                 || crate::engine::condition(&self.run.player,"paralyzed")>0. {return Ok(Default::default());}
             crate::engine::validate_supported(&self.run)?;
+            if crate::abilities::ability_negated(&self.run, &self.run.player) {
+                return crate::engine::dispatch(&mut self.run, command);
+            }
             let mut candidate=self.run.clone();candidate.replay.push(command.clone());
             crate::events::begin();
             let restored=crate::future_floor::restore(&mut candidate).map_err(crate::engine::EngineError)?;
@@ -1357,7 +1378,8 @@ impl Engine {
                 }
                 // New41 restore admission occurs before command bookkeeping. Do not
                 // consume live replay or publish a failed anchor's command prefix.
-                let mut prepared_future41 = if !retains_revert_history(&self.run)
+                let negated = crate::abilities::ability_negated(&self.run, &self.run.player);
+                let mut prepared_future41 = if !negated && !retains_revert_history(&self.run)
                     && id == "morae-see-the-future" && self.run.future.is_some()
                     && self.run.player.abilities.contains(id) && self.run.offers.is_empty()
                     && self.run.player.conditions.get("paralyzed").copied().unwrap_or(0.0)<=0.0 {
@@ -1439,7 +1461,9 @@ impl Engine {
                 let future_was_active=self.run.future.is_some();
                 crate::events::begin();
                 if self.run.player.abilities.contains(id) {
-                    if (id == "numo-revert"
+                    if negated {
+                        crate::engine::log(&mut self.run, crate::abilities::NEGATED_MESSAGE, "player");
+                    } else if (id == "numo-revert"
                         || (self.run.future.is_none() && future_spends_energy(&self.run)))
                         && crate::abilities::energy_activation_silenced(&self.run, &self.run.player)
                     {

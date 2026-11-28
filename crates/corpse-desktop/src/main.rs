@@ -797,7 +797,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
             }
             // A held X is one press, not preview confirmation or cancellation.
             if matches!(event, Event::KeyDown { keycode: Some(Keycode::X), repeat: true, .. }) { continue; }
-            // A roster stair/corpse has no context action; consume before
+            // A roster stair has no context action; consume before
             // generic mouse handling so ongoing rest, travel, and aim survive.
             let context_roster_row=match &event {
                 Event::MouseButtonDown{x,y,mouse_btn:sdl2::mouse::MouseButton::Right,..}
@@ -808,14 +808,14 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                         if !layout.rows.contains(x,y){return None;}
                         let content=layout.content_view(&painter,view);
                         let index=content.hit(x,y,painter.enemy_list_offset)?;
-                        Some((index,content.visible_row(index,painter.enemy_list_offset)?))
+                        Some((index,content.visible_row(index,painter.enemy_list_offset)?,content.status_at(index,x,y,painter.enemy_list_offset)))
                     })
                 }
                 _=>None,
             };
-            if context_roster_row.zip(cached_view.as_ref()).is_some_and(|((i,_),v)|
+            if context_roster_row.zip(cached_view.as_ref()).is_some_and(|((i,_,_),v)|
                 render::enemy_list::Content::ground_index(v,i).is_some_and(|idx|
-                    matches!(v.ground_entities[idx].kind,render::enemy_list::GroundKind::Stair|render::enemy_list::GroundKind::Corpse))) {
+                    matches!(v.ground_entities[idx].kind,render::enemy_list::GroundKind::Stair))) {
                 continue;
             }
             let cancel_explore = cancels_autoexplore(&event);
@@ -1706,7 +1706,10 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                             continue;
                         }
                         if r.run.simulation_revision.value_or(29.) >= 50. && !ability_ui::runtime_supported(&r.run, id) { notice = "This ability is not yet available in this build.".into(); continue; }
-                        if id == "kative-tinker" {
+                        if corpse_core::abilities::ability_negated(&r.run,&r.run.player) {
+                            notice=corpse_core::abilities::NEGATED_MESSAGE.into();dirty=true;continue;
+                        }
+                        if id == "kative-tinker" && !corpse_core::soul_stone::current(&r.run) {
                             let view =
                                 pack_view.get_or_insert_with(|| pack::PackView::observe(&r.run));
                             view.focus_kind(&r.run,None);
@@ -1785,8 +1788,19 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                     }
                     if let (Some(view),Some(r))=(cached_view.as_ref(),run.as_ref()) {
                         let tracks=painter.hud_tracks();
-                        if let Some((index,area))=context_roster_row {
+                        let revision=r.run.simulation_revision.value_or(29.);
+                        let explain_status=|status:&statuses_ui::Status| context_detail::Detail::text(
+                            statuses_ui::display_name(&status.name).to_owned(),
+                            statuses_ui::inspect_description(revision,status),None);
+                        if let Some(status)=game_hud::player_status_at(view,tracks,x,y) {
+                            context_detail=Some(explain_status(&status));dirty=true;continue;
+                        }
+                        if let Some((index,area,status_index))=context_roster_row {
                             context_anchor=modal_ui::DetailAnchor::Roster(area);
+                            if let Some(status)=status_index.and_then(|j| render::enemy_list::Content::creature_index(view,index)
+                                .and_then(|i|view.creatures.get(i)).and_then(|a|a.statuses.get(j))) {
+                                context_detail=Some(explain_status(status));dirty=true;continue;
+                            }
                             if let Some(i)=render::enemy_list::Content::ground_index(view,index){
                                 let row=&view.ground_entities[i];
                                 if row.kind==render::enemy_list::GroundKind::Vent {
@@ -2201,12 +2215,15 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                                         notice.clear();
                                         continue;
                                     }
+                                    if corpse_core::abilities::ability_negated(&r.run,&r.run.player) {
+                                        notice=corpse_core::abilities::NEGATED_MESSAGE.into();continue;
+                                    }
                                     if id=="kative-cogworks" {
                                         if let Some(mode)=painter.cogworks_hud_hit(i,x,y) {
                                             notice=match dispatch(r,&mut effects,start.elapsed().as_millis() as f64,&Command::Ability{id:id.clone(),target:Field::Value(mode as f64),x:Field::Missing,y:Field::Missing}){Ok(_)=>targeting_ui::cogworks_prompt(&r.run),Err(e)=>e.to_string()};
                                         }
                                     }
-                                    if id == "kative-tinker" {
+                                    if id == "kative-tinker" && !corpse_core::soul_stone::current(&r.run) {
                                         let pv = pack_view
                                             .get_or_insert_with(|| pack::PackView::observe(&r.run));
                                         pv.focus_kind(&r.run,None);
@@ -3080,7 +3097,13 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                                 tile_plan.invalidate();
                                 tile_plan.replace_view(None,current_view,&painter);
                             }
-                            let paint_notice=inspection_ui::footer_text(&notice, hover_report.as_ref());
+                            let corpse_timing = (!inventory && !inspecting && context_detail.is_none()
+                                && ability_detail.is_none() && history.is_none() && hover_tile.is_none())
+                                .then(|| painter.ground_hover.and_then(|point|current_view.ground_entities.iter().find(|row|
+                                    row.kind==render::enemy_list::GroundKind::Corpse && (row.x,row.y)==point)))
+                                .flatten().and_then(|row|context_detail::corpse_timing(&r.run,row));
+                            let paint_notice=corpse_timing.as_deref()
+                                .unwrap_or_else(||inspection_ui::footer_text(&notice,hover_report.as_ref()));
                             let aim_notice = (pending_ability.is_some() && r.run.status == "playing" && !notice.is_empty())
                                 .then(|| (ability_aim_banner(&painter), notice.as_str()));
                             let ability_detail_view=ability_detail.as_ref().map(|(id,anchor)|(ability_ui::observe_detail(&r.run,id),*anchor));

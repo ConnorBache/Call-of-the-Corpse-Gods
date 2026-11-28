@@ -450,9 +450,9 @@ pub fn removal_blocker(r: &Run, id: f64, whole_stack: bool) -> Option<String> {
     } else { items.remove(index); }
     let abilities = crate::equipment_abilities::equipment_ability_state(r, &items).abilities;
     let before = crate::revision50_inventory::capacity(r);
-    let after = crate::revision50_inventory::capacity_for_abilities_revision(&abilities, r.simulation_revision.value_or(29.));
+    let after = crate::revision50_inventory::capacity_for_run(r, &abilities);
     if (after.rings < before.rings || after.amulets < before.amulets || after.potions < before.potions || after.hearts < before.hearts)
-        && !crate::revision50_inventory::finite_categories_fit_revision(&items, &abilities, r.simulation_revision.value_or(29.)) {
+        && !crate::revision50_inventory::categories_fit(&items, &abilities, r.simulation_revision.value_or(29.), crate::combat_pack_rules::current(r)) {
         Some("This jewelry grants carrying capacity. Free space in the affected category before removing it.".into())
     } else { None }
 }

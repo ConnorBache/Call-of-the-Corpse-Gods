@@ -43,20 +43,23 @@ pub fn trace_committed(r:&mut Run,tx:f64,ty:f64)->Landing {let a=r.player.clone(
 /// Only launch sites call this after validation. Pure trace/hover/AI queries stop
 /// at random forks; a launched ray consumes RNG only for forks it actually enters.
 pub fn trace_committed_from_actor(r:&mut Run,a:&crate::Actor,tx:f64,ty:f64)->Landing {
+ trace_committed_policy(r,a,tx,ty,false)
+}
+fn trace_committed_policy(r:&mut Run,a:&crate::Actor,tx:f64,ty:f64,wall_target:bool)->Landing {
  let mut points=Vec::new();
  let result=if r.simulation_revision.value_or(29.)<36.||!crate::dreamwalking::floor_for(r,a).is_some_and(|f|crate::non_euclidean_generation::has_links(f)) {
-    trace_plane_impl(r,a.x,a.y,tx,ty,Some(a),None,Some(&mut points))
+    trace_plane_impl(r,a.x,a.y,tx,ty,Some(a),None,Some(&mut points),wall_target)
  } else {
     let mut state=crate::rng::to_u32(r.rng);
-    let result=trace_plane_impl(r,a.x,a.y,tx,ty,Some(a),Some(&mut state),Some(&mut points));
+    let result=trace_plane_impl(r,a.x,a.y,tx,ty,Some(a),Some(&mut state),Some(&mut points),wall_target);
     r.rng=state as f64;result
  };
  crate::events::committed_path(r,a,&points);result
 }
 fn trace_plane(r:&Run,source_x:f64,source_y:f64,tx:f64,ty:f64,origin:Option<&crate::Actor>)->Landing {
- trace_plane_impl(r,source_x,source_y,tx,ty,origin,None,None)
+ trace_plane_impl(r,source_x,source_y,tx,ty,origin,None,None,false)
 }
-fn trace_plane_impl(r:&Run,source_x:f64,source_y:f64,tx:f64,ty:f64,origin:Option<&crate::Actor>,mut random:Option<&mut u32>,mut capture:Option<&mut Vec<crate::movement::Point>>)->Landing {
+fn trace_plane_impl(r:&Run,source_x:f64,source_y:f64,tx:f64,ty:f64,origin:Option<&crate::Actor>,mut random:Option<&mut u32>,mut capture:Option<&mut Vec<crate::movement::Point>>,wall_target:bool)->Landing {
     let (mut x, mut y) = (source_x, source_y);
     if let Some(v)=capture.as_deref_mut(){v.push(crate::movement::Point{x:x as i32,y:y as i32});}
     let mut last = Landing {
@@ -70,7 +73,7 @@ fn trace_plane_impl(r:&Run,source_x:f64,source_y:f64,tx:f64,ty:f64,origin:Option
     }
     let f = origin.and_then(|a|crate::dreamwalking::floor_for(r,a)).or_else(||r.floor()).unwrap();
     if crate::portals::enabled(r) {
-        return trace_spatial(r,f,source_x,source_y,tx,ty,origin,capture,|options|random.as_deref_mut().map(|state|options[(crate::rng::next_u32(state) as f64/4294967296.*options.len() as f64).floor()as usize]));
+        return trace_spatial(r,f,source_x,source_y,tx,ty,origin,capture,wall_target,|options|random.as_deref_mut().map(|state|options[(crate::rng::next_u32(state) as f64/4294967296.*options.len() as f64).floor()as usize]));
     }
     let (dx, dy) = ((tx - x).abs(), (ty - y).abs());
     let (sx, sy) = (
@@ -88,7 +91,7 @@ fn trace_plane_impl(r:&Run,source_x:f64,source_y:f64,tx:f64,ty:f64,origin:Option
             error += dx;
             y += sy
         }
-        if !terrain_pass(r.simulation_revision.value_or(29.),f,crate::movement::Point{x:x as i32,y:y as i32})
+        if !(wall_target && (x,y)==(tx,ty)) && !terrain_pass(r.simulation_revision.value_or(29.),f,crate::movement::Point{x:x as i32,y:y as i32})
         {
             return last;
         }
@@ -110,12 +113,13 @@ fn trace_plane_impl(r:&Run,source_x:f64,source_y:f64,tx:f64,ty:f64,origin:Option
     last
 }
 
-fn trace_spatial(r:&Run,f:&crate::Floor,source_x:f64,source_y:f64,tx:f64,ty:f64,origin:Option<&crate::Actor>,capture:Option<&mut Vec<crate::movement::Point>>,mut choose:impl FnMut(&[usize])->Option<usize>)->Landing {
+fn trace_spatial(r:&Run,f:&crate::Floor,source_x:f64,source_y:f64,tx:f64,ty:f64,origin:Option<&crate::Actor>,capture:Option<&mut Vec<crate::movement::Point>>,wall_target:bool,mut choose:impl FnMut(&[usize])->Option<usize>)->Landing {
  let mut last=Landing{x:source_x,y:source_y,actor_id:None,distance:Some(0.)};
 
         let from=crate::movement::Point{x:source_x as i32,y:source_y as i32};
         let target=crate::movement::Point{x:tx as i32,y:ty as i32};
-        let pass=|p:crate::movement::Point| terrain_pass(r.simulation_revision.value_or(29.),f,p);
+        let wall_impact=|p| wall_target && p==target;
+        let pass=|p:crate::movement::Point| wall_impact(p) || terrain_pass(r.simulation_revision.value_or(29.),f,p);
         let occupant=|p:crate::movement::Point| std::iter::once(&r.player).chain(r.actors_at(r.depth)).find(|a|!a.dead.value_or(false)&&a.hp>0.&&origin.is_none_or(|o|a.id!=o.id&&crate::dreamwalking::same_plane(r,o,a))&&crate::portals::same_position(r,a,p.x as f64,p.y as f64));
         let plan=crate::portals::ray_plan(f,from,target,pass);
         let (mut ray_from,mut aim)=(plan.origin,plan.aim);
@@ -126,7 +130,7 @@ fn trace_spatial(r:&Run,f:&crate::Floor,source_x:f64,source_y:f64,tx:f64,ty:f64,
         let ray=crate::portals::directed_ray_trace(f,ray_from,aim,pass,|options| {
             if options.len()==1{return Some(options[0])}
             choose(options)
-        },|p|occupant(p).is_some());
+        },|p|wall_impact(p)||occupant(p).is_some());
         if let Some(v)=capture{v.clear();v.extend(ray.points.iter().copied());}
         if let Some(p)=ray.points.last(){last=Landing{x:p.x as f64,y:p.y as f64,actor_id:if ray.points.len()>1||ray_from!=from{occupant(*p).map(|a|a.id)}else{None},distance:Some(ray.distance)};}
         return last;
@@ -145,7 +149,7 @@ pub fn possible_shot_range(r:&Run,a:&crate::Actor,b:&crate::Actor,max_range:f64)
  let mut queue=std::collections::VecDeque::from([Vec::<usize>::new()]);
  for _ in 0..POSSIBLE_SHOT_BUDGET {
   let Some(prefix)=queue.pop_front()else{break};let mut at=0;let mut fork=None;
-  let p=trace_spatial(r,f,a.x,a.y,b.x,b.y,Some(a),None,|options|{
+  let p=trace_spatial(r,f,a.x,a.y,b.x,b.y,Some(a),None,false,|options|{
    if let Some(&choice)=prefix.get(at){at+=1;options.get(choice).copied()}else{fork=Some(options.len());None}
   });
   if p.actor_id==Some(b.id)&&p.distance.is_some_and(|d|d<=max_range){return p.distance}
@@ -281,7 +285,13 @@ pub fn command(r: &mut Run, c: &Command) -> Result<Option<bool>, EngineError> {
         if !crate::potions::supported(&effect){return Err(EngineError("This potion effect is not yet supported natively.".into()))}
     }
     let depth = r.depth;
-    let landing = trace_committed(r, x, y);
+    let wall_target = (shoot || item.kind == "weapon") && !crate::dreamwalking::active(r)
+        && r.floor().and_then(|f| crate::portals::cell(f,x,y)
+            .and_then(|at|crate::river_on_stone::wall_health(r,f,at))).is_some();
+    let source = r.player.clone();
+    let landing = trace_committed_policy(r, &source, x, y, wall_target);
+    let wall_hit = wall_target && (landing.x,landing.y)==(x,y) && landing.actor_id.is_none()
+        && (source.x,source.y)!=(x,y);
     if item.kind == "potion" {
         return Ok(Some(crate::potions::apply(
             r, index, landing.x, landing.y, true,
@@ -321,6 +331,10 @@ pub fn command(r: &mut Run, c: &Command) -> Result<Option<bool>, EngineError> {
             .map(|a| a.id);
         let hit = if let Some(victim) = target {
             crate::engine::attack_bow_resolved(r, victim, &item, range)?
+        } else if wall_hit {
+            let base=crate::engine::player_weapon_strike_base(r,&item);
+            let multiplier=crate::engine::bow_damage_multiplier(r.simulation_revision.value_or(29.),&item);
+            crate::river_on_stone::strike(r,x,y,base,multiplier,false)
         } else {
             false
         };
@@ -353,7 +367,7 @@ pub fn command(r: &mut Run, c: &Command) -> Result<Option<bool>, EngineError> {
             else if item.kind=="weapon" && crate::execute_rules::current(r) {
                 crate::engine::attack_thrown_weapon_resolved(r,victim,base,range)?
             } else { crate::engine::attack_ranged_resolved(r, player, victim, base, range, 1.0, false)? }
-        } else {false};
+        } else if wall_hit {crate::river_on_stone::strike(r,x,y,base,1.,false)} else {false};
         if shard && hit {crate::borge::consume_weapon(r,id)?; return Ok(Some(true));}
         // A missed unique Shard remains recoverable on this floor, including
         // when the projectile terminates over a pit. O(V + G) placement scan.

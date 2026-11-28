@@ -271,6 +271,12 @@ fn validate_supported_for(r: &Run, pending_falls: &[f64]) -> Result<(), EngineEr
             return unsupported(format!("ability hooks on {}: {:?}", a.name, a.abilities));
         }
         for k in a.conditions.keys() {
+            if k == crate::soul_stone::KEY {
+                if r.simulation_revision.value_or(29.) < 52. || !(0. ..=crate::soul_stone::CAPACITY).contains(&a.conditions[k]) {
+                    return unsupported(format!("invalid Soul Stone energy on {}", a.name));
+                }
+                continue;
+            }
             if crate::balance52::condition_key(k) && (r.simulation_revision.value_or(29.) != 52.
                 || !crate::balance52::valid_condition(k, a.conditions[k])) {
                 return unsupported(format!("invalid R52 birth coefficient on {}: {k}", a.name));
@@ -496,6 +502,12 @@ fn validate_supported_for(r: &Run, pending_falls: &[f64]) -> Result<(), EngineEr
 /// Failure drops the candidate without touching the caller, RNG, logs or temporal ring.
 pub fn dispatch(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineError> {
     let _timing_function = crate::timing::span("command.core_dispatch");
+    // An out-of-grid movement command has no outcome, including under confusion.
+    if crate::river_on_stone::current(r) && matches!(c, Command::Move { dx,dy }
+        if dx.is_finite() && dy.is_finite() && dx.abs() <= 1. && dy.abs() <= 1.
+            && !in_bounds(r,r.player.x+dx,r.player.y+dy)) {
+        return Ok(DispatchOutcome::default());
+    }
     // A stale toggle command is not an action or a command-ledger entry.
     if crate::ragelight_rules::current(r)
         && matches!(c, Command::Ability { id, .. } if id == crate::divine_rescues::RAGE)
@@ -668,6 +680,10 @@ fn dispatch_inner(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineErr
     }
     if condition(&r.player, "paralyzed") > 0.0 && !matches!(c, Command::Wait) {
         log(r, "You are paralyzed. Wait to advance time.", "player");
+        return finish(r, false);
+    }
+    if matches!(c, Command::Ability { .. }) && crate::abilities::ability_negated(r, &r.player) {
+        log(r, crate::abilities::NEGATED_MESSAGE, "player");
         return finish(r, false);
     }
     if let Some(message) = crate::equipment::change_blocker(r, c) {
@@ -909,6 +925,7 @@ fn dispatch_inner(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineErr
     if took
         && !player_was_slowed
         && matches!(c, Command::Move { .. })
+        && !crate::river_on_stone::current(r)
         && condition(&r.player, "cameTurns") > 0.0
         && condition(&r.player, "cameFree") == 0.0
     {
@@ -1069,6 +1086,7 @@ fn point(a: &Actor) -> Point {
     }
 }
 fn stomp(r: &mut Run, announce: bool) {
+    if crate::combat_pack_rules::current(r) { return; }
     // Both arrival and Wait call this helper. The dream projection cannot
     // reset a waking corpse's revival timer or mark its heart as stomped.
     if crate::death_gas_rules::current(r) && crate::dreamwalking::active(r) {
@@ -1248,6 +1266,11 @@ fn move_actor_step(
         && !crate::borge::walk_over_satisfied_altar(r, x, y) {
         if movement_only { return Ok(false); }
         return crate::borge::interact(r, x, y);
+    }
+    if !movement_only && options.len()==1 && (x,y)==(entry_x,entry_y)
+        && crate::river_on_stone::bump(r,&a,x,y) {
+        if let Some(t)=trace.as_mut() { t.attacked=true; }
+        return Ok(true);
     }
     if !movement_only && options.len()==1 && (x,y)==(entry_x,entry_y)
         && crate::revision50_terrain::attack_wall(r,&a,x,y)? {return Ok(true);}
@@ -1752,7 +1775,7 @@ fn actor_action_inner(r: &mut Run, id: f64, bonus: bool, paralyzed: &[f64], cach
             a.corpse_age = Field::Value(a.corpse_age.value_or(0.0) + 1.0);
             if crate::corpses::can_revive_corpse(&a)
                 && !crate::revision51_stairs::blocks_revival(r,r.floor().unwrap(),&a)
-                && a.corpse_age.value_or(0.0) > 80.0
+                && a.corpse_age.value_or(0.0) >= crate::corpses::first_roll_age(crate::combat_pack_rules::current(r))
                 && {
                     let mut revived = a.clone();
                     revived.state = "wandering".into();
@@ -1762,7 +1785,7 @@ fn actor_action_inner(r: &mut Run, id: f64, bonus: bool, paralyzed: &[f64], cach
                 && !std::iter::once(&r.player)
                     .chain(r.actors_at(r.depth))
                     .any(|b| !b.dead.value_or(false) && b.x == a.x && b.y == a.y)
-                && crate::corpses::roll_corpse_revival(&mut a, || rng::random(r))
+                && crate::corpses::roll_corpse_revival_with(&mut a, crate::combat_pack_rules::current(r), || rng::random(r))
             {
                 crate::corpses::revive_corpse(&mut a, r.tick);
                 *actor_mut_trusted(r, id).unwrap() = a;
@@ -2848,7 +2871,7 @@ fn attack_base_with_accuracy(
     }
     let r50_lethal = crate::revision50_combat::lethal_hit(r, &a, &b);
     let weapon_crossing = crate::execute_rules::current(r) && !shard && !r50_lethal
-        && (melee || arrow || thrown_weapon);
+        && (melee || arrow || thrown_weapon || crate::combat_pack_rules::current(r));
     let variance = 0.75 + rng::random(r) * 0.5;
     let base = if let Some(base) = explicit_base {
         base
@@ -3763,7 +3786,15 @@ fn damage_environment_core(
         && pool_id == r.player.id && n >= actor(r, pool_id).unwrap().hp)
         .then(|| source_snapshot.as_ref().map(|a| crate::actor_presentation::source_name(r, a).to_string())).flatten();
     if direct {mark_player_surprise(r,source_snapshot.as_ref(),&a);}
+    let execute_before = (direct && crate::combat_pack_rules::current(r)).then(|| {
+        let target = actor(r, pool_id).unwrap();
+        (target.hp, target.max_hp * 0.25)
+    });
     let actual_hp_damage = apply_hp_loss(r, victim, n, !matches!(kind, "blood-weapon" | "blood-letting"));
+    let executed = execute_before.zip(source_snapshot.as_ref()).is_some_and(|((before,quarter),attacker)| {
+        let after = actor(r,pool_id).unwrap().hp;
+        crate::revision50_combat::execute_crossing(r,attacker,&a,before,quarter,after)
+    });
     if direct {
         if let Some(attacker) = source_snapshot.as_ref() {
             crate::revision50_amulets::reap_direct_hit(r, attacker, &a, actual_hp_damage);
@@ -3771,6 +3802,12 @@ fn damage_environment_core(
     }
     if !secondary {
         share_bonded_packet(r, victim, n)?;
+    }
+    if executed {
+        if let Some(owner) = actor_mut_trusted(r,pool_id) { owner.hp=0.; }
+        if pool_id!=victim {
+            if let Some(body) = actor_mut_trusted(r,victim) { body.hp=0.; }
+        }
     }
     if actor(r, victim).is_some_and(|a| a.hp <= 0.0) {
         death_core_with_source(
@@ -3783,7 +3820,7 @@ fn damage_environment_core(
             } else {
                 Some(cause)
             },
-            false,
+            executed,
             source_snapshot.as_ref(),
             source_display.as_deref(),
         )?;
@@ -4281,6 +4318,7 @@ fn straight_charge_edge(r:&Run,a:&Actor,x:f64,y:f64)->bool {
         || !movement::diagonal_step_allowed(&f.tiles,f.width(),point(a),
             Point{x:x as i32,y:y as i32},a.active.iter().any(|s|s=="etill-phase-through")) {return false}
     f.tiles[i]!="chasm" || flying_in(r,a) || crate::finale::collapsed(r,r.depth,i)
+        || crate::travel::bottomless_chasms(r,r.depth)
         || crate::fast_mode::playable(r,crate::fast_mode::below(r,r.depth))
 }
 
@@ -4886,6 +4924,7 @@ pub fn resolve_death(
         Some("phase-crushing") => Some("Crushed inside a wall after Phase Through ended"),
         Some("mech-destruction") => Some("Mech destruction"),
         Some("fall") => Some("A fall"),
+        Some("bottomless-chasm") => Some("Fell into nothingness"),
         Some("equipment-loss") => Some("Health lost when equipment was removed"),
         None => None,
         Some("fire") => Some("Fire"),

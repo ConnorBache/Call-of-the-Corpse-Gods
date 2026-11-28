@@ -41,7 +41,7 @@ impl Layout {
         let names=v.ground_entities.iter().map(|g|(format!("{} {}",g.glyph,g.name),width)).collect::<Vec<_>>();
         let size=crate::game_hud::group_name_size(p,Role::Secondary,&names,11);
         for row in &v.ground_entities {
-            let mut card=Card{heart:None,top:content.height,height:0,lines:Vec::new(),bars:Vec::new()};
+            let mut card=Card{heart:None,top:content.height,height:0,lines:Vec::new(),bars:Vec::new(),statuses:Vec::new()};
             let name=p.fit_text_role(Role::Secondary,&format!("{} {}",row.glyph,row.name),width,size);
             let style=crate::typography_ui::resolve(&p.profile,Role::Secondary,RoleStyle::baseline(size as f64));
             let step=(style.font_size*style.line_height).ceil().max(13.) as i32;
@@ -72,7 +72,7 @@ struct Line { burning:bool, text:String, y:i32, size:u16, color:super::Rgb, outl
 #[derive(Clone,Debug)]
 struct Bar { y:i32, label:String, value:String, fraction:f64, color:super::Rgb }
 #[derive(Clone,Debug)]
-struct Card { heart:Option<bool>, top:i32, height:i32, lines:Vec<Line>, bars:Vec<Bar> }
+struct Card { heart:Option<bool>, top:i32, height:i32, lines:Vec<Line>, bars:Vec<Bar>, statuses:Vec<(usize,i32,i32)> }
 #[derive(Clone,Debug)]
 pub struct Content { cards:Vec<Card>, height:i32, layout:Layout, divider:Option<i32> }
 impl Content {
@@ -92,7 +92,7 @@ impl Content {
         let names=actors.iter().map(|a|(format!("{} {}",a.glyph,a.name),width-if a.has_heart.is_some(){17}else{0})).collect::<Vec<_>>();
         let name_size=crate::game_hud::group_name_size(p,Role::Secondary,&names,12);
         for a in actors {
-            let mut card=Card{heart:a.has_heart,top,height:0,lines:Vec::new(),bars:Vec::new()};let mut y=5;
+            let mut card=Card{heart:a.has_heart,top,height:0,lines:Vec::new(),bars:Vec::new(),statuses:Vec::new()};let mut y=5;
             fn text(p:&Painter,card:&mut Card,y:&mut i32,width:i32,s:&str,size:u16,color:super::Rgb) {
                 let style=crate::typography_ui::resolve(&p.profile,Role::Secondary,RoleStyle::baseline(size as f64));
                 let line=(style.font_size*style.line_height).ceil().max(size as f64+2.) as i32;
@@ -128,15 +128,17 @@ impl Content {
                 s.duration.is_none().then(|| crate::statuses_ui::display_name(&s.name))
             }
             let ordered = TRAITS.iter().flat_map(|&trait_name| {
-                a.statuses.iter().filter(move |s| ongoing(s) == Some(trait_name))
-            }).chain(a.statuses.iter().filter(|s| ongoing(s).is_none_or(|name| !TRAITS.contains(&name))));
-            for status in ordered {
+                a.statuses.iter().enumerate().filter(move |(_, s)| ongoing(s) == Some(trait_name))
+            }).chain(a.statuses.iter().enumerate().filter(|(_,s)| ongoing(s).is_none_or(|name| !TRAITS.contains(&name))));
+            for (status_index, status) in ordered {
                 if status.name.eq_ignore_ascii_case("Sleeping"){continue;}
                 let name=crate::statuses_ui::display_name(&status.name);
                 let ink=crate::game_hud::status_tint(&status.name,status.duration,0.);
                 let start=card.lines.len();
                 let label=if let Some(turns)=status.duration {format!("{name} · {turns:.0}")}else{name.to_owned()};
+                let status_top=y;
                 text(p,&mut card,&mut y,width,&label,9,ink);
+                card.statuses.push((status_index,status_top,y));
                 if name=="Burning" && status.duration.is_some(){for line in &mut card.lines[start..]{line.burning=true;}}
             }
             card.height=y+4;top+=card.height;cards.push(card);
@@ -166,6 +168,14 @@ impl Content {
         let top=y.max(area.1);
         let bottom=(y+card.height).min(area.1+area.3);
         (top<bottom).then_some(Rect(area.0,top,area.2,bottom-top))
+    }
+    /// Resolve a visible roster status against precisely its wrapped lines.
+    pub fn status_at(&self,index:usize,x:i32,y:i32,offset:usize)->Option<usize> {
+        let area=self.layout.rows;
+        if !area.contains(x,y) {return None;}
+        let card=self.cards.get(index)?;
+        let at=y-area.1+self.offset(offset) as i32-card.top;
+        card.statuses.iter().find_map(|&(s,top,bottom)| (top<=at&&at<bottom).then_some(s))
     }
     pub fn hit(&self,x:i32,y:i32,offset:usize)->Option<usize> {
         if self.layout.rows.2<24 || !self.layout.rows.contains(x,y) {return None;}
@@ -580,5 +590,35 @@ pub fn paint(p:&mut Painter,v:&View,layout:Layout,now:f64) {
         assert!(with_status.cards[0].lines.iter().any(|l|l.color==[113,240,91]&&l.text.starts_with("Envenomed")));
         v.creatures[0].state="sensed".into();
         assert!(layout.content(&p,&v.creatures).cards[0].bars.is_empty(),"sensing a creature should not reveal its HP");
+    }
+}
+
+#[cfg(test)]
+mod status_help_tests {
+    use super::*;
+    #[test]
+    fn roster_status_hits_exact_detached_wrapped_rows() {
+        let mut p=Painter::new();
+        p.resize(1280,720);
+        let run=corpse_core::storage::deserialize(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        let mut v=crate::observe::observe(&run);
+        assert!(!v.creatures.is_empty());
+        v.creatures[0].state="hunting".into();
+        v.creatures[0].statuses=vec![
+            crate::statuses_ui::Status{name:"Poisoned".into(),duration:Some(3.)},
+            crate::statuses_ui::Status{name:"Flying".into(),duration:None},
+        ];
+        let layout=Layout::resolve_frame(&p.profile,0,p.frame());
+        let c=layout.content_view(&p,&v);
+        let index=Content::stair_count(&v);
+        let card=&c.cards[index];
+        let x=layout.rows.0+5;let y=layout.rows.1+card.top;
+        assert_eq!(c.status_at(index,x,y+5,0), None, "name keeps creature hover");
+        assert_eq!(card.statuses.iter().map(|e|e.0).collect::<Vec<_>>(),[1,0]);
+        for &(id,top,bottom) in &card.statuses {
+            assert_eq!(c.status_at(index,x,y+top,0),Some(id));
+            assert_eq!(c.status_at(index,x,y+bottom-1,0),Some(id));
+            assert_eq!(c.status_at(index,layout.rows.0-1,y+top,0),None);
+        }
     }
 }
