@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Call of the Corpse Gods | Text Editor</title>
+<style>
+:root{color-scheme:dark;--ink:#f3edf7;--muted:#b6aabb;--red:#ff779b;--base:#16131b;--card:#201b27;--edge:#4c4156}*{box-sizing:border-box}
+body{margin:0;background:#100e14;color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main{max-width:1120px;margin:auto;padding:clamp(18px,4vw,48px)}
+h1{font-size:clamp(30px,5vw,52px);letter-spacing:-.04em;line-height:1.02;margin:.25em 0}
+h2{font-size:18px;margin:0;line-height:1.3}p{margin:8px 0}small,.muted{color:var(--muted)}.eyebrow,.kicker{color:var(--red);font-size:12px;letter-spacing:.09em;font-weight:700;text-transform:uppercase}
+header{margin-bottom:24px}.controls,.bottom{display:flex;flex-wrap:wrap;align-items:end;gap:10px}.controls label{display:grid;gap:4px}.search{flex:1;min-width:230px}
+input,button,select,textarea{border:1px solid var(--edge);color:var(--ink);background:var(--card);font:inherit;border-radius:6px}
+input,select,button{padding:7px 11px;min-height:42px}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}.primary{background:#6b2441;border-color:#a6456a;font-weight:680}
+:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+#summary{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:16px 0 9px}.check{display:flex;align-items:center;gap:6px}.check input{min-height:auto;accent-color:var(--red)}
+article{margin:0 0 12px;border:1px solid var(--edge);border-left:3px solid var(--edge);border-radius:8px;padding:13px 14px;background:var(--base)}article.edited{border-left-color:var(--red)}
+.heading{display:flex;justify-content:space-between;gap:10px;margin:3px 0 10px}.heading button{padding:0 9px;min-height:30px;font-size:13px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}.pair label{display:grid;grid-template-rows:auto 1fr;gap:4px;min-width:0}
+pre,textarea{margin:0;padding:9px 10px;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 ui-monospace,monospace;background:#141119;color:var(--ink)}
+pre{border:1px solid #352d3e;border-radius:6px}textarea{resize:vertical;min-height:78px;width:100%}textarea::placeholder{color:#a094a7}
+.source,.warning{display:block;margin-top:7px;overflow-wrap:anywhere}.warning{color:#ffc49b}.bottom{align-items:center;margin-top:15px}#message{color:#ffc49b;min-height:1.5em}
+@media(max-width:700px){.pair{grid-template-columns:1fr}.controls label:not(.search){width:100%}}
+</style>
+<main>
+<header><div class="eyebrow">Call of the Corpse Gods</div><h1>Game Text Editor</h1>
+<p>Filter by type or search the existing copy. Enter replacements, then export all your edits in one file to send back to dot.</p>
+<small id="version"></small></header>
+<section class="controls" aria-label="Filter or export game text">
+<label class="search">Search text <input id="query" type="search" placeholder="e.g. Wrongspace, Ragelight, Razorleaves"></label>
+<label>Text type <select id="kind"><option value="">All types</option></select></label>
+<button id="download" class="primary" disabled>Export edits</button>
+<button id="open">Import edits</button>
+<input id="import" type="file" accept=".json,application/json" hidden>
+</section>
+<p id="message" role="status">Your edits stay on this device. Export a file to save a portable copy.</p>
+<div id="summary"><span id="count" aria-live="polite"></span><label class="check"><input type="checkbox" id="edited">Show edits only</label></div>
+<section id="results" aria-label="Text entries"></section>
+<div class="bottom"><button id="previous">Previous</button><span id="page"></span><button id="next">Next</button></div>
+</main>
+<script id="catalog" type="application/json">__CORPSE_CATALOG__</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const data=JSON.parse($("catalog").textContent);
+const rows=new Map(data.rows.map(row=>[row.id,row]));
+const edits=new Map();
+const draftKey="corpse-text-edits:"+data.source_commit;
+const kinds=[...new Set(data.rows.map(r=>r.kind))];
+const pageSize=24;
+let offset=0;
+for(const kind of kinds){const o=document.createElement("option");o.value=o.textContent=kind;$("kind").append(o);}
+$("version").textContent=`Starter catalog · ${rows.size} entries · source ${data.source_commit.slice(0,7)} · current R52`;
+
+function packEdits(){
+ return {schema:1,game:"Call of the Corpse Gods",source_commit:data.source_commit,
+  changes:[...edits].map(([id,replacement])=>{
+   const {kind,label,old,source}=rows.get(id);
+   return {id,kind,label,old,new:replacement,source};
+  })};
+}
+function decodeEdits(pack){
+ if(pack?.schema!==1 || pack.game!=="Call of the Corpse Gods" || pack.source_commit!==data.source_commit || !Array.isArray(pack.changes))
+  throw Error("This file does not match this catalog version.");
+ const added=new Map(), seen=new Set();
+ for(const e of pack.changes){
+  const row=rows.get(e.id);
+  if(!row || row.old!==e.old || typeof e.new!=="string" || seen.has(e.id))
+   throw Error("The file has an unknown, duplicate, or changed original. No edits were imported.");
+  seen.add(e.id);
+  if(e.new.length && e.new!==row.old) added.set(row.id,e.new);
+ }
+ return added;
+}
+function save(){try{localStorage.setItem(draftKey,JSON.stringify(packEdits()));}catch{}}
+try{
+ const stored=localStorage.getItem(draftKey);
+ if(stored)for(const [id,value] of decodeEdits(JSON.parse(stored)))edits.set(id,value);
+}catch{}
+function updateSummary(matches=visibleRows()){
+ $("count").textContent=`${matches.length} matching · ${edits.size} edited`;
+ $("download").disabled=!edits.size;
+ $("download").textContent=edits.size?`Export ${edits.size} edit${edits.size===1?"":"s"}`:"Export edits";
+}
+function visibleRows(){
+ const terms=$("query").value.trim().toLocaleLowerCase().split(/\s+/u).filter(Boolean);
+ return data.rows.filter(r=>(!$("kind").value||r.kind===$("kind").value)&&(!$("edited").checked||edits.has(r.id))&&
+  terms.every(t=>[r.label,r.old,r.kind,r.id,edits.get(r.id)||""].join(" ").toLocaleLowerCase().includes(t)));
+}
+function node(tag,text,klass){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(klass)n.className=klass;return n;}
+function tokens(s){return (s.match(/\{[^{}]*\}/g)||[]).sort().join("\0");}
+function createRow(row){
+ const a=node("article"); const opts=node("div",undefined,"heading");
+ a.append(node("div",row.kind,"kicker"),opts);
+ opts.append(node("h2",row.label));
+ const clear=node("button","Reset");clear.type="button";opts.append(clear);
+ const pair=node("div",undefined,"pair"), before=node("label","Original"), after=node("label","Replacement");
+ const field=node("textarea");field.placeholder="Leave blank to keep the original";field.value=edits.get(row.id)||"";
+ before.append(node("pre",row.old));after.append(field);pair.append(before,after);a.append(pair);
+ const hint=node("small","","warning");a.append(hint,node("small",row.source,"source"));
+ function state(){
+  const active=edits.has(row.id);
+  a.classList.toggle("edited",active);clear.disabled=!active;
+  hint.textContent=active&&tokens(row.old)!==tokens(field.value)?"Check the placeholders: brace text differs from the original.":
+   row.template?"Template or fragment. Preserve placeholders and intentional spacing.":"";
+ }
+ field.addEventListener("input",()=>{if(field.value&&field.value!==row.old)edits.set(row.id,field.value);else edits.delete(row.id);state();save();updateSummary();});
+ clear.addEventListener("click",()=>{field.value="";edits.delete(row.id);save();if($("edited").checked)render();else{state();updateSummary();}});
+ state();return a;
+}
+function render(){
+ const match=visibleRows();offset=Math.min(offset,Math.max(0,Math.ceil(match.length/pageSize)-1)*pageSize);
+ $("results").replaceChildren(...match.slice(offset,offset+pageSize).map(createRow));
+ if(!match.length)$("results").append(node("p","No matching text. Try another search or category.","muted"));
+ $("previous").disabled=!offset;$("next").disabled=offset+pageSize>=match.length;
+ $("page").textContent=match.length?`${offset+1}–${Math.min(offset+pageSize,match.length)} of ${match.length}`:"";
+ updateSummary(match);
+}
+for(const id of ["query","kind","edited"])$(id).addEventListener(id==="query"?"input":"change",()=>{offset=0;render();});
+for(const [id,dir] of [["previous",-1],["next",1]])$(id).onclick=()=>{offset+=dir*pageSize;render();$("summary").scrollIntoView();};
+$("download").onclick=()=>{
+ const blob=new Blob([JSON.stringify(packEdits(),null,2)+"\n"],{type:"application/json"});
+ const href=URL.createObjectURL(blob), link=node("a");link.href=href;link.download="corpse-gods-text-edits.json";document.body.append(link);link.click();link.remove();
+ setTimeout(()=>URL.revokeObjectURL(href),2000);$("message").textContent="Send the exported JSON back to dot. No game files were changed.";
+};
+$("open").onclick=()=>$("import").click();
+$("import").onchange=async()=>{
+ try{
+  const file=$("import").files[0];if(!file)return;
+  const imported=decodeEdits(JSON.parse(await file.text()));
+  let conflicts=0;
+  for(const [id,value] of imported){
+   if(edits.has(id)&&edits.get(id)!==value){conflicts++;continue;}
+   edits.set(id,value);
+  }
+  save();render();$("message").textContent=`Read ${imported.size} edits. ${conflicts?`Kept ${conflicts} conflicting local edits.`:"No conflicts."}`;
+ }catch(e){$("message").textContent=e.message;}
+ finally{$("import").value="";}
+};
+render();
+</script>
+</html>

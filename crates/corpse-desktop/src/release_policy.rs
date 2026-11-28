@@ -85,3 +85,7 @@ mod tests {
         assert_eq!(check_session(false, false, &[corpse_core::Command::Dev { action: "qa".into() }]).is_ok(), DEV_TOOLS);
     }
 }
+
+#[cfg(test)]
+#[path = "text_editor_export.rs"]
+mod text_editor_export;
