@@ -363,6 +363,34 @@ pub fn deactivates_without_target(r: &Run, id: &str) -> bool {
 pub fn observe(r: &Run, id: &str) -> AbilityView {
     observe_with_forecast(r,id,&corpse_core::abilities::projected_upkeep(r))
 }
+/// Bulk-authored right-click copy is separate from mechanical catalog text
+/// (which also feeds offer weighting) and from changing availability notices.
+pub fn observe_detail(r: &Run, id: &str) -> AbilityView {
+    let mut row = observe(r, id);
+    let modern = r.simulation_revision.value_or(29.) >= 52. && match id {
+        "shrail-execute" => corpse_core::execute_rules::current(r),
+        "etill-half-here" => corpse_core::half_here::paid_placement(r),
+        "etill-riptide" => corpse_core::riptide_rally::current(r),
+        "shrail-fight-long" | "lichor-overflowing" | "ursa-sudden-sleep"
+        | "ursa-sleep-walk" | "ursa-dream-of-time-gone-by" => corpse_core::balance_rules::current(r),
+        _ => true,
+    };
+    if modern {
+        static COPY: std::sync::OnceLock<std::collections::HashMap<String, String>> =
+            std::sync::OnceLock::new();
+        let copy = COPY.get_or_init(|| serde_json::from_str(
+            include_str!("../assets/ability-right-click-copy-r52.json")
+        ).expect("authored R52 ability right-click text"));
+        if let Some(new) = copy.get(id) {
+            let notice = row.description.rsplit_once("\nUnavailable: ").map(|(_, notice)| notice);
+            row.description = if let Some(notice) = notice {
+                format!("{new}\nUnavailable: {notice}")
+            } else { new.clone() };
+        }
+    }
+    row
+}
+
 fn observe_with_forecast(r:&Run,id:&str,forecast:&corpse_core::abilities::UpkeepProjection)->AbilityView {
     let mut row=observe_inner(r,id);
     if id=="morae-fortune-teller" {

@@ -667,14 +667,14 @@ impl PackView {
         PackAction::Order(self.display_order())
     }
     /// The same clipped row geometry as click; inspecting commits no Pack action.
-    pub fn ring_id_at(&self,x:i32,y:i32)->Option<f64> {
+    pub fn jewelry_id_at(&self,x:i32,y:i32)->Option<f64> {
         if self.pending || self.read_only || self.request.is_some() || !self.layout.list.contains(x,y) {
             return None;
         }
         self.row_positions().into_iter().find_map(|(i,y0)| {
             let g=&self.groups[i];
             let r=Rect(self.layout.list.0,y0-self.list_scroll,self.layout.list.2,self.layout.row);
-            (g.item.kind=="ring"&&r.contains(x,y)).then_some(g.item.id)
+            (matches!(g.item.kind.as_str(),"ring"|"amulet")&&r.contains(x,y)).then_some(g.item.id)
         })
     }
     pub fn click(&mut self, x: i32, y: i32) -> PackAction {

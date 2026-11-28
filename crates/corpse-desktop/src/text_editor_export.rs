@@ -11,9 +11,9 @@ fn export_current_game_text() {
     corpse_core::engine::dispatch(&mut run, &Command::Rally { x,y }).unwrap();
     let mut rows: Vec<Value> = Vec::new();
     for ability in progression::catalog_for_revision(52.) {
-        let a = crate::ability_ui::observe(&run,&ability.id);
+        let a = crate::ability_ui::observe_detail(&run,&ability.id);
         rows.push(json!({"id":format!("ability.{}.description",a.id),
-            "kind":"Ability Right Click","label":a.name,"old":a.description,
+            "kind":"Ability Right Click","label":a.name,"old":a.description.split("\nUnavailable: ").next().unwrap(),
             "source":"crates/corpse-desktop/src/ability_ui.rs · current ability presentation"}));
         rows.push(json!({"id":format!("ability.{}.name",a.id),
             "kind":"Names","label":format!("Ability · {}",a.name),"old":a.name,
@@ -38,4 +38,34 @@ fn export_current_game_text() {
     assert_eq!(rows.len(),184);
     assert!(rows.iter().all(|r| !r["old"].as_str().unwrap().is_empty()));
     std::fs::write(path,serde_json::to_vec(&rows).unwrap()).unwrap();
+}
+
+#[test]
+fn bulk_right_click_copy_is_exact_and_presentation_only() {
+    let mut run = corpse_core::startup::create_avatar_run("0-5-11:text-editor-copy").unwrap();
+    let (x,y) = (run.player.x,run.player.y);
+    corpse_core::engine::dispatch(&mut run, &Command::Rally { x,y }).unwrap();
+    let copy: std::collections::HashMap<String,String> = serde_json::from_str(
+        include_str!("../assets/ability-right-click-copy-r52.json")).unwrap();
+    assert_eq!(copy.len(), 36);
+    let before=serde_json::to_vec(&run).unwrap();
+    for (id, expected) in &copy {
+        assert!(progression::definition_for_revision(52., id).is_some());
+        let detail=crate::ability_ui::observe_detail(&run,id);
+        let standard=crate::ability_ui::observe(&run,id);
+        assert_eq!(detail.description.split("\nUnavailable: ").next(), Some(expected.as_str()), "{id}");
+        assert_eq!(detail.description.rsplit_once("\nUnavailable: ").map(|x| x.1),
+            standard.description.rsplit_once("\nUnavailable: ").map(|x| x.1), "{id}");
+        assert_eq!((detail.name,detail.cost,detail.mode,detail.active,detail.reserve),
+            (standard.name,standard.cost,standard.mode,standard.active,standard.reserve), "{id}");
+    }
+    assert_eq!(serde_json::to_vec(&run).unwrap(), before);
+    run.execute_rules_from=corpse_core::Field::Null;
+    let id="shrail-execute";
+    assert_eq!(crate::ability_ui::observe_detail(&run,id).description,
+        crate::ability_ui::observe(&run,id).description);
+    run.simulation_revision=51.0.into();
+    let id="pelian-never-surrender";
+    assert_eq!(crate::ability_ui::observe_detail(&run,id).description,
+        crate::ability_ui::observe(&run,id).description);
 }

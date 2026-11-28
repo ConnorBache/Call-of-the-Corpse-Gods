@@ -1777,7 +1777,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                     context_anchor=modal_ui::DetailAnchor::Dock;
                     if inventory {
                         if let (Some(pack),Some(r))=(pack_view.as_ref(),run.as_ref()) {
-                            if let Some(item)=pack.ring_id_at(x,y).and_then(|id|r.run.inventory.iter().find(|i|i.id==id)){
+                            if let Some(item)=pack.jewelry_id_at(x,y).and_then(|id|r.run.inventory.iter().find(|i|i.id==id)){
                                 context_detail=Some(context_detail::Detail::carried(&r.run,item,true));dirty=true;
                             }
                         }
@@ -1819,7 +1819,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                             context_anchor=modal_ui::DetailAnchor::Item(tracks.item_geometry().row(i-item_offset));
                             match view.pack_hud.items[i].source {
                                 game_hud::QuickSource::Item(id)=>if let Some(item)=r.run.inventory.iter().find(|item|item.id==id){
-                                    context_detail=Some(context_detail::Detail::carried(&r.run,item,item.kind=="ring"));
+                                    context_detail=Some(context_detail::Detail::carried(&r.run,item,true));
                                 },
                                 game_hud::QuickSource::Dreamwalk=>{
                                     ability_detail=Some((if corpse_core::dreamwalking::unlocked(&r.run){corpse_core::dreamwalking::DREAMWALK_ID}else{corpse_core::dreamwalking::WAKE_UP_ID}.into(),context_anchor));
@@ -3083,7 +3083,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                             let paint_notice=inspection_ui::footer_text(&notice, hover_report.as_ref());
                             let aim_notice = (pending_ability.is_some() && r.run.status == "playing" && !notice.is_empty())
                                 .then(|| (ability_aim_banner(&painter), notice.as_str()));
-                            let ability_detail_view=ability_detail.as_ref().map(|(id,anchor)|(ability_ui::observe(&r.run,id),*anchor));
+                            let ability_detail_view=ability_detail.as_ref().map(|(id,anchor)|(ability_ui::observe_detail(&r.run,id),*anchor));
                             let mut planned_overlay=None;
                             let mut full_pack_state=None;
                             if tile_enabled{
@@ -3249,7 +3249,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
             help:help.active(),resting:resting.is_some(),item:pending_item.is_some(),ability:pending_ability.is_some(),
             history:history.is_some(),context:context_detail.is_some(),ability_detail:ability_detail.is_some(),
             ability_detail_bounds:ability_detail.as_ref().zip(run.as_ref()).and_then(|((id,anchor),r)|
-                painter.ability_detail_damage(&ability_ui::observe(&r.run,id),*anchor)),
+                painter.ability_detail_damage(&ability_ui::observe_detail(&r.run,id),*anchor)),
         })? {break 'running;}
         if enter_death_results {
             results_fade = death_pause::ResultsFade::new("dead", skip_ending_motion);
