@@ -328,3 +328,34 @@ fn fast_production_displaced_epidite_keeps_thirty_turn_pulse_and_strict_load() {
         ["Veridian", "Epidite", "Zillennia", "Mercuria", "Ahvamitt", "Borge", "Phantasmii"],
         11, &[11]);
 }
+
+#[test]
+fn encounter_cycle_godbeast_schedule_uses_first_three_bag_slots() {
+    let scheduled: Vec<_> = (1..=20).filter_map(|floor| {
+        crate::fast_mode::cycle_boss_depth(crate::fast_mode::content_depth(floor))
+            .map(|bag_depth| (floor, bag_depth))
+    }).collect();
+    assert_eq!(scheduled, [(5, 5), (10, 10), (15, 15)]);
+}
+
+#[test]
+#[ignore = "full twenty-floor new encounter cycle generation sweep"]
+fn encounter_cycle_godbeasts_spawn_only_on_display_milestones() {
+    let seed = "0-1-2:fast-boss-production-287";
+    let plan = generation::domain_plan_revision(crate::rng::seed_hash(seed), 52.);
+    let mut r = startup::create_avatar_run(seed).unwrap();
+    assert!(crate::encounter_cycle::current(&r));
+    startup::ensure_floors(&mut r, 40).unwrap();
+    assert_eq!(r.floors.len(), 20);
+    assert_eq!(r.floors.iter().filter(|f| f.godbeast).map(|f| f.depth as u32).collect::<Vec<_>>(),
+        [10, 20, 30]);
+    for (index, content) in [10, 20, 30].into_iter().enumerate() {
+        let floor = r.floors.iter().find(|f| f.depth == content as f64).unwrap();
+        let event = floor.godbeast_event.as_ref().expect("scheduled Godbeast event");
+        assert_eq!(event.kind, plan[index].godbeast_kind);
+        assert!(generation::transitions_accessible(floor, &generation::reachable_without_braziers(floor, None)));
+    }
+    assert_eq!(r.actors_at(40.).iter().filter(|a| crate::finale::is_boss(a)).count(), 1);
+    assert!(r.floors.iter().find(|f| f.depth == 40.).unwrap().godbeast_event.is_missing());
+    strict_round_trip(&r, "new cycle with three Godbeasts and Administrator");
+}

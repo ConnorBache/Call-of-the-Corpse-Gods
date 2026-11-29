@@ -182,6 +182,7 @@ pub fn validate(run: &Run) -> Result<()> {
     crate::execute_rules::validate(run).map_err(StorageError)?;
     crate::combat_pack_rules::validate(run).map_err(StorageError)?;
     crate::loot_redesign::validate(run).map_err(StorageError)?;
+    crate::encounter_cycle::validate(run).map_err(StorageError)?;
     crate::soul_stone::validate(run).map_err(StorageError)?;
     crate::beckoning_rules::validate(run).map_err(StorageError)?;
     crate::remains_rules::validate(run).map_err(StorageError)?;

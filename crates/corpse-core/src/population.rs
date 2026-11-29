@@ -1315,3 +1315,11 @@ pub fn low_end_water_setup_kind(
     let c = pool.last().ok_or("No eligible single creature")?;
     Ok((c.id.clone(), catalog().aquatic.get(&c.id) == Some(&true)))
 }
+
+/// Reuse exactly the same habitat and machine reservations as actual placement.
+pub(crate) fn cycle_candidates(f: &Floor, revision: f64) -> Result<(bool,usize),String> {
+    let (_,water)=habitats(f);
+    let machines=plan_machine_spawns_revision(f,&blocked_cells(f),revision)?;
+    Ok((water.len()>=24,machines.groups.iter().flat_map(|g|&g.intents)
+        .filter(|i|i.kind=="banshee").count()))
+}

@@ -71,6 +71,8 @@ pub struct ReplayRecord {
     pub soul_stone_from: Field<usize>,
     #[serde(rename = "lootRedesignBirth", default, skip_serializing_if = "Field::is_missing")]
     pub loot_redesign_birth: Field<bool>,
+    #[serde(rename = "encounterCycleBirth", default, skip_serializing_if = "Field::is_missing")]
+    pub encounter_cycle_birth: Field<bool>,
     #[serde(rename = "beckoningRulesFrom", default, skip_serializing_if = "Field::is_missing")]
     pub beckoning_rules_from: Field<usize>,
     #[serde(rename = "riptideRallyFrom", default, skip_serializing_if = "Field::is_missing")]
@@ -154,6 +156,7 @@ impl ReplayRecord {
             steam_rules_from: match run.steam_rules_from { Field::Value(n) => n.into(), _ => Field::Missing },
             combat_pack_rules_from: run.combat_pack_rules_from.clone(),
             loot_redesign_birth: run.loot_redesign_birth.clone(),
+            encounter_cycle_birth: run.encounter_cycle_birth.clone(),
             execute_rules_from: match run.execute_rules_from { Field::Value(n) => n.into(), _ => Field::Missing },
             soul_stone_from: match run.soul_stone_from { Field::Value(n) => n.into(), _ => Field::Missing },
             beckoning_rules_from: match run.beckoning_rules_from { Field::Value(n) => n.into(), _ => Field::Missing },
@@ -297,6 +300,10 @@ impl ReplayRecord {
         if !self.death_gas_rules_from.is_missing() && !(self.simulation_revision.value_or(29.) >= 52.
             && matches!(self.death_gas_rules_from, Field::Value(n) if n <= self.commands.len())) {
             return Err(StorageError("Unsupported Death Gas rules replay boundary".into()));
+        }
+        if !self.encounter_cycle_birth.is_missing() && !(self.encounter_cycle_birth == Field::Value(true)
+            && self.simulation_revision.value_or(29.) == 52. && self.compressed_depths.value_or(false)) {
+            return Err(StorageError("Invalid encounter cycle birth policy".into()));
         }
         if !self.loot_redesign_birth.is_missing() && !(self.loot_redesign_birth == Field::Value(true)
             && self.simulation_revision.value_or(29.) >= 52. && self.compressed_depths.value_or(false)) {
@@ -631,7 +638,7 @@ impl ReplaySession {
 fn create_initial(record: &ReplayRecord) -> Result<Run, String> {
     // A live zero-command upgrade did not generate its starting floors with shards.
     let birth = if record.phantasmii_birth_shards.value_or(false) { &record.phantasmii_blessings_from } else { &Field::Missing };
-    if record.compressed_depths.value_or(false) { return crate::startup::create_avatar_run_replay_policies(&record.seed, &record.amulet_rules_from, &record.potion_rules_from, &record.potion_retirements_from, &record.ring_rules_from, &record.gas_rules_from, &record.future_floor_rules_from, birth, &record.dream_shards_from, &record.avatar_starter_policy, &record.loot_redesign_birth); }
+    if record.compressed_depths.value_or(false) { return crate::startup::create_avatar_run_replay_policies(&record.seed, &record.amulet_rules_from, &record.potion_rules_from, &record.potion_retirements_from, &record.ring_rules_from, &record.gas_rules_from, &record.future_floor_rules_from, birth, &record.dream_shards_from, &record.avatar_starter_policy, &record.loot_redesign_birth, &record.encounter_cycle_birth); }
     if record.fast_mode.value_or(false) { return crate::startup::create_avatar_run_fast_replay_policies(&record.seed, &record.amulet_rules_from, &record.potion_rules_from, &record.potion_retirements_from, &record.ring_rules_from, &record.gas_rules_from, &record.future_floor_rules_from, birth, &record.dream_shards_from, &record.avatar_starter_policy); }
     if let Some(p) = record.playtest.as_ref() {
         if p.version == 2 {return Err("DEBUG loadout edits are not command-ledger replayable; use the saved session instead.".into());}

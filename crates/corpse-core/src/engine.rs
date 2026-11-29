@@ -3482,6 +3482,7 @@ fn death_core_with_source(
     }
     if !a.heartless.value_or(false) {
         let mut item = crate::inventory::heart_for_revision(&a, r.next_id, r.simulation_revision.value_or(29.))?;
+        crate::encounter_cycle::apply_heart_reward(r,&a,&mut item);
         crate::loot_redesign::heart_payload(r, &mut item);
         crate::borge::mark_heart(r, &a, &mut item);
         let heart_id = item.id;

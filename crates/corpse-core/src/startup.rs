@@ -124,14 +124,19 @@ fn spawn_floor_inner(r: &mut Run, depth: u32) -> Result<(), String> {
     ) {
         f.sphinx_room = sphinx.into();
     }
+    let cycle_plan = crate::encounter_cycle::current(r)
+        .then(|| crate::encounter_cycle::plan(r,&f)).transpose()?;
     let mut actors = p::populate_hordes_revision(
         &seed,
         &mut r.next_id,
         &mut f,
         &ground,
-        None,
+        cycle_plan.as_ref().map(|c| &c.plan),
         r.simulation_revision.value_or(29.0),
     )?;
+    if let Some(c) = cycle_plan.as_ref() {
+        crate::encounter_cycle::apply_rewards(c, &mut actors)?;
+    }
     refresh_razorleaves(&mut f, &actors);
     let machines = p::plan_machine_spawns_revision(&f, &p::blocked_cells(&f), r.simulation_revision.value_or(29.0))?;
     crate::verdania_guard::place(r, &mut f, &mut actors, &machines.reserved_cells)?;
@@ -565,6 +570,7 @@ pub(crate) fn new_run_shell_revision_policy(seed: &str, mode: &str, dev: bool, r
         combat_pack_rules_from: crate::Field::Missing,
         soul_stone_from: crate::Field::Missing,
         loot_redesign_birth: crate::Field::Missing,
+        encounter_cycle_birth: crate::Field::Missing,
         execute_rules_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
         beckoning_rules_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
         riptide_rally_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
@@ -798,14 +804,15 @@ fn finish_new_run(mut r: Run, revision: f64) -> Result<Run, String> {
 /// Authored content coordinates remain internal; route and rewards are explicit.
 /// Historical replays must use their explicit revision/mode constructor instead.
 pub fn create_avatar_run(seed: &str) -> Result<Run, String> {
-    let mut r = create_avatar_run_replay_policies(seed, &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &crate::Field::Value(crate::avatar_starters::LIVE_POLICY), &true.into())?;
+    let mut r = create_avatar_run_replay_policies(seed, &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &crate::Field::Value(crate::avatar_starters::LIVE_POLICY), &true.into(), &true.into())?;
     crate::combat_pack_rules::admit(&mut r)?;
     r.soul_stone_from = 0usize.into();
     Ok(r)
 }
-pub(crate) fn create_avatar_run_replay_policies(seed: &str, policy: &crate::Field<usize>, potion_policy: &crate::Field<usize>, retirement_policy: &crate::Field<usize>, ring_policy: &crate::Field<usize>, gas_policy: &crate::Field<usize>, future_policy: &crate::Field<usize>, phantasmii_policy: &crate::Field<usize>, dream_shards_policy: &crate::Field<usize>, starter_policy: &crate::Field<u8>, loot_birth: &crate::Field<bool>) -> Result<Run, String> {
+pub(crate) fn create_avatar_run_replay_policies(seed: &str, policy: &crate::Field<usize>, potion_policy: &crate::Field<usize>, retirement_policy: &crate::Field<usize>, ring_policy: &crate::Field<usize>, gas_policy: &crate::Field<usize>, future_policy: &crate::Field<usize>, phantasmii_policy: &crate::Field<usize>, dream_shards_policy: &crate::Field<usize>, starter_policy: &crate::Field<u8>, loot_birth: &crate::Field<bool>, encounter_birth: &crate::Field<bool>) -> Result<Run, String> {
     let mut r = new_run_shell_revision_policy(seed, "Avatar", false, 52., starter_policy)?;
     r.loot_redesign_birth = loot_birth.clone();
+    r.encounter_cycle_birth = encounter_birth.clone();
     crate::amulet_rules::apply_replay_policy(&mut r, policy, 0);
     crate::potion_rules::apply_replay_policy(&mut r, potion_policy, 0);
     crate::potion_rules::apply_retirement_policy(&mut r, retirement_policy, 0);
@@ -886,7 +893,12 @@ pub fn ensure_floors(r: &mut Run, to: u32) -> Result<(), String> {
     if crate::fast_mode::enabled(r) {
         if revision < 52. { return Err("Fast mode requires revision52".into()); }
         let compressed = crate::fast_mode::compressed(r);
+        let encounter_cycle = crate::encounter_cycle::current(r);
         return ensure_floors_attempts(r, to, COMPLETE_FLOOR_ATTEMPT_LIMIT, &|depth, seed, actual_up, attempt| {
+            if encounter_cycle {
+                return crate::generation::generate_cycle_floor_from_attempt(depth, seed, actual_up, revision,
+                    attempt * crate::generation::GENERATION_CANDIDATE_LIMIT);
+            }
             let previous = if depth == 1 { 0 } else if compressed { crate::fast_mode::content_depth((depth + 1) / 2 - 1) } else if depth == 40 { 39 } else { depth - 2 };
             crate::generation::generate_fast_floor_from_attempt(depth, seed, actual_up, revision,
                 attempt * crate::generation::GENERATION_CANDIDATE_LIMIT,

@@ -89,6 +89,24 @@ pub(crate) fn generate_fast_floor_from_attempt(
     generate_floor_revision_window(depth, seed, domain, boss_depth.is_some(), 79,
         actual_up, revision, first_attempt, boss_depth)
 }
+/// The cycle moves a bag entry to a displayed milestone without moving the
+/// destination's terrain, stat scaling, difficulty plan or loot coordinates.
+pub(crate) fn generate_cycle_floor_from_attempt(
+    depth: u32, seed: u32, actual_up: Option<Point>, revision: f64,
+    first_attempt: u32,
+) -> Result<Floor, String> {
+    if revision != 52. || !(1..=40).contains(&depth)
+        || first_attempt > 224 || first_attempt % GENERATION_CANDIDATE_LIMIT != 0
+    {
+        return Err("Unsupported encounter cycle floor configuration".into());
+    }
+    let plan = domain_plan_revision(seed, revision);
+    let domain = &plan[(depth as usize - 1) / 5].domain;
+    let boss_depth = crate::fast_mode::cycle_boss_depth(depth);
+    generate_floor_revision_window(depth, seed, domain, boss_depth.is_some(), 79,
+        actual_up, revision, first_attempt, boss_depth)
+}
+
 pub fn generate_floor(
     depth: u32,
     seed: u32,

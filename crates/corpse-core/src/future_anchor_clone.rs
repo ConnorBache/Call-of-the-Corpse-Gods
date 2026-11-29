@@ -85,6 +85,7 @@ fn clone_anchor_state(run:&Run)->Run {
             combat_pack_rules_from: match run.combat_pack_rules_from { crate::Field::Value(_) => 0usize.into(), _ => crate::Field::Missing },
             soul_stone_from: Default::default(),
             loot_redesign_birth: run.loot_redesign_birth.clone(),
+            encounter_cycle_birth: run.encounter_cycle_birth.clone(),
             beckoning_rules_from: Default::default(),
             riptide_rally_from: Default::default(),
             star_power_from: Default::default(),

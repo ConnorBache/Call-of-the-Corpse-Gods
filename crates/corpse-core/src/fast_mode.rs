@@ -52,6 +52,16 @@ pub fn boss_depth(previous: u32, destination: u32) -> Option<u32> {
     (next <= destination && next < 40).then_some(next)
 }
 
+/// New twenty-floor route: reserve the first three entries from the seeded
+/// Godbeast bag for displayed floors 5, 10 and 15. Content depth 40 is reserved
+/// for the Flesh Administrator; its independent population hook still runs.
+pub fn cycle_boss_depth(content_depth: u32) -> Option<u32> {
+    match content_depth {
+        10 | 20 | 30 => Some(content_depth / 2),
+        _ => None,
+    }
+}
+
 /// O(1). Every explicit target must name a physical floor on this run's route.
 /// The route is fixed, including the final Administrator floor.
 pub fn playable(r: &Run, depth: f64) -> bool {

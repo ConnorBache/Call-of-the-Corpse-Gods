@@ -1782,6 +1782,8 @@ pub struct Run {
     pub soul_stone_from: Field<usize>,
     #[serde(rename = "lootRedesignBirth", default, skip_serializing_if = "Field::is_missing")]
     pub loot_redesign_birth: Field<bool>,
+    #[serde(rename = "encounterCycleBirth", default, skip_serializing_if = "Field::is_missing")]
+    pub encounter_cycle_birth: Field<bool>,
     #[serde(rename = "beckoningRulesFrom", default, skip_serializing_if = "Field::is_missing")]
     pub beckoning_rules_from: Field<usize>,
     #[serde(rename = "riptideRallyFrom", default, skip_serializing_if = "Field::is_missing")]
