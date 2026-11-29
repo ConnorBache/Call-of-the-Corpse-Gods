@@ -226,10 +226,10 @@ fn caster(a: &Actor) -> bool {
     .iter()
     .any(|s| has(a, s))
 }
-fn applies(a: &Actor, id: &str, ids: &HashSet<&str>) -> bool {
+fn applies(r: &Run, a: &Actor, id: &str, ids: &HashSet<&str>) -> bool {
     match id {
         "enemy:pale:gas-shot" => ids.contains("enemy:pale:spit"),
-        "enemy:pale:double-birth" => ids.contains("enemy:pale:birth"),
+        "enemy:pale:double-birth" => ids.contains("enemy:pale:birth") || corpse_core::enemy_traits::auto_twins(r, a),
         "enemy:beast:banshee" => lifecycle::has_banshee_shriek(a),
         "enemy:beast:ursa-minor" => lifecycle::has_ursa_death_cry(a),
         "enemy:beast:ursa-major" => lifecycle::is_ursa_companion(a),
@@ -1042,10 +1042,17 @@ fn text(r: &Run, a: &Actor, compact: bool) -> String {
             parts.push(if compact {format!("{name}{state}.{rescue_cost}{reserve}")} else {format!("{name}{state}: {description}{rescue_cost}{reserve}")});
             divine_actions |= !passive_ragelight && d.flags.iter().any(|flag|matches!(flag.as_str(),"toggle"|"activate"|"target"|"action"));
         } else if let Some(e) = meta(id) {
-            if !applies(source, id, &idset) {
+            if !applies(r, source, id, &idset) {
                 continue;
             }
             actions |= !e.passive;
+            if id == "enemy:pale:double-birth" && corpse_core::enemy_traits::auto_twins(r, source) {
+                let turns = corpse_core::enemy_traits::AUTO_TWINS_COOLDOWN;
+                let waiting = condition(source, "monsterSummonReadyAt") - r.tick;
+                let ready = if waiting > 0. { format!(" Ready in {}.", self::turns(waiting)) } else { String::new() };
+                parts.push(format!("Birth Twins: automatically summons two Pale Jackals and releases Blood Mist · 2 free adjacent land tiles · 30 NRG · {turns}-turn cooldown.{ready}"));
+                continue;
+            }
             if compact && id == "enemy:beast:ruin-pulse" && corpse_core::monster_ruin::child_ruin(r, source) {
                 use corpse_core::monster_ruin::{CHILD_RUIN_COOLDOWN, CHILD_RUIN_NEGATED};
                 parts.push(format!("Ruin Pulse: damages and Negates friends and foes in sight within 3 tiles for {CHILD_RUIN_NEGATED}t · 20 NRG · {CHILD_RUIN_COOLDOWN}t cooldown."));

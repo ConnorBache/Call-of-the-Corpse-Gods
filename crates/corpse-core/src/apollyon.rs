@@ -133,6 +133,11 @@ mod tests {
         assert!(crate::monster_ruin::child_ruin_enabled(&replay.engine.run));
         assert!(crate::enemy_traits::plain_spitter_enabled(&replay.engine.run));
         assert!(crate::screamer_schedule::twenty_enabled(&replay.engine.run));
+        assert!(crate::enemy_traits::birther_twins_enabled(&replay.engine.run));
+        old_record.birther_twins_birth = crate::Field::Missing;
+        let previous_replay = crate::replay::ReplaySession::create(old_record.clone(), false).unwrap();
+        assert!(crate::screamer_schedule::twenty_enabled(&previous_replay.engine.run));
+        assert!(!crate::enemy_traits::birther_twins_enabled(&previous_replay.engine.run));
         old_record.screamer_twenty_birth = crate::Field::Missing;
         let previous_replay = crate::replay::ReplaySession::create(old_record.clone(), false).unwrap();
         assert!(crate::enemy_traits::plain_spitter_enabled(&previous_replay.engine.run));

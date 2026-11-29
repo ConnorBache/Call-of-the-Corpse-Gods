@@ -40,6 +40,11 @@ fn dynamic(r: &Run, f: &Floor) -> bool {
     }) {
         return true;
     }
+    if crate::enemy_traits::birther_twins_enabled(r) && r.actors_at(f.depth).iter().any(|a|
+        a.hp > 0. && !a.dead.value_or(false) && crate::enemy_traits::auto_twins(r, a)
+        && a.abilities.iter().any(|id| id == "enemy:pale:double-birth")) {
+        return true;
+    }
     if crate::water_blood::enabled(r) && crate::water_blood::active(f) {
         return true;
     }
@@ -929,7 +934,8 @@ fn precise_actor_phase(head: &mut Run, pending: &mut Vec<Transfer>) -> Result<()
         if crate::beckoning_skip::consume(head,id){continue;}
         let before_action=actor(head,id).unwrap().clone();
         let (result,receipt)=crate::revision52_speed::measure(id,false,|| -> Result<(),String> {
-        if !was_paralyzed && crate::revision50_control_amulets::discord_turn(head,id,false).map_err(|e|e.to_string())? {
+        if !was_paralyzed && (crate::ai::automatic_birth_twins(head,id).map_err(|e| e.to_string())?
+            || crate::revision50_control_amulets::discord_turn(head,id,false).map_err(|e|e.to_string())?) {
             occupied=head.actors_at(depth).iter().filter(|a|!a.dead.value_or(false)).map(|a|a.y as usize*width+a.x as usize).collect();
             return Ok(());
         }

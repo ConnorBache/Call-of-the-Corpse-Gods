@@ -3034,6 +3034,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                     manual.child_ruin=manual_run.is_none_or(corpse_core::monster_ruin::child_ruin_enabled);
                     manual.plain_spitter=manual_run.is_none_or(corpse_core::enemy_traits::plain_spitter_enabled);
                     manual.screamer_twenty=manual_run.is_none_or(corpse_core::screamer_schedule::twenty_enabled);
+                    manual.birther_twins=manual_run.is_none_or(corpse_core::enemy_traits::birther_twins_enabled);
                     manual.set_death_gas(!matches!(previous, Screen::Game | Screen::ReplayGame)
                         || manual_run.is_none_or(corpse_core::death_gas_rules::current));
                     manual.set_simulation_revision(manual_simulation_revision(previous,

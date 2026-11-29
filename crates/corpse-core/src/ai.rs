@@ -445,142 +445,166 @@ pub fn enemy_action_options(
         }
         return Ok(true);
     }
-    if a.abilities.iter().any(|id| id == "enemy:pale:birth") {
-        // Absolute world tick: haste opportunities never shorten a ten-turn wait.
-        // Missing state is immediately ready; legacy replay revisions stay unchanged.
-        if r.simulation_revision.value_or(29.0) >= 32.0
-            && r.tick < condition(&a, "monsterSummonReadyAt")
-        {
-            return Ok(false);
-        }
-        let f = r.floor().unwrap();
-        let w = f.width();
-        let mut cells = Vec::new();
-        for dy in -1..=1 {
-            for dx in -1..=1 {
-                if dx == 0 && dy == 0 {
-                    continue;
-                }
-                let (x, y) = (a.x + dx as f64, a.y + dy as f64);
-                if x < 0.0
-                    || y < 0.0
-                    || x >= w as f64
-                    || y >= f.height() as f64
-                    || crate::engine::bulwark_blocks(r, &a, x, y)
-                    || (r.simulation_revision.value_or(29.)>=51. && a.state!="ally"
-                        && (crate::revision51_stairs::stair_cell(f,y as usize*w+x as usize) || (r.simulation_revision.value_or(29.)>=52. && crate::borge::reserved_cell(f,y as usize*w+x as usize))))
-                    || !matches!(
-                        f.tiles[y as usize * w + x as usize].as_str(),
-                        "floor" | "grass" | "up" | "down"
-                    )
-                    || (crate::portals::same_position(r, &r.player, x, y) && crate::dreamwalking::same_plane(r,&a,&r.player))
-                    || r.actors_at(r.depth)
-                        .iter()
-                        .any(|b| !b.dead.value_or(false) && b.hp > 0.0 && crate::portals::same_position(r, b, x, y) && crate::dreamwalking::same_plane(r,&a,b))
-                {
-                    continue;
-                }
-                if !crate::portals::enabled(r) || !cells.iter().any(|&(cx, cy)| crate::portals::same_cell(f, cx, cy, x, y)) {
-                    cells.push((x, y));
-                }
-            }
-        }
-        if cells.is_empty() {
-            return Ok(false);
-        }
-        let twin_candidate = a.abilities.iter().any(|id| id == "enemy:pale:double-birth")
-            && cells.len() >= 2;
-        // Mirror enemy_spend's pure eligibility checks before any birth payment.
-        let owner = actor(r, crate::half_here::owner_id(r, actor(r, id).unwrap())).unwrap();
-        let birth_count = if twin_candidate && owner.energy >= 30.0
-            && !crate::abilities::energy_activation_silenced(r, owner) { 2 } else { 1 };
-        crate::creature_index::check_next_creature_ids(r, birth_count)
-            .map_err(crate::engine::EngineError)?;
-        let twins = twin_candidate && enemy_spend(r, id, 30.0);
-        if !twins && !enemy_spend(r, id, 10.0) {
-            return Ok(false);
-        }
-        let greater = a.name.starts_with("Greater ");
-        let count = if twins { 2 } else { 1 };
-        for _ in 0..count {
-            let pick = (crate::rng::random(r) * cells.len() as f64).floor() as usize;
-            let (x, y) = cells.remove(pick);
-            if crate::portals::enabled(r) {
-                let f = r.floor().unwrap();
-                cells.retain(|&(cx, cy)| !crate::portals::same_cell(f, x, y, cx, cy));
-            }
-            let role = if greater {
-                ["Biter", "Breather", "Spitter", "Birther", "Screamer"]
-                    [(crate::rng::random(r) * 5.0).floor() as usize]
-            } else {
-                "Jackal"
-            };
-            let mut child =
-                crate::population::create_actor_revision(&format!("pale:{role}"), r.next_id, x, y, false, r.simulation_revision.value_or(29.0))
-                    .map_err(crate::engine::EngineError)?;
-            r.next_id += 1.0;
-            child.born_from_birther = true.into();
-            if r.simulation_revision.value_or(29.0) >= 32.0 && a.heartless.value_or(false) {
-                child.heartless = true.into();
-            }
-            child.state = if a.state == "ally" {
-                "ally"
-            } else {
-                "wandering"
-            }
-            .into();
-            if !greater {
-                child.energy = 100.0;
-                child.stats.offense = 4.0;
-                child.stats.perception = 25.0;
-                child.stats.max_energy = 100.0;
-            }
-            crate::physical_balance::apply_summoned_actor(
-                &mut child, greater, &format!("pale:{role}"), r.simulation_revision.value_or(29.0),
-            );
-            let context = if greater { "greater-birther" } else { "birther" };
-            crate::balance52::apply_new_actor_kind(&mut child, &format!("{context}:pale:{role}"), r.depth, r.simulation_revision.value_or(29.));
-            let label = format!(
-                "Birth {}",
-                child.name.strip_prefix("Pale ").unwrap_or(&child.name)
-            );
-            if crate::events::enabled(r) {
-                crate::animation_enemy::mark(r,&child,if twins {"E64"}else{"E63"},"membrane-ivory",crate::events::Stage::Special);
-            }
-            crate::enemy_traits::apply_pale_birth_rules(r, &mut child);
-            r.actors_at_mut(r.depth).push(child);
-            if !crate::events::enabled(r) { crate::events::actor_event(
-                r,
-                &a,
-                "summon",
-                &label,
-                Some(crate::events::EventPoint { x, y }),
-                None,
-            ); }
-        }
-        if r.simulation_revision.value_or(29.0) >= 32.0 {
-            let ready_at = r.tick + 10.0;
-            actor_mut_trusted(r, id).unwrap().conditions.insert("monsterSummonReadyAt".into(), ready_at);
-        }
-        r.floor_mut().unwrap().dirty = true;
-        if vision::visible_actor(r, &a) {
-            log(
-                r,
-                format!(
-                    "{} births {}.",
-                    a.name,
-                    if greater {
-                        if twins { "two Pales" } else { "a Pale" }
-                    } else {
-                        if twins { "two Jackals" } else { "a Jackal" }
-                    }
-                ),
-                "enemy",
-            );
-        }
-        return Ok(true);
+    if a.abilities.iter().any(|id| id == "enemy:pale:birth") && !crate::enemy_traits::auto_twins(r, &a) {
+        return pale_birth(r, &a, false);
     }
     Ok(a.abilities.iter().any(|id| id == "enemy:beast:rooted"))
+}
+
+/// The automatic cast uses the normal-turn phase, before target acquisition.
+/// No cooldown or payment when the cast cannot place both children.
+pub(crate) fn automatic_birth_twins(r: &mut crate::Run, id: f64) -> Result<bool, crate::engine::EngineError> {
+    let Some(a) = crate::engine::actor(r, id) else { return Ok(false) };
+    if !crate::enemy_traits::auto_twins(r, a)
+        || !a.abilities.iter().any(|s| s == "enemy:pale:double-birth")
+        || a.dead.value_or(false) || a.hp <= 0. || a.energy < 30.
+        || crate::dreamwalking::inert(r, a) || crate::half_here::is_clone(a)
+        || r.tick < condition(a, "monsterSummonReadyAt")
+    {
+        return Ok(false);
+    }
+    let a = a.clone();
+    crate::dreamwalking::with_actor(r, id, |r| pale_birth(r, &a, true))
+}
+
+fn pale_birth(r: &mut crate::Run, a: &Actor, automatic: bool) -> Result<bool, crate::engine::EngineError> {
+    use crate::engine::{actor, actor_mut_trusted, enemy_spend, log};
+    let id = a.id;
+    // Absolute world tick: bonus actions never shorten the birth cooldown.
+    // Missing state is immediately ready; legacy replay revisions stay unchanged.
+    if r.simulation_revision.value_or(29.0) >= 32.0
+        && r.tick < condition(a, "monsterSummonReadyAt")
+    {
+        return Ok(false);
+    }
+    let f = r.floor().unwrap();
+    let w = f.width();
+    let mut cells = Vec::new();
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            if dx == 0 && dy == 0 {
+                continue;
+            }
+            let (x, y) = (a.x + dx as f64, a.y + dy as f64);
+            if x < 0.0
+                || y < 0.0
+                || x >= w as f64
+                || y >= f.height() as f64
+                || crate::engine::bulwark_blocks(r, a, x, y)
+                || (r.simulation_revision.value_or(29.)>=51. && a.state!="ally"
+                    && (crate::revision51_stairs::stair_cell(f,y as usize*w+x as usize) || (r.simulation_revision.value_or(29.)>=52. && crate::borge::reserved_cell(f,y as usize*w+x as usize))))
+                || !matches!(
+                    f.tiles[y as usize * w + x as usize].as_str(),
+                    "floor" | "grass" | "up" | "down"
+                )
+                || (crate::portals::same_position(r, &r.player, x, y) && crate::dreamwalking::same_plane(r,a,&r.player))
+                || r.actors_at(r.depth)
+                    .iter()
+                    .any(|b| !b.dead.value_or(false) && b.hp > 0.0 && crate::portals::same_position(r, b, x, y) && crate::dreamwalking::same_plane(r,a,b))
+            {
+                continue;
+            }
+            if !crate::portals::enabled(r) || !cells.iter().any(|&(cx, cy)| crate::portals::same_cell(f, cx, cy, x, y)) {
+                cells.push((x, y));
+            }
+        }
+    }
+    if cells.is_empty() || (automatic && cells.len() < 2) {
+        return Ok(false);
+    }
+    let twin_candidate = a.abilities.iter().any(|id| id == "enemy:pale:double-birth")
+        && cells.len() >= 2;
+    // Mirror enemy_spend's pure eligibility checks before any birth payment.
+    let owner = actor(r, crate::half_here::owner_id(r, actor(r, id).unwrap())).unwrap();
+    let birth_count = if twin_candidate && owner.energy >= 30.0
+        && !crate::abilities::energy_activation_silenced(r, owner) { 2 } else { 1 };
+    crate::creature_index::check_next_creature_ids(r, birth_count)
+        .map_err(crate::engine::EngineError)?;
+    let twins = twin_candidate && enemy_spend(r, id, 30.0);
+    if !twins && (automatic || !enemy_spend(r, id, 10.0)) {
+        return Ok(false);
+    }
+    let greater = a.name.starts_with("Greater ");
+    let count = if twins { 2 } else { 1 };
+    for _ in 0..count {
+        let pick = (crate::rng::random(r) * cells.len() as f64).floor() as usize;
+        let (x, y) = cells.remove(pick);
+        if crate::portals::enabled(r) {
+            let f = r.floor().unwrap();
+            cells.retain(|&(cx, cy)| !crate::portals::same_cell(f, x, y, cx, cy));
+        }
+        let role = if greater {
+            ["Biter", "Breather", "Spitter", "Birther", "Screamer"]
+                [(crate::rng::random(r) * 5.0).floor() as usize]
+        } else {
+            "Jackal"
+        };
+        let mut child =
+            crate::population::create_actor_revision(&format!("pale:{role}"), r.next_id, x, y, false, r.simulation_revision.value_or(29.0))
+                .map_err(crate::engine::EngineError)?;
+        r.next_id += 1.0;
+        child.born_from_birther = true.into();
+        if r.simulation_revision.value_or(29.0) >= 32.0 && a.heartless.value_or(false) {
+            child.heartless = true.into();
+        }
+        child.state = if a.state == "ally" {
+            "ally"
+        } else {
+            "wandering"
+        }
+        .into();
+        if !greater {
+            child.energy = 100.0;
+            child.stats.offense = 4.0;
+            child.stats.perception = 25.0;
+            child.stats.max_energy = 100.0;
+        }
+        crate::physical_balance::apply_summoned_actor(
+            &mut child, greater, &format!("pale:{role}"), r.simulation_revision.value_or(29.0),
+        );
+        let context = if greater { "greater-birther" } else { "birther" };
+        crate::balance52::apply_new_actor_kind(&mut child, &format!("{context}:pale:{role}"), r.depth, r.simulation_revision.value_or(29.));
+        let label = format!(
+            "Birth {}",
+            child.name.strip_prefix("Pale ").unwrap_or(&child.name)
+        );
+        if crate::events::enabled(r) {
+            crate::animation_enemy::mark(r,&child,if twins {"E64"}else{"E63"},"membrane-ivory",crate::events::Stage::Special);
+        }
+        crate::enemy_traits::apply_pale_birth_rules(r, &mut child);
+        r.actors_at_mut(r.depth).push(child);
+        if !crate::events::enabled(r) { crate::events::actor_event(
+            r,
+            a,
+            "summon",
+            &label,
+            Some(crate::events::EventPoint { x, y }),
+            None,
+        ); }
+    }
+    if r.simulation_revision.value_or(29.0) >= 32.0 {
+        let turns = if automatic { f64::from(crate::enemy_traits::AUTO_TWINS_COOLDOWN) } else { 10. };
+        let ready_at = r.tick + turns;
+        actor_mut_trusted(r, id).unwrap().conditions.insert("monsterSummonReadyAt".into(), ready_at);
+    }
+    if automatic { crate::blood_mist::emit(r, id); }
+    r.floor_mut().unwrap().dirty = true;
+    if vision::visible_actor(r, a) {
+        log(
+            r,
+            format!(
+                "{} births {}.",
+                a.name,
+                if greater {
+                    if twins { "two Pales" } else { "a Pale" }
+                } else {
+                    if twins { "two Jackals" } else { "a Jackal" }
+                }
+            ),
+            "enemy",
+        );
+    }
+    Ok(true)
 }
 
 pub fn recover_ranged(r: &mut Run, id: f64) -> bool {
@@ -863,4 +887,67 @@ fn plain_spitter_keeps_free_spit_and_recovery_but_not_paid_gas() {
         assert_eq!(a.energy, if gas { 40. } else { 50. });
         assert_eq!(crate::animation_enemy::gas_cell(&run, cell).0, if gas { Some("caustic") } else { None });
     }
+}
+
+#[cfg(test)]
+#[test]
+fn pale_birther_automatically_births_twins_with_mist_and_never_falls_back() {
+    use crate::engine::{actor, actor_mut_trusted};
+    let mut r = crate::startup::create_avatar_run("0-5-11:birther-twins").unwrap();
+    r.offers.clear();
+    r.player.x = 40.; r.player.y = 20.;
+    r.player.conditions.clear();
+    let f = r.floor_mut().unwrap();
+    f.tiles.fill("floor".into());
+    f.environment = crate::Field::Missing;
+    f.doors = crate::Field::Missing;
+    f.portals = crate::Field::Missing;
+    f.non_euclidean = crate::Field::Missing;
+    let w = f.width();
+    let d = r.depth;
+    r.actors_at_mut(d).clear();
+    let id = r.next_id;
+    r.next_id += 1.;
+    let mut a = crate::population::create_actor_revision("pale:Birther", id, 10., 10., false, 52.).unwrap();
+    a.state = "sleeping".into();
+    a.energy = 10.;
+    crate::enemy_traits::apply_pale_birth_rules(&r, &mut a);
+    assert!(!crate::enemy_traits::has_enemy_ability(&a, "enemy:pale:birth"));
+    assert!(crate::enemy_traits::has_enemy_ability(&a, "enemy:pale:double-birth"));
+    r.actors_at_mut(d).push(a);
+    assert!(!automatic_birth_twins(&mut r, id).unwrap());
+    assert_eq!(actor(&r, id).unwrap().energy, 10.);
+    assert_eq!(r.actors_at(d).len(), 1);
+    actor_mut_trusted(&mut r, id).unwrap().energy = 50.;
+    for y in 9..=11 { for x in 9..=11 {
+        if (x,y) != (10,10) { r.floor_mut().unwrap().tiles[y*w+x] = "wall".into(); }
+    }}
+    r.floor_mut().unwrap().tiles[10*w+11] = "floor".into();
+    assert!(!automatic_birth_twins(&mut r, id).unwrap());
+    assert_eq!(actor(&r, id).unwrap().energy, 50.);
+    r.floor_mut().unwrap().tiles[10*w+9] = "floor".into();
+    let mut legacy = r.clone();
+    legacy.birther_twins_birth = crate::Field::Missing;
+    assert!(!automatic_birth_twins(&mut legacy, id).unwrap());
+
+    // The normal AI phase casts while sleeping, far outside target sight.
+    assert!(crate::engine::dispatch(&mut r, &crate::Command::Wait).unwrap().took_turn);
+    let t = r.tick;
+    assert_eq!(r.actors_at(d).len(), 3);
+    let birth = actor(&r, id).unwrap();
+    assert!(birth.energy >= 20. && birth.energy < 25.);
+    assert_eq!(condition(birth, "monsterSummonReadyAt"), t + 30.);
+    assert_eq!(crate::animation_enemy::gas_cell(&r, 10*w+10).0, Some("bloodMist"));
+    assert!(r.actors_at(d).iter().filter(|a| a.id != id).all(|a|
+        crate::enemy_traits::base_name(&a.name) == "Pale Jackal"
+            && a.born_from_birther.value_or(false)));
+
+    r.actors_at_mut(d).retain(|a| a.id == id);
+    actor_mut_trusted(&mut r, id).unwrap().energy = 50.;
+    r.tick = t + 29.;
+    assert!(!automatic_birth_twins(&mut r, id).unwrap());
+    r.tick = t + 30.;
+    assert!(automatic_birth_twins(&mut r, id).unwrap());
+    assert_eq!(actor(&r, id).unwrap().energy, 20.);
+    assert_eq!(r.actors_at(d).len(), 3);
 }

@@ -105,6 +105,7 @@ pub struct Manual {
     pub child_ruin: bool,
     pub plain_spitter: bool,
     pub screamer_twenty: bool,
+    pub birther_twins: bool,
     pub catalog: Catalog,
     pub depth: usize,
     ordered_ids: Vec<String>,
@@ -142,6 +143,7 @@ impl Manual {
             child_ruin: true,
             plain_spitter: true,
             screamer_twenty: true,
+            birther_twins: true,
             catalog,
             depth: 0,
             ordered_ids,
@@ -314,6 +316,13 @@ impl Manual {
             }
         }
 
+        if self.birther_twins && entry.id == "pale:Birther" {
+            entry.mechanics.retain(|m| m.name != "Birth");
+            if let Some(m) = entry.mechanics.iter_mut().find(|m| m.name == "Birth Twins") {
+                m.text = format!("Automatically summons two Pale Jackals on free adjacent land and releases Blood Mist. {}-turn cooldown.",
+                    corpse_core::enemy_traits::AUTO_TWINS_COOLDOWN);
+            }
+        }
         if self.screamer_twenty && entry.id == "pale:Screamer" {
             if let Some(m) = entry.mechanics.iter_mut().find(|m| m.name == "Scream") {
                 m.text = effect_ranges::PALE_SCREAM_TWENTY.into();

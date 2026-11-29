@@ -107,6 +107,7 @@ pub fn restore(r:&mut Run)->Result<bool,String>{
     next.child_ruin_birth = r.child_ruin_birth.clone();
     next.pale_spitter_plain_birth = r.pale_spitter_plain_birth.clone();
     next.screamer_twenty_birth = r.screamer_twenty_birth.clone();
+    next.birther_twins_birth = r.birther_twins_birth.clone();
     next.apollyon_ending=r.apollyon_ending.clone();
     next.beckoning_rules_from=r.beckoning_rules_from.clone();
     next.riptide_rally_from=r.riptide_rally_from.clone();

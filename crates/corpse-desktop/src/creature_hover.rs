@@ -90,7 +90,7 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
     let mut sorted: Vec<_> = ids.iter().map(String::as_str).collect();
     sorted.sort_by_key(|id| priority(id));
     for id in sorted {
-        if !applies(a, id, &set) { continue; }
+        if !applies(r, a, id, &set) { continue; }
         let text = match id {
             // Shared traits are already in the condition row.
             "enemy:beast:flight" | "enemy:beast:fast" | "enemy:beast:slow" | "enemy:pale:slow"
@@ -264,6 +264,10 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
             "enemy:beast:ichor-siphon" => "Hits heal 2% of its max HP while in ichor.".into(),
             "enemy:pale:bite-repeat" => "Landed melee can bite again for 8 NRG.".into(),
             "enemy:pale:lifesteal" => "Heals for half melee damage · 8 NRG.".into(),
+            "enemy:pale:double-birth" if corpse_core::enemy_traits::auto_twins(r, a) => {
+                format!("Birth Twins: automatically summons 2 Pale Jackals and releases Blood Mist · 2 free adjacent land tiles · 30 NRG · {}t cooldown{}.",
+                    corpse_core::enemy_traits::AUTO_TWINS_COOLDOWN, ready(r, a, "monsterSummonReadyAt"))
+            }
             "enemy:pale:birth" | "enemy:pale:double-birth" => {
                 if id.ends_with(":double-birth") { continue; }
                 let twin = if set.contains("enemy:pale:double-birth") { " · twins preferred (30 NRG, 2 tiles)" } else { "" };

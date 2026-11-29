@@ -326,6 +326,18 @@ pub(crate) fn suppress_spitter_gas_shot(r: &crate::Run, a: &Actor) -> bool {
     }
 }
 
+pub const AUTO_TWINS_COOLDOWN: u8 = 30;
+pub fn birther_twins_enabled(r: &crate::Run) -> bool {
+    crate::screamer_schedule::twenty_enabled(r) && r.birther_twins_birth == crate::Field::Value(true)
+}
+pub fn auto_twins(r: &crate::Run, a: &Actor) -> bool {
+    birther_twins_enabled(r) && match a.creature_kind.as_ref().map(|s| base_name(s)) {
+        Some("pale:Birther") => true,
+        Some("pale:Greater Birther") => false,
+        _ => base_name(&a.name) == "Pale Birther",
+    }
+}
+
 pub(crate) fn apply_pale_birth_rules(r: &crate::Run, a: &mut Actor) {
     if enemy_energy_v1(r) {
         remove_chomper_energy_abilities(a);
@@ -335,6 +347,11 @@ pub(crate) fn apply_pale_birth_rules(r: &crate::Run, a: &mut Actor) {
         // restoring the cut trait in the inspector or during an AI action.
         initialize_enemy_traits_revision(a, 52.);
         a.abilities.retain(|s| s != "enemy:pale:gas-shot");
+        a.conditions.insert("maxAbilityCost".into(), maximum_cost(a));
+    }
+    if auto_twins(r, a) {
+        initialize_enemy_traits_revision(a, 52.);
+        a.abilities.retain(|s| s != "enemy:pale:birth");
         a.conditions.insert("maxAbilityCost".into(), maximum_cost(a));
     }
 }

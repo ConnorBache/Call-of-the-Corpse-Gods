@@ -1833,6 +1833,7 @@ fn actor_action_inner(r: &mut Run, id: f64, bonus: bool, paralyzed: &[f64], cach
             }
             return Ok(());
         }
+        if !bonus && ai::automatic_birth_twins(r, id)? { return Ok(()); }
         if crate::revision50_control_amulets::discord_turn(r,id,bonus)? {return Ok(());}
         if a.state == "ally" {
             ally_turn(r, id, bonus, cache)?;
