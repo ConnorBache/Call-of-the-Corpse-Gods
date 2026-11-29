@@ -564,10 +564,10 @@ fn detailed_enemy(r: &Run, a: &Actor, e: &Enemy) -> String {
     ]
     .contains(&id)
     {
-        if id == "enemy:beast:ruin-pulse" && corpse_core::monster_ruin::child_ruin(r, a) {
-            use corpse_core::monster_ruin::{CHILD_RUIN_COOLDOWN, CHILD_RUIN_NEGATED};
-            limits.push(format!("Negated for {CHILD_RUIN_NEGATED} turns"));
-            limits.push(format!("{CHILD_RUIN_COOLDOWN}-turn cooldown"));
+        if id == "enemy:beast:ruin-pulse" && corpse_core::monster_ruin::timed_ruin(r, a) {
+            use corpse_core::monster_ruin::{TIMED_RUIN_COOLDOWN, TIMED_RUIN_NEGATED};
+            limits.push(format!("Negated for {TIMED_RUIN_NEGATED} turns"));
+            limits.push(format!("{TIMED_RUIN_COOLDOWN}-turn cooldown"));
         } else {
             limits.push("3-turn shared cooldown".into());
         }
@@ -1053,9 +1053,9 @@ fn text(r: &Run, a: &Actor, compact: bool) -> String {
                 parts.push(format!("Birth Twins: automatically summons two Pale Jackals and releases Blood Mist · 2 free adjacent land tiles · 30 NRG · {turns}-turn cooldown.{ready}"));
                 continue;
             }
-            if compact && id == "enemy:beast:ruin-pulse" && corpse_core::monster_ruin::child_ruin(r, source) {
-                use corpse_core::monster_ruin::{CHILD_RUIN_COOLDOWN, CHILD_RUIN_NEGATED};
-                parts.push(format!("Ruin Pulse: damages and Negates friends and foes in sight within 3 tiles for {CHILD_RUIN_NEGATED}t · 20 NRG · {CHILD_RUIN_COOLDOWN}t cooldown."));
+            if compact && id == "enemy:beast:ruin-pulse" && corpse_core::monster_ruin::timed_ruin(r, source) {
+                use corpse_core::monster_ruin::{TIMED_RUIN_COOLDOWN, TIMED_RUIN_NEGATED};
+                parts.push(format!("Ruin Pulse: damages and Negates friends and foes in sight within 3 tiles for {TIMED_RUIN_NEGATED}t · 20 NRG · {TIMED_RUIN_COOLDOWN}t cooldown."));
                 continue;
             }
             if id == "enemy:beast:bloodmancy" && corpse_core::monster_spells::split_hemomancer(r) {

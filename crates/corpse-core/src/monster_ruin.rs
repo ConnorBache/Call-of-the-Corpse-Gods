@@ -45,23 +45,30 @@ pub fn ruin_damage_revision(a: &Actor, revision: f64) -> f64 {
     }
     ruin_damage(a)
 }
-pub const CHILD_RUIN_COOLDOWN: u8 = 10;
-pub const CHILD_RUIN_NEGATED: f64 = 5.;
+pub const TIMED_RUIN_COOLDOWN: u8 = 10;
+pub const TIMED_RUIN_NEGATED: f64 = 5.;
 pub const NEGATED_UNTIL: &str = "ruinNegatedUntil";
-const CHILD_RUIN_READY: &str = "childRuinReadyAt";
+const TIMED_RUIN_READY: &str = "childRuinReadyAt";
 
 pub fn child_ruin_enabled(r: &Run) -> bool {
     crate::enemy_traits::gasser_cooldown_enabled(r) && r.child_ruin_birth == crate::Field::Value(true)
 }
-pub fn child_ruin(r: &Run, a: &Actor) -> bool {
-    child_ruin_enabled(r) && a.zillennia_quality.as_ref().is_some_and(|q| q == "child")
+pub fn all_ruin_enabled(r: &Run) -> bool {
+    crate::enemy_traits::birther_twins_enabled(r) && r.zillennia_ruin_birth == crate::Field::Value(true)
+}
+pub fn timed_ruin(r: &Run, a: &Actor) -> bool {
+    if all_ruin_enabled(r) {
+        a.zillennia_quality.as_ref().is_some() || a.creature_kind.as_ref().is_some_and(|k| k == "zillennia")
+    } else {
+        child_ruin_enabled(r) && a.zillennia_quality.as_ref().is_some_and(|q| q == "child")
+    }
 }
 pub fn negated_turns(r: &Run, a: &Actor) -> f64 {
     (condition(a, NEGATED_UNTIL) - r.tick).max(0.)
 }
 pub fn ruin_cooldown_remaining(r: &Run, a: &Actor) -> f64 {
-    if child_ruin(r, a) {
-        (condition(a, CHILD_RUIN_READY) - r.tick).max(0.)
+    if timed_ruin(r, a) {
+        (condition(a, TIMED_RUIN_READY) - r.tick).max(0.)
     } else {
         condition(a, "beastCooldown")
     }
@@ -82,7 +89,7 @@ fn negate_hit(r: &mut Run, source: &Actor, target: f64) {
     {
         return;
     }
-    let until = r.tick + crate::monster_statuses::status_duration(r, a, CHILD_RUIN_NEGATED);
+    let until = r.tick + crate::monster_statuses::status_duration(r, a, TIMED_RUIN_NEGATED);
     let until = until.max(condition(a, NEGATED_UNTIL));
     if let Some(a) = actor_mut_trusted(r, target) {
         a.conditions.insert(NEGATED_UNTIL.into(), until);
@@ -103,7 +110,7 @@ pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
     // O(N*(portal distance+LOS)) on a successful cast, no RNG or geometry writes.
     crate::animation_enemy::wave(r,&a,"E51",false,Some(3.),true,false);
         let wave_action=crate::events::current_action();
-    let child = child_ruin(r, &a);
+    let timed = timed_ruin(r, &a);
     // O(A * (A + LOS + damage)), stable source array snapshot, no target RNG.
     let ids: Vec<f64> = std::iter::once(&r.player)
         .chain(r.actors_at(r.depth))
@@ -134,16 +141,16 @@ pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
                     false,
                 )
                 .map_err(|e| e.0)?;
-                if child { negate_hit(r, &a, victim); }
+                if timed { negate_hit(r, &a, victim); }
                 if crate::events::damage_count(victim)>packets {
                     crate::animation_enemy::mark(r,&v,"E51","puncture-violet",crate::events::Stage::Health);
                 }
             }
         }
     }
-    let ready_at = r.tick + f64::from(CHILD_RUIN_COOLDOWN);
+    let ready_at = r.tick + f64::from(TIMED_RUIN_COOLDOWN);
     if let Some(a) = actor_mut_trusted(r, id) {
-        if child { a.conditions.insert(CHILD_RUIN_READY.into(), ready_at); }
+        if timed { a.conditions.insert(TIMED_RUIN_READY.into(), ready_at); }
         else { a.conditions.insert("beastCooldown".into(), 3.0); }
     }
     let a = actor(r, id).unwrap_or(&a).clone();
@@ -197,6 +204,33 @@ mod tests {
         }
         let t = r.tick;
         let p = r.player.id;
+        let mut all = r.clone();
+        all.pale_spitter_plain_birth = true.into();
+        all.screamer_twenty_birth = true.into();
+        all.birther_twins_birth = true.into();
+        all.zillennia_ruin_birth = true.into();
+        for template_depth in (1..=40).step_by(4) {
+            let mut legacy_form = r.clone();
+            let mut new_form = all.clone();
+            let mut z = crate::population::zillennia_revision(template_depth, 52.).unwrap();
+            z.id = 900.; z.x = 10.; z.y = 10.;
+            z.energy = 120.;
+            z.abilities.retain(|s| s != "enemy:beast:silence-aura");
+            let quality = z.zillennia_quality.as_ref().unwrap().clone();
+            *actor_mut_trusted(&mut legacy_form, 900.).unwrap() = z.clone();
+            *actor_mut_trusted(&mut new_form, 900.).unwrap() = z;
+            assert!(special_action(&mut legacy_form, 900., p).unwrap());
+            assert!(special_action(&mut new_form, 900., p).unwrap());
+            let after = actor(&new_form, 900.).unwrap();
+            assert_eq!(new_form.player.hp, legacy_form.player.hp, "{quality}");
+            assert_eq!(after.energy, 100., "{quality}");
+            assert_eq!(ruin_cooldown_remaining(&new_form, after), 10., "{quality}");
+            assert_eq!(negated_turns(&new_form, &new_form.player), 5., "{quality}");
+            if quality != "child" {
+                assert_eq!(ruin_cooldown_remaining(&legacy_form, actor(&legacy_form, 900.).unwrap()), 3., "{quality}");
+                assert_eq!(negated_turns(&legacy_form, &legacy_form.player), 0., "{quality}");
+            }
+        }
         let mut legacy = r.clone();
         legacy.child_ruin_birth = crate::Field::Missing;
         assert!(special_action(&mut legacy, 900., p).unwrap());

@@ -92,6 +92,7 @@ fn clone_snapshot_state(run:&Run)->Run {
             pale_spitter_plain_birth: run.pale_spitter_plain_birth.clone(),
             screamer_twenty_birth: run.screamer_twenty_birth.clone(),
             birther_twins_birth: run.birther_twins_birth.clone(),
+            zillennia_ruin_birth: run.zillennia_ruin_birth.clone(),
             apollyon_ending: run.apollyon_ending.clone(),
             beckoning_rules_from: Default::default(),
             riptide_rally_from: Default::default(),

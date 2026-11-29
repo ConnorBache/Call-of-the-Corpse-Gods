@@ -6,7 +6,7 @@ use super::{Entry, Mechanic};
 /// The caller lays it out with the existing page metrics, never edits the catalog.
 pub(super) const DRYAD_FIVE: &str = "Heals a visible wounded ally within 6 tiles; 5-turn cooldown.";
 
-pub(super) const CHILD_RUIN: &str = "Hits friends and foes in sight within 3 tiles and applies Negated for 5 turns. 10-turn cooldown.";
+pub(super) const TIMED_RUIN: &str = "Hits friends and foes in sight within 3 tiles and applies Negated for 5 turns. 10-turn cooldown.";
 
 pub(super) const PALE_SCREAM_TWENTY: &str = "Screams with you within 10 tiles, even through walls: Disoriented (-5 Accuracy) to foes, +5 Damage and +20 Perception to allies for 5 turns. Wakes and rallies allies floorwide. 20-turn cooldown.";
 
@@ -18,7 +18,7 @@ fn range_override(entry: &Entry, mechanic: &Mechanic) -> Option<&'static str> {
     Some(match (entry.id.as_str(), mechanic.name.as_str()) {
         ("bastidion", "Fungal gas") => "Emits hallucinogenic gas. Roots grow 1 tile every 3 turns toward visible corpses within 10 tiles. Connected corpses increase the gas and stay dead.",
         ("dryad", "Healing Grove") if mechanic.text != DRYAD_FIVE => "Heals a visible wounded ally within 6 tiles; 2-turn cooldown.",
-        (id, "Ruin Pulse") if id.starts_with("zillennia:") && mechanic.text != CHILD_RUIN => "Hits friends and foes in sight within 3 tiles. 3-turn cooldown.",
+        (id, "Ruin Pulse") if id.starts_with("zillennia:") && mechanic.text != TIMED_RUIN => "Hits friends and foes in sight within 3 tiles. 3-turn cooldown.",
         (id, "Mouth of Silence") if id.starts_with("zillennia:") => "Blocks new energy-paid abilities of foes in sight within 3 tiles.",
         (id, "Darkness Aura") if id.starts_with("zillennia:") => "Darkens ground within 9 orthogonal steps; walls block it.",
         ("bombardier", "Reservoir Explosion") => "Ignites the area, then hits creatures in sight within 5 tiles for 50% max HP. Fire and gas reactions can spread farther.",

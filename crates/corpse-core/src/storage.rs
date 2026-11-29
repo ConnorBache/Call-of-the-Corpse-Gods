@@ -205,6 +205,9 @@ pub fn validate(run: &Run) -> Result<()> {
     if !run.birther_twins_birth.is_missing() && !crate::enemy_traits::birther_twins_enabled(run) {
         return Err(StorageError("Invalid Pale Birther birth policy".into()));
     }
+    if !run.zillennia_ruin_birth.is_missing() && !crate::monster_ruin::all_ruin_enabled(run) {
+        return Err(StorageError("Invalid Zillennia birth policy".into()));
+    }
     crate::apollyon_features::validate(run).map_err(StorageError)?;
     crate::soul_stone::validate(run).map_err(StorageError)?;
     crate::beckoning_rules::validate(run).map_err(StorageError)?;

@@ -103,6 +103,7 @@ pub struct Manual {
     pub split_hemomancer: bool,
     pub gasser_cooldown: bool,
     pub child_ruin: bool,
+    pub all_ruin: bool,
     pub plain_spitter: bool,
     pub screamer_twenty: bool,
     pub birther_twins: bool,
@@ -141,6 +142,7 @@ impl Manual {
             split_hemomancer: true,
             gasser_cooldown: true,
             child_ruin: true,
+            all_ruin: true,
             plain_spitter: true,
             screamer_twenty: true,
             birther_twins: true,
@@ -337,9 +339,10 @@ impl Manual {
                     corpse_core::enemy_traits::PALE_GASSER_COOLDOWN);
             }
         }
-        if self.child_ruin && entry.id == "zillennia:child" {
+        if (self.child_ruin && entry.id == "zillennia:child")
+            || (self.all_ruin && entry.id.starts_with("zillennia:")) {
             if let Some(m) = entry.mechanics.iter_mut().find(|m| m.name == "Ruin Pulse") {
-                m.text = effect_ranges::CHILD_RUIN.into();
+                m.text = effect_ranges::TIMED_RUIN.into();
             }
         }
         if self.split_hemomancer && entry.id == "hemogoblin-bloodmancer" {

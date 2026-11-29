@@ -137,12 +137,12 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
             }
             "enemy:beast:ruin-pulse" => {
                 let dmg = corpse_core::monster_ruin::ruin_damage_revision(a, revision);
-                use corpse_core::monster_ruin::{CHILD_RUIN_COOLDOWN, CHILD_RUIN_NEGATED, child_ruin, ruin_cooldown_remaining};
+                use corpse_core::monster_ruin::{TIMED_RUIN_COOLDOWN, TIMED_RUIN_NEGATED, timed_ruin, ruin_cooldown_remaining};
                 let hp = pct(packet(r, dmg, "attack", false));
-                if child_ruin(r, a) {
+                if timed_ruin(r, a) {
                     let wait = ruin_cooldown_remaining(r, a);
                     let ready = if wait > 0. { format!(" · ready in {wait}t") } else { String::new() };
-                    format!("Ruin Pulse: {hp} HP + Negated {}t to anyone in sight within 3 tiles · 20 NRG · {CHILD_RUIN_COOLDOWN}t cooldown{ready}.", duration(CHILD_RUIN_NEGATED))
+                    format!("Ruin Pulse: {hp} HP + Negated {}t to anyone in sight within 3 tiles · 20 NRG · {TIMED_RUIN_COOLDOWN}t cooldown{ready}.", duration(TIMED_RUIN_NEGATED))
                 } else {
                     format!("Ruin Pulse: {hp} HP to anyone in sight within 3 tiles · 20 NRG · 3t cooldown.")
                 }
