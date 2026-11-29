@@ -137,6 +137,11 @@ mod tests {
         assert!(crate::monster_ruin::all_ruin_enabled(&replay.engine.run));
         assert!(crate::witch::short_cooldowns(&replay.engine.run));
         assert!(crate::monster_spells::long_enemy_casts(&replay.engine.run));
+        assert!(crate::monster_bombardier::cooldown_enabled(&replay.engine.run));
+        old_record.bombardier_cooldown_birth = crate::Field::Missing;
+        let previous_replay = crate::replay::ReplaySession::create(old_record.clone(), false).unwrap();
+        assert!(crate::monster_spells::long_enemy_casts(&previous_replay.engine.run));
+        assert!(!crate::monster_bombardier::cooldown_enabled(&previous_replay.engine.run));
         old_record.long_enemy_casts_birth = crate::Field::Missing;
         let previous_replay = crate::replay::ReplaySession::create(old_record.clone(), false).unwrap();
         assert!(crate::witch::short_cooldowns(&previous_replay.engine.run));

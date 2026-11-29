@@ -95,6 +95,7 @@ fn clone_snapshot_state(run:&Run)->Run {
             zillennia_ruin_birth: run.zillennia_ruin_birth.clone(),
             witch_cooldowns_birth: run.witch_cooldowns_birth.clone(),
             long_enemy_casts_birth: run.long_enemy_casts_birth.clone(),
+            bombardier_cooldown_birth: run.bombardier_cooldown_birth.clone(),
             apollyon_ending: run.apollyon_ending.clone(),
             beckoning_rules_from: Default::default(),
             riptide_rally_from: Default::default(),

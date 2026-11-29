@@ -106,6 +106,7 @@ pub struct Manual {
     pub all_ruin: bool,
     pub short_witch_cooldowns: bool,
     pub long_enemy_casts: bool,
+    pub bombardier_cooldown: bool,
     pub plain_spitter: bool,
     pub screamer_twenty: bool,
     pub birther_twins: bool,
@@ -147,6 +148,7 @@ impl Manual {
             all_ruin: true,
             short_witch_cooldowns: true,
             long_enemy_casts: true,
+            bombardier_cooldown: true,
             plain_spitter: true,
             screamer_twenty: true,
             birther_twins: true,
@@ -357,6 +359,12 @@ impl Manual {
                     _ => continue,
                 };
                 m.text = m.text.replace(&format!("{old}-turn cooldown"), &format!("{new}-turn cooldown"));
+            }
+        }
+        if self.bombardier_cooldown && entry.id == "bombardier" {
+            if let Some(m) = entry.mechanics.iter_mut().find(|m| m.name == "Reservoir Explosion") {
+                m.text = format!("{} {}-turn cooldown.", effect_ranges::BOMBARDIER_BLAST,
+                    corpse_core::monster_bombardier::DETONATE_COOLDOWN);
             }
         }
         if self.long_enemy_casts {

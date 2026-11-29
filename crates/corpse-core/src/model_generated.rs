@@ -1808,6 +1808,8 @@ pub struct Run {
     pub witch_cooldowns_birth: Field<bool>,
     #[serde(rename = "longEnemyCastsBirth", default, skip_serializing_if = "Field::is_missing")]
     pub long_enemy_casts_birth: Field<bool>,
+    #[serde(rename = "bombardierCooldownBirth", default, skip_serializing_if = "Field::is_missing")]
+    pub bombardier_cooldown_birth: Field<bool>,
     #[serde(rename = "apollyonEnding", default, skip_serializing_if = "Field::is_missing")]
     pub apollyon_ending: Field<crate::apollyon::Ending>,
     #[serde(rename = "beckoningRulesFrom", default, skip_serializing_if = "Field::is_missing")]

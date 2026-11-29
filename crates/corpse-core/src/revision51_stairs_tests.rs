@@ -269,3 +269,58 @@ fn long_enemy_casts_keep_clear_shots_and_unicorn_cooldown() {
         }
     }
 }
+
+#[test]
+fn bombardier_cooldown_waits_fifty_turns_and_still_requires_energy() {
+    use crate::monster_bombardier::{self, DETONATE_READY};
+    for timed in [false, true] {
+        let mut r = room(52.);
+        r.apollyon_route_birth = true.into();
+        r.enemy_energy_v1 = true.into();
+        r.hemomancer_split_birth = true.into();
+        r.gasser_cooldown_birth = true.into();
+        r.child_ruin_birth = true.into();
+        r.pale_spitter_plain_birth = true.into();
+        r.screamer_twenty_birth = true.into();
+        r.birther_twins_birth = true.into();
+        r.zillennia_ruin_birth = true.into();
+        r.witch_cooldowns_birth = true.into();
+        r.long_enemy_casts_birth = true.into();
+        if timed { r.bombardier_cooldown_birth = true.into(); }
+        assert_eq!(monster_bombardier::cooldown_enabled(&r), timed);
+
+        let mut caster = crate::population::create_actor_revision("bombardier", ENEMY, 10., 10., false, 52.).unwrap();
+        caster.energy = 40.;
+        *r.actors_at_mut(1.) = vec![caster];
+        r.player.hp = 1000.;
+        r.player.max_hp = 1000.;
+        let player = r.player.id;
+        r.tick = 100.;
+        r.player.x = 16.;
+        assert!(!monster_bombardier::special_action(&mut r, ENEMY, player).unwrap());
+        let actor = engine::actor(&r, ENEMY).unwrap();
+        assert_eq!(actor.energy, 40.);
+        assert_eq!(engine::condition(actor, DETONATE_READY), 0.);
+        r.player.x = 14.;
+        assert!(monster_bombardier::special_action(&mut r, ENEMY, player).unwrap());
+        let actor = engine::actor(&r, ENEMY).unwrap();
+        assert_eq!(actor.energy, 0.);
+        assert_eq!(engine::condition(actor, DETONATE_READY), if timed { 150. } else { 0. });
+        assert_eq!(r.player.hp, 500.);
+
+        r.player.hp = 1000.;
+        r.tick = 149.;
+        engine::actor_mut_trusted(&mut r, ENEMY).unwrap().energy = 15.;
+        assert_eq!(monster_bombardier::special_action(&mut r, ENEMY, player).unwrap(), !timed);
+        if timed {
+            assert_eq!(r.player.hp, 1000.);
+            assert_eq!(engine::actor(&r, ENEMY).unwrap().energy, 15.);
+            r.tick = 150.;
+            engine::actor_mut_trusted(&mut r, ENEMY).unwrap().energy = 0.;
+            assert!(!monster_bombardier::special_action(&mut r, ENEMY, player).unwrap());
+            engine::actor_mut_trusted(&mut r, ENEMY).unwrap().energy = 15.;
+            assert!(monster_bombardier::special_action(&mut r, ENEMY, player).unwrap());
+            assert_eq!(engine::condition(engine::actor(&r, ENEMY).unwrap(), DETONATE_READY), 200.);
+        }
+    }
+}

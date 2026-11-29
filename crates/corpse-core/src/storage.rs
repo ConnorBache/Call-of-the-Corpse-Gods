@@ -214,6 +214,9 @@ pub fn validate(run: &Run) -> Result<()> {
     if !run.long_enemy_casts_birth.is_missing() && !crate::monster_spells::long_enemy_casts(run) {
         return Err(StorageError("Invalid Long enemy casts birth policy".into()));
     }
+    if !run.bombardier_cooldown_birth.is_missing() && !crate::monster_bombardier::cooldown_enabled(run) {
+        return Err(StorageError("Invalid Bombardier cooldown birth policy".into()));
+    }
     crate::apollyon_features::validate(run).map_err(StorageError)?;
     crate::soul_stone::validate(run).map_err(StorageError)?;
     crate::beckoning_rules::validate(run).map_err(StorageError)?;

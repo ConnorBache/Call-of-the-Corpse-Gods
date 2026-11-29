@@ -223,7 +223,7 @@ fn save_card(p: &Painter, original: &[u8], path: &std::path::Path, name: &str) {
 }
 
 #[test]
-fn witch_and_unicorn_hover_show_current_range_cooldowns_and_costs() {
+fn energy_review_hover_shows_current_range_cooldowns_and_costs() {
     let mut r = room();
     r.apollyon_route_birth = true.into();
     r.enemy_energy_v1 = true.into();
@@ -252,4 +252,14 @@ fn witch_and_unicorn_hover_show_current_range_cooldowns_and_costs() {
     spawn(&mut r, "horn-3", 13);
     let text = copy(&observed(&r, 13));
     assert!(text.contains("Hornlight: clear shot, 10 tiles"), "{text}");
+
+    spawn(&mut r, "bombardier", 13);
+    let text = copy(&observed(&r, 13));
+    assert!(!text.contains("50t cooldown"), "{text}");
+    r.bombardier_cooldown_birth = true.into();
+    let ready = r.tick + 23.;
+    r.actors_at_mut(r.depth)[0].conditions
+        .insert(corpse_core::monster_bombardier::DETONATE_READY.into(), ready);
+    let text = copy(&observed(&r, 13));
+    assert!(text.contains("all NRG · 50t cooldown · ready in 23t"), "{text}");
 }

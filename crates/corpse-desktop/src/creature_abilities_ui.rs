@@ -556,11 +556,17 @@ fn detailed_enemy(r: &Run, a: &Actor, e: &Enemy) -> String {
         "enemy:beast:gas-immunity" if matches!(original(&a.name), "Bastidion" | "Vent Fungus" | "Corpse Fungus") => {
             limits.push("flames can still ignite its body".into())
         }
-        "enemy:beast:detonate" => limits.push(
-            if corpse_core::combat::nearest_damage_enabled(r) {
+        "enemy:beast:detonate" => {
+            limits.push(if corpse_core::combat::nearest_damage_enabled(r) {
                 "within 5 tiles; deals half of each affected creature’s maximum health, rounded to the nearest whole number"
-            } else { "within 5 tiles; deals half of each affected creature’s maximum health, rounded up" }.into(),
-        ),
+            } else { "within 5 tiles; deals half of each affected creature’s maximum health, rounded up" }.into());
+            use corpse_core::monster_bombardier::{DETONATE_COOLDOWN, DETONATE_READY, cooldown_enabled};
+            if cooldown_enabled(r) {
+                limits.push(format!("{DETONATE_COOLDOWN}-turn cooldown"));
+                let remaining = condition(a, DETONATE_READY) - r.tick;
+                if remaining > 0. { limits.push(format!("ready in {}", turns(remaining))); }
+            }
+        },
         "enemy:beast:ruin-pulse" | "enemy:beast:silence-aura" => {
             limits.push("within 3 tiles".into())
         }
