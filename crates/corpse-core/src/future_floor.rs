@@ -119,6 +119,7 @@ pub fn restore(r:&mut Run)->Result<bool,String>{
     next.greater_birther_twins_birth = r.greater_birther_twins_birth.clone();
     next.river_drake_jet_birth = r.river_drake_jet_birth.clone();
     next.tricorn_spells_birth = r.tricorn_spells_birth.clone();
+    next.pentacorn_spells_birth = r.pentacorn_spells_birth.clone();
     next.apollyon_ending=r.apollyon_ending.clone();
     next.beckoning_rules_from=r.beckoning_rules_from.clone();
     next.riptide_rally_from=r.riptide_rally_from.clone();

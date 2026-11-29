@@ -156,7 +156,7 @@ pub(crate) fn report_cast(r: &mut Run, a: &Actor, target: &Actor, ability: &str)
 pub const UNICORN_HORNLIGHT_COOLDOWN: u8 = 4;
 pub const HORNLIGHT_READY: &str = "unicornHornlightReadyAt";
 
-pub const TRICORN_BECKON_COOLDOWN: u8 = 6;
+pub const HORN_BECKON_COOLDOWN: u8 = 6;
 pub const BECKON_READY: &str = "tricornBeckonReadyAt";
 
 pub fn tricorn_spells_enabled(r: &Run) -> bool {
@@ -164,15 +164,28 @@ pub fn tricorn_spells_enabled(r: &Run) -> bool {
         && r.tricorn_spells_birth == crate::Field::Value(true)
 }
 
-pub fn timed_tricorn_beckon(r: &Run, a: &crate::Actor) -> bool {
-    tricorn_spells_enabled(r)
-        && a.creature_kind.as_ref().is_some_and(|kind| kind == "horn-3")
+pub const STONE_SEAL_COOLDOWN: u8 = 20;
+pub const STONE_SEAL_READY: &str = "pentacornStoneSealReadyAt";
+
+pub fn pentacorn_spells_enabled(r: &Run) -> bool {
+    tricorn_spells_enabled(r) && r.pentacorn_spells_birth == crate::Field::Value(true)
+}
+
+pub fn timed_stone_seal(r: &Run, a: &crate::Actor) -> bool {
+    pentacorn_spells_enabled(r)
+        && a.creature_kind.as_ref().is_some_and(|kind| kind == "horn-5")
+}
+
+pub fn timed_beckon(r: &Run, a: &crate::Actor) -> bool {
+    (tricorn_spells_enabled(r)
+        && a.creature_kind.as_ref().is_some_and(|kind| kind == "horn-3"))
+        || timed_stone_seal(r, a)
 }
 
 pub fn tuned_hornlight(r: &Run, a: &crate::Actor) -> bool {
     crate::monster_spells::long_enemy_casts(r)
         && (a.creature_kind.as_ref().is_some_and(|kind| kind == "horn-1")
-            || timed_tricorn_beckon(r, a))
+            || timed_beckon(r, a))
 }
 
 pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String> {
@@ -180,7 +193,7 @@ pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
     let b = actor(r, target).ok_or("Horn target missing")?.clone();
     let range = distance(r, &a, &b);
     let allowed = permitted(r, &a, &b);
-    let timed_beckon = timed_tricorn_beckon(r, &a);
+    let timed_beckon = timed_beckon(r, &a);
     let beckon_ready = if timed_beckon { r.tick >= condition(&a, BECKON_READY) }
         else { condition(&a, "beastCooldown") == 0.0 };
     if has(&a, "beckon") && range > 4.0 && beckon_ready && allowed {
@@ -232,7 +245,7 @@ pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
             if !crate::events::enabled(r) {crate::events::actor_event(r, &b, "pulse", "Appear", None, None);}
             r.floor_mut().unwrap().dirty = true;
             let (key, ready) = if timed_beckon {
-                (BECKON_READY, r.tick + f64::from(TRICORN_BECKON_COOLDOWN))
+                (BECKON_READY, r.tick + f64::from(HORN_BECKON_COOLDOWN))
             } else { ("beastCooldown", 3.0) };
             actor_mut_trusted(r, id).unwrap().conditions.insert(key.into(), ready);
             report(
@@ -248,10 +261,13 @@ pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
             return Ok(true);
         }
     }
+    let timed_seal = timed_stone_seal(r, &a);
+    let stone_seal_ready = if timed_seal { r.tick >= condition(&a, STONE_SEAL_READY) }
+        else { condition(&a, "beastCooldown") == 0.0 };
     if has(&a, "wall-seal")
         && range <= 5.0
         && condition(&a, "raisedWallExpires") == 0.0
-        && condition(&a, "beastCooldown") == 0.0
+        && stone_seal_ready
         && allowed
     {
         let mut choices = Vec::new();
@@ -288,7 +304,9 @@ pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
                 a.conditions.insert("raisedWallIndex".into(), i as f64);
                 if let Some(plane) = wall_plane { a.conditions.insert("raisedWallPlane".into(), plane); }
             }
-            a.conditions.insert("beastCooldown".into(), 3.0);
+            let (key, ready) = if timed_seal { (STONE_SEAL_READY, tick + f64::from(STONE_SEAL_COOLDOWN)) }
+                else { ("beastCooldown", 3.0) };
+            a.conditions.insert(key.into(), ready);
             let a = a.clone();
             crate::events::actor_event(
                 r,

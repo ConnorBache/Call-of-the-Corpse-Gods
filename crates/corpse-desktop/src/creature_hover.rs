@@ -274,11 +274,18 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
                 percent(balance52::local_amount(r, a, "monsterHealAmount", 25.), a.max_hp),
                 corpse_core::monster_spells::dryad_heal_cooldown(r), ready(r, a, "monsterHealReadyAt")),
             "enemy:beast:beckon" => {
-                use corpse_core::monster_horn::{BECKON_READY, TRICORN_BECKON_COOLDOWN, timed_tricorn_beckon};
-                if timed_tricorn_beckon(r, a) {
-                    format!("Beckons prey past 4 tiles onto a clear tile 2 away · 12 NRG · {TRICORN_BECKON_COOLDOWN}t cooldown{}.",
+                use corpse_core::monster_horn::{BECKON_READY, HORN_BECKON_COOLDOWN, timed_beckon};
+                if timed_beckon(r, a) {
+                    format!("Beckons prey past 4 tiles onto a clear tile 2 away · 12 NRG · {HORN_BECKON_COOLDOWN}t cooldown{}.",
                         ready(r, a, BECKON_READY))
                 } else { "Beckons prey past 4 tiles onto a clear tile 2 away · 12 NRG · 3t shared cooldown.".into() }
+            }
+            "enemy:beast:wall-seal" if corpse_core::monster_horn::timed_stone_seal(r, a) => {
+                use corpse_core::monster_horn::{STONE_SEAL_COOLDOWN, STONE_SEAL_READY};
+                let wall = c(a, "raisedWallExpires") - r.tick;
+                let wall_time = if wall > 0. { format!(" · wall lasts {wall}t more") } else { String::new() };
+                format!("Stone Seal: wall beside prey within 5 tiles (3 free adjacent tiles) · wall lasts 5t · 15 NRG · {STONE_SEAL_COOLDOWN}t cooldown{}{wall_time}.",
+                    ready(r, a, STONE_SEAL_READY))
             }
             "enemy:beast:wall-seal" => if c(a, "raisedWallExpires") > r.tick {
                 format!("Walls off prey within 5 tiles · 15 NRG · 3t shared cooldown · wall lasts {}t more.", c(a, "raisedWallExpires") - r.tick)

@@ -26,7 +26,7 @@ fn range_override(entry: &Entry, mechanic: &Mechanic) -> Option<&'static str> {
         (id, "Mouth of Silence") if id.starts_with("zillennia:") => "Blocks new energy-paid abilities of foes in sight within 3 tiles.",
         (id, "Darkness Aura") if id.starts_with("zillennia:") => "Darkens ground within 9 orthogonal steps; walls block it.",
         ("bombardier", "Reservoir Explosion") if !mechanic.text.contains("cooldown") => BOMBARDIER_BLAST,
-        ("horn-5" | "horn-7", "Stone Seal") => "Raises a wall beside visible prey within 5 tiles if 3 adjacent squares are open. Lasts 5 turns; 3-turn cooldown.",
+        ("horn-5" | "horn-7", "Stone Seal") if !mechanic.text.contains("20-turn cooldown") => "Raises a wall beside visible prey within 5 tiles if 3 adjacent squares are open. Lasts 5 turns; 3-turn cooldown.",
         ("pale:Screamer", "Scream") if mechanic.text != PALE_SCREAM_TWENTY => "Screams with you within 10 tiles, even through walls: Disoriented (-5 Accuracy) to foes, +5 Damage and +20 Perception to allies for 5 turns. Wakes and rallies allies floorwide. Waits for the effects to end before screaming again.",
         ("pale:Greater Screamer", "Scream") if mechanic.text != GREATER_PALE_SCREAM_TWENTY => "Screams with you within 10 tiles, even through walls: Disoriented (-10 Accuracy) to foes, +10 Damage and +40 Perception to allies for 5 turns. Wakes and rallies allies floorwide. Waits for the effects to end before screaming again.",
         ("samara", "Razorleaves") => "Fills visible ground within 5 tiles with razorleaves: 2% max HP per turn inside. Immune to razorleaves.",

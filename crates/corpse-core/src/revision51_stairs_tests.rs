@@ -434,3 +434,63 @@ fn tricorn_hornlight_and_beckon_have_independent_world_cooldowns() {
     assert_eq!(engine::condition(a, BECKON_READY), 112.);
     assert_eq!(engine::condition(a, HORNLIGHT_READY), 109.);
 }
+
+#[test]
+fn pentacorn_stone_seal_cooldown_is_independent_and_outlasts_the_wall() {
+    use crate::monster_horn::{self, BECKON_READY, HORNLIGHT_READY, STONE_SEAL_READY};
+    let mut r = crate::startup::create_avatar_run("0-5-11:pentacorn-spells").unwrap();
+    let f = r.floor_mut().unwrap();
+    f.tiles.fill("floor".into());
+    f.lights.fill(100.);
+    f.doors = Field::Missing;
+    f.portals = Field::Missing;
+    f.non_euclidean = Field::Missing;
+    r.player.x = 14.;
+    r.player.y = 10.;
+    r.player.hp = 1000.;
+    r.player.max_hp = 1000.;
+    r.player.abilities.clear();
+    r.player.conditions.clear();
+    r.player.active.clear();
+    let player = r.player.id;
+    let id = r.next_id;
+    let mut a = crate::population::create_actor_revision("horn-5", id, 10., 10., false, 52.).unwrap();
+    a.energy = 100.;
+    a.state = "hunting".into();
+    *r.actors_at_mut(r.depth) = vec![a];
+    r.tick = 100.;
+    assert!(monster_horn::special_action(&mut r, id, player).unwrap());
+    let a = engine::actor(&r, id).unwrap();
+    assert_eq!(a.energy, 85.);
+    assert_eq!(engine::condition(a, "raisedWallExpires"), 105.);
+    assert_eq!(engine::condition(a, STONE_SEAL_READY), 120.);
+    let wall = r.floor().unwrap().tiles.iter().position(|t| t == "wall").unwrap();
+    r.tick = 105.;
+    crate::stone_seal_rules::expire(&mut r);
+    monster_horn::world_turn(&mut r);
+    assert_eq!(r.floor().unwrap().tiles[wall], "floor");
+    r.player.x = 23.;
+    assert!(monster_horn::special_action(&mut r, id, player).unwrap());
+    let a = engine::actor(&r, id).unwrap();
+    assert_eq!(a.energy, 73.);
+    assert_eq!(engine::condition(a, BECKON_READY), 111.);
+    r.player.x = 23.;
+    r.player.y = 10.;
+    r.tick = 106.;
+    assert!(monster_horn::special_action(&mut r, id, player).unwrap());
+    let a = engine::actor(&r, id).unwrap();
+    assert_eq!(a.energy, 65.);
+    assert_eq!(engine::condition(a, HORNLIGHT_READY), 110.);
+    assert_eq!(engine::condition(a, STONE_SEAL_READY), 120.);
+    assert!(crate::ai::recover_ranged(&mut r, id));
+    r.player.x = 14.;
+    r.tick = 119.;
+    assert!(monster_horn::special_action(&mut r, id, player).unwrap()); // Hornlight, not Stone Seal.
+    assert_eq!(engine::condition(engine::actor(&r, id).unwrap(), "raisedWallExpires"), 0.);
+    r.tick = 120.;
+    assert!(crate::ai::recover_ranged(&mut r, id));
+    assert!(monster_horn::special_action(&mut r, id, player).unwrap()); // Stone Seal while Hornlight cools down.
+    let a = engine::actor(&r, id).unwrap();
+    assert_eq!(engine::condition(a, "raisedWallExpires"), 125.);
+    assert_eq!(engine::condition(a, STONE_SEAL_READY), 140.);
+}

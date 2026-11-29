@@ -1824,6 +1824,8 @@ pub struct Run {
     pub river_drake_jet_birth: Field<bool>,
     #[serde(rename = "tricornSpellsBirth", default, skip_serializing_if = "Field::is_missing")]
     pub tricorn_spells_birth: Field<bool>,
+    #[serde(rename = "pentacornSpellsBirth", default, skip_serializing_if = "Field::is_missing")]
+    pub pentacorn_spells_birth: Field<bool>,
     #[serde(rename = "apollyonEnding", default, skip_serializing_if = "Field::is_missing")]
     pub apollyon_ending: Field<crate::apollyon::Ending>,
     #[serde(rename = "beckoningRulesFrom", default, skip_serializing_if = "Field::is_missing")]

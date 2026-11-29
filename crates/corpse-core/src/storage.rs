@@ -238,6 +238,9 @@ pub fn validate(run: &Run) -> Result<()> {
     if !run.tricorn_spells_birth.is_missing() && !crate::monster_horn::tricorn_spells_enabled(run) {
         return Err(StorageError("Invalid Tricorn spells birth policy".into()));
     }
+    if !run.pentacorn_spells_birth.is_missing() && !crate::monster_horn::pentacorn_spells_enabled(run) {
+        return Err(StorageError("Invalid Pentacorn spells birth policy".into()));
+    }
     crate::apollyon_features::validate(run).map_err(StorageError)?;
     crate::soul_stone::validate(run).map_err(StorageError)?;
     crate::beckoning_rules::validate(run).map_err(StorageError)?;
