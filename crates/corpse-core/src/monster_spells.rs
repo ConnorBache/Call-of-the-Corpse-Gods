@@ -106,10 +106,35 @@ fn pull_one(r: &mut Run, a: &Actor, b: &Actor) -> Result<bool, String> {
     }
     result
 }
+pub const BLOOD_WREST_READY: &str = "bloodWrestReadyAt";
+pub const HEMOPHILIA_READY: &str = "bloodHemophiliaReadyAt";
+pub const HEMOMANCER_COOLDOWN: u8 = 4;
+
+pub fn split_hemomancer(r: &Run) -> bool {
+    crate::enemy_traits::enemy_energy_v1(r) && r.hemomancer_split_birth == crate::Field::Value(true)
+}
+
+fn settle_spell(r: &mut Run, id: f64, split: bool, name: &str, bloodmancer: bool, phase: f64) {
+    let tick = r.tick;
+    // The target's forced fall can leave the caster on the origin floor.
+    if let Some(caster) = engine::actor_any_mut(r, id) {
+        if split {
+            let key = if name == "Blood Wrest" { BLOOD_WREST_READY } else { HEMOPHILIA_READY };
+            caster.conditions.insert(key.into(), tick + f64::from(HEMOMANCER_COOLDOWN));
+        } else {
+            let next_phase = if bloodmancer { phase + 1. } else { phase % 3. + 1. };
+            caster.conditions.insert("monsterSpellPhase".into(), next_phase);
+            caster.conditions.insert("monsterSpellReadyAt".into(), tick + 3.);
+        }
+        caster.conditions.insert("rangedRecovery".into(), 1.);
+    }
+}
+
 pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String> {
     let a = actor(r, id).ok_or("Spell actor missing")?.clone();
     let b = actor(r, target).ok_or("Spell target missing")?.clone();
-    if (!has(&a, "bloodmancy") && !has(&a, "witch"))
+    let bloodmancer = has(&a, "bloodmancy");
+    if (!bloodmancer && !has(&a, "witch"))
         || a.dead.value_or(false)
         || a.hp <= 0.0
         || b.dead.value_or(false)
@@ -119,45 +144,57 @@ pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
     {
         return Ok(false);
     }
-    if crate::projectiles::possible_shot_range(r,&a,&b,7.).is_none()
-        || r.tick < condition(&a, "monsterSpellReadyAt")
+    let split = bloodmancer && split_hemomancer(r);
+    let phase = condition(&a, "monsterSpellPhase");
+    let name = if split {
+        let pull = r.tick >= condition(&a, BLOOD_WREST_READY);
+        let curse = r.tick >= condition(&a, HEMOPHILIA_READY);
+        // Prefer pulling distant prey; in melee, prefer the curse. Neither
+        // decision looks at or advances the old shared alternation phase.
+        if pull && (!curse || distance(r, &a, &b) > std::f64::consts::SQRT_2) {
+            "Blood Wrest"
+        } else if curse {
+            "Hemophilia"
+        } else {
+            return Ok(false);
+        }
+    } else {
+        if r.tick < condition(&a, "monsterSpellReadyAt") {
+            return Ok(false);
+        }
+        if bloodmancer {
+            if phase % 2. == 0. { "Blood Wrest" } else { "Hemophilia" }
+        } else {
+            match phase % 3. { 0. => "Slowness", 1. => "Hemophilia", _ => "Poison" }
+        }
+    };
+    // Same bounded projectile routing/visibility as before, no distance cap
+    // for either of the new Bloodmancy actions.
+    let range = if split { f64::INFINITY } else { 7. };
+    if crate::projectiles::possible_shot_range(r, &a, &b, range).is_none()
+        || !crate::monster_horn::spell_spend(r, id, 8.)
     {
         return Ok(false);
     }
-    if !crate::monster_horn::spell_spend(r, id, 8.0) {
-        return Ok(false);
-    }
-    let actual=crate::projectiles::trace_committed_from_actor(r,&a,b.x,b.y);
-    let phase = condition(&a, "monsterSpellPhase");
-    let name = if has(&a,"bloodmancy") {
-        if phase%2.==0. {"Blood Wrest"}else{"Hemophilia"}
-    } else {
-        match phase%3. {0.=>"Slowness",1.=>"Hemophilia",_=>"Poison"}
-    };
-    let actual_range=crate::projectiles::traveled_distance(r,&a,b.x,b.y,&actual);
-    let Some((target,b))=actual.actor_id.filter(|_|actual_range<=7.).and_then(|id|actor(r,id).cloned().map(|b|(id,b)))else{
-        let tick=r.tick;let caster=actor_mut_trusted(r,id).unwrap();
-        caster.conditions.insert("monsterSpellPhase".into(),if has(&a,"bloodmancy"){phase+1.}else{phase%3.+1.});
-        caster.conditions.insert("monsterSpellReadyAt".into(),tick+3.);
-        caster.conditions.insert("rangedRecovery".into(),1.);
+    let actual = crate::projectiles::trace_committed_from_actor(r, &a, b.x, b.y);
+    let actual_range = crate::projectiles::traveled_distance(r, &a, b.x, b.y, &actual);
+    let Some((target, b)) = actual.actor_id.filter(|_| actual_range <= range)
+        .and_then(|id| actor(r, id).cloned().map(|b| (id, b))) else {
+        settle_spell(r, id, split, name, bloodmancer, phase);
         crate::monster_horn::report_cast(r,&a,&b,name);
         crate::events::actor_event(r,&a,"projectile","Spell dissipates",Some(crate::events::EventPoint{x:actual.x,y:actual.y}),None);
-        return Ok(true)
+        return Ok(true);
     };
     // A spell has reached this actual actor after projectile routing. Preserve
     // payment, phase advancement and recovery without applying biological state.
     if crate::revision50_nightmares::strike(r, target) {
-        let tick = r.tick;
-        let caster = actor_mut_trusted(r,id).unwrap();
-        caster.conditions.insert("monsterSpellPhase".into(), if has(&a,"bloodmancy") { phase + 1. } else { phase % 3. + 1. });
-        caster.conditions.insert("monsterSpellReadyAt".into(), tick + 3.);
-        caster.conditions.insert("rangedRecovery".into(), 1.);
+        settle_spell(r, id, split, name, bloodmancer, phase);
         crate::monster_horn::report_cast(r,&a,&b,name);
         crate::events::actor_event(r,&a,"projectile","Hallucination dissolves",Some((&b).into()),None);
         return Ok(true);
     }
-    if has(&a, "bloodmancy") {
-        if phase % 2.0 == 0.0 {
+    if bloodmancer {
+        if name == "Blood Wrest" {
             let cast_depth = r.depth;
             let source_seen = crate::vision::visible_actor(r, &a);
             let pulled = pull_one(r, &a, &b)?;
@@ -185,14 +222,7 @@ pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
             report(r, &a, &b, "curses its prey with hemophilia.");
             if crate::events::enabled(r) {crate::events::actor_event(r,&a,"projectile","Hemophilia",Some((&b).into()),None);}
         }
-        // Arrival may change the active floor before this paid spell settles.
-        // Use the caster's indexed identity even if it remained on the origin floor.
-        let tick = r.tick;
-        if let Some(caster) = engine::actor_any_mut(r,id) {
-            caster.conditions.insert("monsterSpellPhase".into(),phase+1.);
-            caster.conditions.insert("monsterSpellReadyAt".into(),tick+3.);
-            caster.conditions.insert("rangedRecovery".into(),1.);
-        }
+        settle_spell(r, id, split, name, bloodmancer, phase);
         return Ok(true);
     } else {
         let phase = phase % 3.0;
@@ -315,6 +345,83 @@ pub fn heal_others(r: &mut Run, id: f64) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn hemomancer_room() -> Run {
+        let mut r: Run = serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        r.simulation_revision = 52.0.into();
+        r.apollyon_route_birth = true.into();
+        r.enemy_energy_v1 = true.into();
+        r.hemomancer_split_birth = true.into();
+        r.player.x = 25.;
+        r.player.y = 10.;
+        r.player.conditions.clear();
+        let f = r.floor_mut().unwrap();
+        f.tiles.fill("floor".into());
+        f.lights.fill(100.);
+        f.doors = crate::Field::Missing;
+        f.portals = crate::Field::Missing;
+        f.non_euclidean = crate::Field::Missing;
+        let d = r.depth;
+        r.actors_at_mut(d).clear();
+        let mut a = crate::population::create_actor_revision(
+            "hemogoblin-bloodmancer", 900., 10., 10., false, 52.,
+        ).unwrap();
+        a.state = "hunting".into();
+        r.actors_at_mut(d).push(a);
+        r
+    }
+
+    #[test]
+    fn hemomancer_spell_cooldowns_are_independent_at_long_range() {
+        let mut r = hemomancer_room();
+        let t = r.tick;
+        let p = r.player.id;
+        let energy = actor(&r, 900.).unwrap().energy;
+        assert!(special_action(&mut r, 900., p).unwrap());
+        assert_eq!((r.player.x, r.player.y), (24., 10.));
+        let caster = actor(&r, 900.).unwrap();
+        assert_eq!(condition(caster, BLOOD_WREST_READY), t + 4.);
+        assert_eq!(condition(caster, HEMOPHILIA_READY), 0.);
+        assert_eq!(condition(caster, "rangedRecovery"), 1.);
+
+        r.tick = t + 2.; // After the ordinary ranged recovery action.
+        assert!(special_action(&mut r, 900., p).unwrap());
+        assert_eq!(condition(&r.player, "hemophilia"), 20.);
+        let caster = actor(&r, 900.).unwrap();
+        assert_eq!(condition(caster, HEMOPHILIA_READY), t + 6.);
+        assert_eq!(condition(caster, BLOOD_WREST_READY), t + 4.);
+        assert!(!caster.conditions.contains_key("monsterSpellPhase"));
+        assert_eq!(caster.energy, energy - 16.);
+
+        r.tick = t + 3.;
+        assert!(!special_action(&mut r, 900., p).unwrap());
+        r.tick = t + 4.;
+        assert!(special_action(&mut r, 900., p).unwrap());
+        let caster = actor(&r, 900.).unwrap();
+        assert_eq!(condition(caster, BLOOD_WREST_READY), t + 8.);
+        assert_eq!(condition(caster, HEMOPHILIA_READY), t + 6.);
+        assert_eq!(caster.energy, energy - 24.);
+    }
+
+    #[test]
+    fn hemomancer_long_range_still_requires_clear_shot_and_legacy_keeps_its_cap() {
+        let mut r = hemomancer_room();
+        let p = r.player.id;
+        let energy = actor(&r, 900.).unwrap().energy;
+        let f = r.floor_mut().unwrap();
+        let wall = 10 * f.width() + 13;
+        f.tiles[wall] = "wall".into();
+        assert!(!special_action(&mut r, 900., p).unwrap());
+        assert_eq!(actor(&r, 900.).unwrap().energy, energy);
+        r.floor_mut().unwrap().tiles[wall] = "floor".into();
+        r.hemomancer_split_birth = crate::Field::Missing;
+        assert!(!special_action(&mut r, 900., p).unwrap());
+        r.player.x = 16.;
+        assert!(special_action(&mut r, 900., p).unwrap());
+        let caster = actor(&r, 900.).unwrap();
+        assert_eq!(condition(caster, "monsterSpellReadyAt"), r.tick + 3.);
+        assert_eq!(condition(caster, "monsterSpellPhase"), 1.);
+        assert_eq!(condition(caster, BLOOD_WREST_READY), 0.);
+    }
     #[test]
     fn dryad_five_turn_cooldown_preserves_heal_and_energy() {
         let mut r: Run = serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();

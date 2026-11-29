@@ -187,6 +187,9 @@ pub fn validate(run: &Run) -> Result<()> {
     if !run.enemy_energy_v1.is_missing() && !crate::enemy_traits::enemy_energy_v1(run) {
         return Err(StorageError("Invalid enemy energy birth policy".into()));
     }
+    if !run.hemomancer_split_birth.is_missing() && !crate::monster_spells::split_hemomancer(run) {
+        return Err(StorageError("Invalid Hemomancer birth policy".into()));
+    }
     crate::apollyon_features::validate(run).map_err(StorageError)?;
     crate::soul_stone::validate(run).map_err(StorageError)?;
     crate::beckoning_rules::validate(run).map_err(StorageError)?;

@@ -100,6 +100,7 @@ pub struct Manual {
     compressed_depths: bool,
     death_gas: bool,
     pub enemy_energy_v1: bool,
+    pub split_hemomancer: bool,
     pub catalog: Catalog,
     pub depth: usize,
     ordered_ids: Vec<String>,
@@ -132,6 +133,7 @@ impl Manual {
             compressed_depths: true,
             death_gas: false,
             enemy_energy_v1: true,
+            split_hemomancer: true,
             catalog,
             depth: 0,
             ordered_ids,
@@ -301,6 +303,20 @@ impl Manual {
         if self.enemy_energy_v1 && entry.id=="dryad" {
             if let Some(m)=entry.mechanics.iter_mut().find(|m|m.name=="Healing Grove") {
                 m.text=effect_ranges::DRYAD_FIVE.into();
+            }
+        }
+
+        if self.split_hemomancer && entry.id == "hemogoblin-bloodmancer" {
+            use corpse_core::monster_spells::HEMOMANCER_COOLDOWN;
+            if let Some(index) = entry.mechanics.iter().position(|m| m.name == "Bloodmancy") {
+                entry.mechanics.splice(index..=index, [
+                    ("Blood Wrest", "Pulls prey one tile."),
+                    ("Hemophilia", "Inflicts Hemophilia for 20 turns."),
+                ].map(|(name, effect)| Mechanic {
+                    name: name.into(),
+                    text: format!("{effect} Clear shot, no range limit · {HEMOMANCER_COOLDOWN}-turn cooldown. Recovers for an action after casting."),
+                    cost: serde_json::Value::from(8),
+                }));
             }
         }
 

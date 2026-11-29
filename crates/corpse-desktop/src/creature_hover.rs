@@ -169,6 +169,13 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
                 }
                 continue;
             }
+            "enemy:beast:bloodmancy" if corpse_core::monster_spells::split_hemomancer(r) => {
+                use corpse_core::monster_spells::{BLOOD_WREST_READY, HEMOMANCER_COOLDOWN, HEMOPHILIA_READY};
+                rows.push(format!("Blood Wrest: pulls 1 tile · clear shot, no range limit · 8 NRG · {HEMOMANCER_COOLDOWN}t cooldown{}.",
+                    ready(r, a, BLOOD_WREST_READY)));
+                format!("Hemophilia: {}t · clear shot, no range limit · 8 NRG · {HEMOMANCER_COOLDOWN}t cooldown{recovery}{}.",
+                    duration(20.), ready(r, a, HEMOPHILIA_READY))
+            }
             "enemy:beast:bloodmancy" => {
                 let next = if c(a, "monsterSpellPhase") % 2. == 0. { "Pull" } else { "Hemophilia" };
                 format!("Pulls 1 tile ↔ Hemophilia {}t · next: {next} · clear shot, 7 tiles · 8 NRG · 3t cooldown{recovery}{}.",

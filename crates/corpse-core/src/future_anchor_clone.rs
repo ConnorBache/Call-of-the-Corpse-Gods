@@ -88,6 +88,7 @@ fn clone_anchor_state(run:&Run)->Run {
             encounter_cycle_birth: run.encounter_cycle_birth.clone(),
             apollyon_route_birth: run.apollyon_route_birth.clone(),
             enemy_energy_v1: run.enemy_energy_v1.clone(),
+            hemomancer_split_birth: run.hemomancer_split_birth.clone(),
             apollyon_ending: run.apollyon_ending.clone(),
             beckoning_rules_from: Default::default(),
             riptide_rally_from: Default::default(),

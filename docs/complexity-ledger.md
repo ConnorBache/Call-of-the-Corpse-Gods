@@ -1,3 +1,5 @@
+Hemomancer independent spell cooldowns: see [caster coverage](caster-coverage.md#hemomancer-split-new-runs) for action selection, inherited route budgets, and replay compatibility.
+
 Gameplay 16:9 desktop layout: [desktop rendering](desktop-complexity.md). The gameplay/menu transforms, HUD track sizes, ability capacity, and tile fit use O(1) arithmetic and O(1) extra memory per frame or pointer event for supported drawable sizes. The 8 px reference grid is a spacing unit, not a new allocation; tile traversal, font and mask costs, rendering, and native framebuffer allocation retain the bounds described in the desktop ledger.
 
 Revision 51 stair exclusion: see [revision51-stair-exclusion.md](revision51-stair-exclusion.md) for shared movement/spawn gates, adjacent/deferred arrivals, finite Mercuria flood costs, legacy behavior and verification scope.

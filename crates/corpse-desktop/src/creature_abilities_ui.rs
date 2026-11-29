@@ -1031,6 +1031,18 @@ fn text(r: &Run, a: &Actor, compact: bool) -> String {
                 continue;
             }
             actions |= !e.passive;
+            if id == "enemy:beast:bloodmancy" && corpse_core::monster_spells::split_hemomancer(r) {
+                use corpse_core::monster_spells::{BLOOD_WREST_READY, HEMOMANCER_COOLDOWN, HEMOPHILIA_READY};
+                for (effect, key) in [
+                    ("Blood Wrest: pulls prey one tile", BLOOD_WREST_READY),
+                    ("Hemophilia: inflicts Hemophilia for 20 turns", HEMOPHILIA_READY),
+                ] {
+                    let remaining = (condition(source, key) - r.tick).max(0.);
+                    let wait = if remaining > 0. { format!(" · ready in {}", turns(remaining)) } else { String::new() };
+                    parts.push(format!("{effect} · 8 NRG · clear shot, no range limit · {HEMOMANCER_COOLDOWN}-turn cooldown{wait}."));
+                }
+                continue;
+            }
             parts.push(if id == "enemy:beast:fast" && r.simulation_revision.value_or(29.)>=52. {
                 "Fast: can move two tiles per action, or move once then attack. This is not Haste.".into()
             } else if id == "enemy:beast:fungal-gas" && r.simulation_revision.value_or(29.) >= 52. {

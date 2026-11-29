@@ -127,6 +127,12 @@ mod tests {
         let replay=crate::replay::ReplaySession::create(record,false).unwrap();
         assert_eq!(replay.engine.run.ground,r.ground);
         assert!(current(&replay.engine.run));
+        assert!(crate::monster_spells::split_hemomancer(&replay.engine.run));
+        let mut old_record = crate::replay::ReplayRecord::from_run(&r);
+        old_record.hemomancer_split_birth = crate::Field::Missing;
+        let old_replay = crate::replay::ReplaySession::create(old_record, false).unwrap();
+        assert!(current(&old_replay.engine.run));
+        assert!(!crate::monster_spells::split_hemomancer(&old_replay.engine.run));
         let prior=startup::create_avatar_run_previous_cycle("0-5-11:apollyon-birth-proof").unwrap();
         assert!(!current(&prior)); assert_eq!(prior.floors[1].depth,3.);
         assert_eq!(fast_mode::maximum_display_depth(&prior),20);
