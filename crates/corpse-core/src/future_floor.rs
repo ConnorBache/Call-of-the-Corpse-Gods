@@ -101,6 +101,7 @@ pub fn restore(r:&mut Run)->Result<bool,String>{
     next.loot_redesign_birth=r.loot_redesign_birth.clone();
     next.encounter_cycle_birth=r.encounter_cycle_birth.clone();
     next.apollyon_route_birth=r.apollyon_route_birth.clone();
+    next.enemy_energy_v1=r.enemy_energy_v1.clone();
     next.apollyon_ending=r.apollyon_ending.clone();
     next.beckoning_rules_from=r.beckoning_rules_from.clone();
     next.riptide_rally_from=r.riptide_rally_from.clone();

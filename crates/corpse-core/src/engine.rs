@@ -3143,6 +3143,7 @@ fn attack_base_with_accuracy(
     crate::divine_combat::heal_melee_damage_from(r, &a, Some(&b), actual_hp_damage, melee);
     if n > 0.0
         && actor(r, aid).is_some_and(|a| a.hp > 0.0)
+        && !crate::enemy_traits::suppress_chomper_energy(r, &a)
         && a.abilities.iter().any(|id| id == "enemy:pale:lifesteal")
         && !crate::divine_combat::healing_suppressed(r, &a)
         && enemy_spend(r, aid, 8.0)
@@ -3159,6 +3160,7 @@ fn attack_base_with_accuracy(
     if !secondary
         && actor(r, aid).is_some_and(|a| a.hp > 0.0)
         && actor(r, bid).is_some_and(|a| !a.dead.value_or(false))
+        && !crate::enemy_traits::suppress_chomper_energy(r, &a)
         && a.abilities.iter().any(|id| id == "enemy:pale:bite-repeat")
         && enemy_spend(r, aid, 8.0)
     {

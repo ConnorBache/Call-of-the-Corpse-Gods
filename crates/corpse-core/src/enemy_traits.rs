@@ -290,3 +290,42 @@ pub fn normalize_presentation(a: &mut Actor) -> bool {
     }
     changed
 }
+
+/// This rule is fixed at birth so older seeded combat recordings remain exact.
+pub fn enemy_energy_v1(r:&crate::Run)->bool {
+    crate::apollyon::current(r) && r.enemy_energy_v1==crate::Field::Value(true)
+}
+fn standard_chomper(a:&Actor)->bool {
+    match a.creature_kind.as_ref().map(|s|base_name(s)) {
+        Some("pale:Biter")=>true,
+        Some("pale:Greater Biter")=>false,
+        _=>crate::revision50_creature_identity::legacy_name(base_name(&a.name))=="Pale Biter",
+    }
+}
+pub(crate) fn suppress_chomper_energy(r:&crate::Run,a:&Actor)->bool {
+    enemy_energy_v1(r) && standard_chomper(a)
+}
+pub(crate) fn remove_chomper_energy_abilities(a:&mut Actor) {
+    if !standard_chomper(a) {return;}
+    // Materialize intrinsic passives, then remove the paid pair so that the
+    // live inspector and AI cannot re-infer them from the archetype.
+    initialize_enemy_traits_revision(a,52.);
+    a.abilities.retain(|s|!matches!(s.as_str(),"enemy:pale:bite-repeat"|"enemy:pale:lifesteal"));
+    a.conditions.insert("maxAbilityCost".into(),maximum_cost(a));
+}
+#[cfg(test)]
+#[test]
+fn plain_chomper_keeps_gas_immunity_without_affecting_greater_chompers() {
+    let mut plain=crate::population::create_actor_revision("pale:Biter",1.,0.,0.,false,52.).unwrap();
+    let mut greater=crate::population::create_actor_revision("pale:Greater Biter",2.,0.,0.,false,52.).unwrap();
+    let before=enemy_traits(&greater);
+    assert_eq!(maximum_cost(&plain),8.);
+    remove_chomper_energy_abilities(&mut plain);
+    initialize_enemy_traits_revision(&mut plain,52.);
+    assert!(has_enemy_ability(&plain,"enemy:pale:gas-immunity"));
+    assert_eq!(maximum_cost(&plain),0.);
+    assert_eq!(enemy_traits(&plain),["enemy:pale:gas-immunity"]);
+    remove_chomper_energy_abilities(&mut greater);
+    assert_eq!(enemy_traits(&greater),before);
+    assert_eq!(maximum_cost(&greater),8.);
+}

@@ -535,6 +535,9 @@ pub fn enemy_action_options(
             if crate::events::enabled(r) {
                 crate::animation_enemy::mark(r,&child,if twins {"E64"}else{"E63"},"membrane-ivory",crate::events::Stage::Special);
             }
+            if crate::enemy_traits::enemy_energy_v1(r) {
+                crate::enemy_traits::remove_chomper_energy_abilities(&mut child);
+            }
             r.actors_at_mut(r.depth).push(child);
             if !crate::events::enabled(r) { crate::events::actor_event(
                 r,

@@ -233,8 +233,12 @@ pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
     Ok(true)
 }
 /// One stable lowest-health-ratio scan with source actor-ID tie ordering.
+pub fn dryad_heal_cooldown(r: &Run) -> u8 {
+    if crate::enemy_traits::enemy_energy_v1(r) { 5 } else { 2 }
+}
 pub fn heal_others(r: &mut Run, id: f64) -> Result<bool, String> {
     let a = actor(r, id).ok_or("Dryad missing")?.clone();
+    let cooldown=f64::from(dryad_heal_cooldown(r));
     if r.tick < condition(&a, "monsterHealReadyAt")
         || (crate::dreamwalking::enabled(r) && crate::dreamwalking::is_body(&a))
     {
@@ -277,7 +281,7 @@ pub fn heal_others(r: &mut Run, id: f64) -> Result<bool, String> {
             crate::events::decorate(serial,"E17","line-grow",end.clone(),"#40ff60",Some((&a).into()));
         }
         if landed.actor_id!=Some(b.id) {
-            let ready=r.tick+2.;actor_mut_trusted(r,id).unwrap().conditions.insert("monsterHealReadyAt".into(),ready);
+            let ready=r.tick+cooldown;actor_mut_trusted(r,id).unwrap().conditions.insert("monsterHealReadyAt".into(),ready);
             // A paid route miss still casts; the successful branch names the healed ally.
             crate::monster_horn::report_cast(r, &a, &b, "Healing Grove");
             return Ok(true);
@@ -294,7 +298,7 @@ pub fn heal_others(r: &mut Run, id: f64) -> Result<bool, String> {
     actor_mut_trusted(r, id)
         .unwrap()
         .conditions
-        .insert("monsterHealReadyAt".into(), tick + 2.0);
+        .insert("monsterHealReadyAt".into(), tick + cooldown);
     let b = actor(r, b.id).unwrap_or(&b).clone();
     if r.simulation_revision.value_or(29.) < 52. {
         report(r, &a, &b, "restores an injured companion.");
@@ -311,6 +315,36 @@ pub fn heal_others(r: &mut Run, id: f64) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dryad_five_turn_cooldown_preserves_heal_and_energy() {
+        let mut r: Run = serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        r.simulation_revision=52.0.into();
+        r.apollyon_route_birth=true.into();
+        assert_eq!(dryad_heal_cooldown(&r),2);
+        r.enemy_energy_v1=true.into();
+        r.player.hp=10.;r.player.max_hp=100.;
+        r.player.x=12.;r.player.y=10.;r.player.conditions.clear();
+        let f=r.floor_mut().unwrap();
+        f.tiles.fill("floor".into());f.lights.fill(100.);f.doors=crate::Field::Missing;
+        f.portals=crate::Field::Missing;f.non_euclidean=crate::Field::Missing;
+        let d=r.depth;
+        r.actors_at_mut(d).clear();
+        let mut a=crate::population::create_actor_revision("dryad",900.,10.,10.,false,52.).unwrap();
+        a.state="ally".into();
+        let energy=a.energy;
+        r.actors_at_mut(d).push(a);
+        let t=r.tick;
+        assert!(heal_others(&mut r,900.).unwrap());
+        assert_eq!(r.player.hp,35.);
+        assert_eq!(actor(&r,900.).unwrap().energy,energy-5.);
+        assert_eq!(condition(actor(&r,900.).unwrap(),"monsterHealReadyAt"),t+5.);
+        r.tick=t+4.;
+        assert!(!heal_others(&mut r,900.).unwrap());
+        assert_eq!(actor(&r,900.).unwrap().energy,energy-5.);
+        r.tick=t+5.;
+        assert!(heal_others(&mut r,900.).unwrap());
+        assert_eq!(r.player.hp,60.);
+    }
     #[test]
     fn dream_plane_dryad_heals_only_a_native_endpoint() {
         let mut r: Run = serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();

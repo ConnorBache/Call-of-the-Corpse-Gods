@@ -1788,6 +1788,8 @@ pub struct Run {
     pub encounter_cycle_birth: Field<bool>,
     #[serde(rename = "apollyonRouteBirth", default, skip_serializing_if = "Field::is_missing")]
     pub apollyon_route_birth: Field<bool>,
+    #[serde(rename = "enemyEnergyV1", default, skip_serializing_if = "Field::is_missing")]
+    pub enemy_energy_v1: Field<bool>,
     #[serde(rename = "apollyonEnding", default, skip_serializing_if = "Field::is_missing")]
     pub apollyon_ending: Field<crate::apollyon::Ending>,
     #[serde(rename = "beckoningRulesFrom", default, skip_serializing_if = "Field::is_missing")]

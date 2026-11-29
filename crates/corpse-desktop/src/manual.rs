@@ -99,6 +99,7 @@ pub struct Manual {
     simulation_revision: f64,
     compressed_depths: bool,
     death_gas: bool,
+    pub enemy_energy_v1: bool,
     pub catalog: Catalog,
     pub depth: usize,
     ordered_ids: Vec<String>,
@@ -130,6 +131,7 @@ impl Manual {
             simulation_revision: 52.,
             compressed_depths: true,
             death_gas: false,
+            enemy_energy_v1: true,
             catalog,
             depth: 0,
             ordered_ids,
@@ -293,6 +295,15 @@ impl Manual {
             p.prose_contrast_outline = false;
             return;
         };
+        if self.enemy_energy_v1 && entry.id=="pale:Biter" {
+            entry.mechanics.retain(|m|!matches!(m.name.as_str(),"Bite Again"|"Drink Life"));
+        }
+        if self.enemy_energy_v1 && entry.id=="dryad" {
+            if let Some(m)=entry.mechanics.iter_mut().find(|m|m.name=="Healing Grove") {
+                m.text=effect_ranges::DRYAD_FIVE.into();
+            }
+        }
+
         if !self.unlocked(&entry.id) {
             paint_footer(p,ink);
             self.paint_storage_error(p,ink);

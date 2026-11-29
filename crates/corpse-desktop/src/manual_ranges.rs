@@ -4,6 +4,8 @@ use super::{Entry, Mechanic};
 
 /// O(M) fixed-name comparisons for M mechanics; output is borrowed static prose.
 /// The caller lays it out with the existing page metrics, never edits the catalog.
+pub(super) const DRYAD_FIVE: &str = "Heals a visible wounded ally within 6 tiles; 5-turn cooldown.";
+
 pub(super) fn page_text<'a>(entry: &Entry, mechanic: &'a Mechanic) -> &'a str {
     range_override(entry, mechanic).unwrap_or(&mechanic.text)
 }
@@ -11,7 +13,7 @@ pub(super) fn page_text<'a>(entry: &Entry, mechanic: &'a Mechanic) -> &'a str {
 fn range_override(entry: &Entry, mechanic: &Mechanic) -> Option<&'static str> {
     Some(match (entry.id.as_str(), mechanic.name.as_str()) {
         ("bastidion", "Fungal gas") => "Emits hallucinogenic gas. Roots grow 1 tile every 3 turns toward visible corpses within 10 tiles. Connected corpses increase the gas and stay dead.",
-        ("dryad", "Healing Grove") => "Heals a visible wounded ally within 6 tiles; 2-turn cooldown.",
+        ("dryad", "Healing Grove") if mechanic.text != DRYAD_FIVE => "Heals a visible wounded ally within 6 tiles; 2-turn cooldown.",
         (id, "Ruin Pulse") if id.starts_with("zillennia:") => "Hits friends and foes in sight within 3 tiles. 3-turn cooldown.",
         (id, "Mouth of Silence") if id.starts_with("zillennia:") => "Blocks new energy-paid abilities of foes in sight within 3 tiles.",
         (id, "Darkness Aura") if id.starts_with("zillennia:") => "Darkens ground within 9 orthogonal steps; walls block it.",

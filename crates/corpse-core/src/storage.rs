@@ -184,6 +184,9 @@ pub fn validate(run: &Run) -> Result<()> {
     crate::loot_redesign::validate(run).map_err(StorageError)?;
     crate::encounter_cycle::validate(run).map_err(StorageError)?;
     crate::apollyon::validate(run).map_err(StorageError)?;
+    if !run.enemy_energy_v1.is_missing() && !crate::enemy_traits::enemy_energy_v1(run) {
+        return Err(StorageError("Invalid enemy energy birth policy".into()));
+    }
     crate::apollyon_features::validate(run).map_err(StorageError)?;
     crate::soul_stone::validate(run).map_err(StorageError)?;
     crate::beckoning_rules::validate(run).map_err(StorageError)?;

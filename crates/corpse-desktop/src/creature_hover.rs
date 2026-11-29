@@ -222,8 +222,9 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
             "enemy:beast:aquatic" if set.contains("enemy:beast:ichor-bound") => continue,
             "enemy:beast:aquatic" => "Water-bound.".into(),
             "enemy:beast:ichor-bound" => "Ichor-bound.".into(),
-            "enemy:beast:dryad" => format!("Heals the ally at lowest HP% for {} of the Dryad’s max HP · clear shot, 6 tiles · 5 NRG · 2t cooldown{}.",
-                percent(balance52::local_amount(r, a, "monsterHealAmount", 25.), a.max_hp), ready(r, a, "monsterHealReadyAt")),
+            "enemy:beast:dryad" => format!("Heals the ally at lowest HP% for {} of the Dryad’s max HP · clear shot, 6 tiles · 5 NRG · {}t cooldown{}.",
+                percent(balance52::local_amount(r, a, "monsterHealAmount", 25.), a.max_hp),
+                corpse_core::monster_spells::dryad_heal_cooldown(r), ready(r, a, "monsterHealReadyAt")),
             "enemy:beast:beckon" => "Beckons prey past 4 tiles onto a clear tile 2 away · 12 NRG · 3t shared cooldown.".into(),
             "enemy:beast:wall-seal" => if c(a, "raisedWallExpires") > r.tick {
                 format!("Walls off prey within 5 tiles · 15 NRG · 3t shared cooldown · wall lasts {}t more.", c(a, "raisedWallExpires") - r.tick)

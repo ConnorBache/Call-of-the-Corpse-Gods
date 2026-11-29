@@ -3028,6 +3028,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                 Screen::Manual => {
                     let manual_run=if previous==Screen::ReplayGame {replays.session.as_ref().map(|s|&s.engine.run)} else {run.as_ref().map(|e|&e.run)};
                     manual.set_compressed_depths(manual_run.is_some_and(|r| corpse_core::fast_mode::maximum_display_depth(r)==20));
+                    manual.enemy_energy_v1=manual_run.is_none_or(corpse_core::enemy_traits::enemy_energy_v1);
                     manual.set_death_gas(!matches!(previous, Screen::Game | Screen::ReplayGame)
                         || manual_run.is_none_or(corpse_core::death_gas_rules::current));
                     manual.set_simulation_revision(manual_simulation_revision(previous,
