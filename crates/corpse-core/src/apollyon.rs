@@ -131,6 +131,11 @@ mod tests {
         let mut old_record = crate::replay::ReplayRecord::from_run(&r);
         assert!(crate::enemy_traits::gasser_cooldown_enabled(&replay.engine.run));
         assert!(crate::monster_ruin::child_ruin_enabled(&replay.engine.run));
+        assert!(crate::enemy_traits::plain_spitter_enabled(&replay.engine.run));
+        old_record.pale_spitter_plain_birth = crate::Field::Missing;
+        let previous_replay = crate::replay::ReplaySession::create(old_record.clone(), false).unwrap();
+        assert!(crate::monster_ruin::child_ruin_enabled(&previous_replay.engine.run));
+        assert!(!crate::enemy_traits::plain_spitter_enabled(&previous_replay.engine.run));
         old_record.child_ruin_birth = crate::Field::Missing;
         let previous_replay = crate::replay::ReplaySession::create(old_record.clone(), false).unwrap();
         assert!(crate::enemy_traits::gasser_cooldown_enabled(&previous_replay.engine.run));

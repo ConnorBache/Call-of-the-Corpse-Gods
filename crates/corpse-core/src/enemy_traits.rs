@@ -314,6 +314,31 @@ pub fn forceful_exhalation_cooldown(r: &crate::Run, a: &Actor) -> Option<u8> {
     standard.then_some(PALE_GASSER_COOLDOWN)
 }
 
+pub fn plain_spitter_enabled(r: &crate::Run) -> bool {
+    crate::monster_ruin::child_ruin_enabled(r) && r.pale_spitter_plain_birth == crate::Field::Value(true)
+}
+
+pub(crate) fn suppress_spitter_gas_shot(r: &crate::Run, a: &Actor) -> bool {
+    plain_spitter_enabled(r) && match a.creature_kind.as_ref().map(|s| base_name(s)) {
+        Some("pale:Spitter") => true,
+        Some("pale:Greater Spitter") => false,
+        _ => crate::revision50_creature_identity::legacy_name(base_name(&a.name)) == "Pale Spitter",
+    }
+}
+
+pub(crate) fn apply_pale_birth_rules(r: &crate::Run, a: &mut Actor) {
+    if enemy_energy_v1(r) {
+        remove_chomper_energy_abilities(a);
+    }
+    if suppress_spitter_gas_shot(r, a) {
+        // Materialize intrinsic traits first, preventing delayed inference from
+        // restoring the cut trait in the inspector or during an AI action.
+        initialize_enemy_traits_revision(a, 52.);
+        a.abilities.retain(|s| s != "enemy:pale:gas-shot");
+        a.conditions.insert("maxAbilityCost".into(), maximum_cost(a));
+    }
+}
+
 fn standard_chomper(a:&Actor)->bool {
     match a.creature_kind.as_ref().map(|s|base_name(s)) {
         Some("pale:Biter")=>true,

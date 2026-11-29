@@ -91,6 +91,7 @@ fn clone_anchor_state(run:&Run)->Run {
             hemomancer_split_birth: run.hemomancer_split_birth.clone(),
             gasser_cooldown_birth: run.gasser_cooldown_birth.clone(),
             child_ruin_birth: run.child_ruin_birth.clone(),
+            pale_spitter_plain_birth: run.pale_spitter_plain_birth.clone(),
             apollyon_ending: run.apollyon_ending.clone(),
             beckoning_rules_from: Default::default(),
             riptide_rally_from: Default::default(),

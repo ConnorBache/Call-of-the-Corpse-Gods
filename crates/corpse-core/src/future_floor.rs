@@ -105,6 +105,7 @@ pub fn restore(r:&mut Run)->Result<bool,String>{
     next.hemomancer_split_birth = r.hemomancer_split_birth.clone();
     next.gasser_cooldown_birth = r.gasser_cooldown_birth.clone();
     next.child_ruin_birth = r.child_ruin_birth.clone();
+    next.pale_spitter_plain_birth = r.pale_spitter_plain_birth.clone();
     next.apollyon_ending=r.apollyon_ending.clone();
     next.beckoning_rules_from=r.beckoning_rules_from.clone();
     next.riptide_rally_from=r.riptide_rally_from.clone();

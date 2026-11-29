@@ -425,7 +425,10 @@ pub fn enemy_action_options(
             .unwrap()
             .conditions
             .insert("rangedRecovery".into(), 1.0);
-        if a.abilities.iter().any(|id| id == "enemy:pale:gas-shot") && enemy_spend(r, id, 10.0) {
+        if !crate::enemy_traits::suppress_spitter_gas_shot(r, &a)
+            && a.abilities.iter().any(|id| id == "enemy:pale:gas-shot")
+            && enemy_spend(r, id, 10.0)
+        {
             if range>12.{return Ok(true)}
             let i = if r.simulation_revision.value_or(29.)>=36.{landing.y as usize*r.floor().unwrap().width()+landing.x as usize}else{b.y as usize*r.floor().unwrap().width()+b.x as usize};
             crate::environment::add_gas(
@@ -544,9 +547,7 @@ pub fn enemy_action_options(
             if crate::events::enabled(r) {
                 crate::animation_enemy::mark(r,&child,if twins {"E64"}else{"E63"},"membrane-ivory",crate::events::Stage::Special);
             }
-            if crate::enemy_traits::enemy_energy_v1(r) {
-                crate::enemy_traits::remove_chomper_energy_abilities(&mut child);
-            }
+            crate::enemy_traits::apply_pale_birth_rules(r, &mut child);
             r.actors_at_mut(r.depth).push(child);
             if !crate::events::enabled(r) { crate::events::actor_event(
                 r,
@@ -811,5 +812,55 @@ mod pale_gasser_tests {
                 assert_eq!(actor(&r, 900.).unwrap().energy, 30.);
             }
         }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn plain_spitter_keeps_free_spit_and_recovery_but_not_paid_gas() {
+    use crate::engine::actor;
+    let mut r: crate::Run = serde_json::from_str(
+        include_str!("../../../fixtures/avatar-room-v1.json"),
+    ).unwrap();
+    r.simulation_revision = 52.0.into();
+    r.apollyon_route_birth = true.into();
+    r.enemy_energy_v1 = true.into();
+    r.hemomancer_split_birth = true.into();
+    r.gasser_cooldown_birth = true.into();
+    r.child_ruin_birth = true.into();
+    r.pale_spitter_plain_birth = true.into();
+    r.player.x = 15.;
+    r.player.y = 10.;
+    r.player.conditions.clear();
+    let f = r.floor_mut().unwrap();
+    f.tiles.fill("floor".into());
+    f.lights.fill(100.);
+    f.doors = crate::Field::Missing;
+    f.portals = crate::Field::Missing;
+    f.non_euclidean = crate::Field::Missing;
+    let cell = 10 * f.width() + 15;
+    let d = r.depth;
+    r.actors_at_mut(d).clear();
+    let p = r.player.id;
+    for (species, current, gas) in [
+        ("pale:Spitter", true, false),
+        ("pale:Spitter", false, true),
+        ("pale:Greater Spitter", true, true),
+    ] {
+        let mut run = r.clone();
+        if !current { run.pale_spitter_plain_birth = crate::Field::Missing; }
+        let mut a = crate::population::create_actor_revision(species, 900., 10., 10., false, 52.).unwrap();
+        a.state = "hunting".into();
+        a.energy = 50.;
+        crate::enemy_traits::apply_pale_birth_rules(&run, &mut a);
+        assert!(crate::enemy_traits::has_enemy_ability(&a, "enemy:pale:spit"));
+        assert!(crate::enemy_traits::has_enemy_ability(&a, "enemy:pale:gas-immunity"));
+        assert_eq!(crate::enemy_traits::has_enemy_ability(&a, "enemy:pale:gas-shot"), gas);
+        run.actors_at_mut(d).push(a);
+        assert!(enemy_action_options(&mut run, 900., p, false).unwrap());
+        let a = actor(&run, 900.).unwrap();
+        assert_eq!(condition(a, "rangedRecovery"), 1.);
+        assert_eq!(a.energy, if gas { 40. } else { 50. });
+        assert_eq!(crate::animation_enemy::gas_cell(&run, cell).0, if gas { Some("caustic") } else { None });
     }
 }
