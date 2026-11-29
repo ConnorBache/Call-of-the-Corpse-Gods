@@ -102,6 +102,7 @@ pub struct Manual {
     pub enemy_energy_v1: bool,
     pub split_hemomancer: bool,
     pub gasser_cooldown: bool,
+    pub child_ruin: bool,
     pub catalog: Catalog,
     pub depth: usize,
     ordered_ids: Vec<String>,
@@ -136,6 +137,7 @@ impl Manual {
             enemy_energy_v1: true,
             split_hemomancer: true,
             gasser_cooldown: true,
+            child_ruin: true,
             catalog,
             depth: 0,
             ordered_ids,
@@ -312,6 +314,11 @@ impl Manual {
             if let Some(m) = entry.mechanics.iter_mut().find(|m| m.name == "Forceful Exhalation") {
                 m.text = format!("Exhales an extra cloud of caustic gas. {}-turn cooldown.",
                     corpse_core::enemy_traits::PALE_GASSER_COOLDOWN);
+            }
+        }
+        if self.child_ruin && entry.id == "zillennia:child" {
+            if let Some(m) = entry.mechanics.iter_mut().find(|m| m.name == "Ruin Pulse") {
+                m.text = effect_ranges::CHILD_RUIN.into();
             }
         }
         if self.split_hemomancer && entry.id == "hemogoblin-bloodmancer" {

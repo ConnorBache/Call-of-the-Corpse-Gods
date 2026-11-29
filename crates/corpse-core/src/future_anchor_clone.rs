@@ -90,6 +90,7 @@ fn clone_anchor_state(run:&Run)->Run {
             enemy_energy_v1: run.enemy_energy_v1.clone(),
             hemomancer_split_birth: run.hemomancer_split_birth.clone(),
             gasser_cooldown_birth: run.gasser_cooldown_birth.clone(),
+            child_ruin_birth: run.child_ruin_birth.clone(),
             apollyon_ending: run.apollyon_ending.clone(),
             beckoning_rules_from: Default::default(),
             riptide_rally_from: Default::default(),

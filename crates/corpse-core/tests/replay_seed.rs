@@ -43,6 +43,7 @@ fn record(seed: &str, mode: &str) -> ReplayRecord {
         enemy_energy_v1: Field::Missing,
         hemomancer_split_birth: Field::Missing,
         gasser_cooldown_birth: Field::Missing,
+        child_ruin_birth: Field::Missing,
         combat_pack_rules_from: Field::Missing,
         river_on_stone_from: Field::Missing,
         potion_retirements_from: Field::Missing,

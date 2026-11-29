@@ -324,6 +324,7 @@ fn validate_supported_for(r: &Run, pending_falls: &[f64]) -> Result<(), EngineEr
                     "riptideY",
                     "silenced",
                     "auraSilenced",
+                    crate::monster_ruin::NEGATED_UNTIL,
                     "pelianUsed",
                     "bloodWeaponReady",
                     "beatToDeathHits",
@@ -422,6 +423,7 @@ fn validate_supported_for(r: &Run, pending_falls: &[f64]) -> Result<(), EngineEr
                     "offhandOffenseMultiplier",
                     "rangedRecovery",
                     "beastCooldown",
+                    "childRuinReadyAt",
                     "laserCharge",
                     "raisedWallPlane",
                     "raisedWallIndex",
@@ -1758,7 +1760,7 @@ pub(crate) fn fast_followup(r: &mut Run, id: f64, before: &Actor, cache: &mut Pa
 
 /// One complete NPC action. Normal-only upkeep/rest stays outside bonus actions;
 /// Fast adds at most one move-or-melee follow-up, never another full turn.
-fn surprise_response_blocked(r:&Run,a:&Actor)->bool {
+pub(crate) fn surprise_response_blocked(r:&Run,a:&Actor)->bool {
     r.simulation_revision.value_or(29.)>=52. && !a.dead.value_or(false) && a.hp>0. && a.conditions.get("monsterSurprisedThrough").is_some_and(|until|*until>=r.tick)
 }
 fn mark_player_surprise(r:&mut Run,source:Option<&Actor>,before:&Actor){

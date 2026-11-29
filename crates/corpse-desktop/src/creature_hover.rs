@@ -137,8 +137,15 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
             }
             "enemy:beast:ruin-pulse" => {
                 let dmg = corpse_core::monster_ruin::ruin_damage_revision(a, revision);
-                format!("Ruin Pulse: {} HP to anyone in sight within 3 tiles · 20 NRG · 3t cooldown.",
-                    pct(packet(r, dmg, "attack", false)))
+                use corpse_core::monster_ruin::{CHILD_RUIN_COOLDOWN, CHILD_RUIN_NEGATED, child_ruin, ruin_cooldown_remaining};
+                let hp = pct(packet(r, dmg, "attack", false));
+                if child_ruin(r, a) {
+                    let wait = ruin_cooldown_remaining(r, a);
+                    let ready = if wait > 0. { format!(" · ready in {wait}t") } else { String::new() };
+                    format!("Ruin Pulse: {hp} HP + Negated {}t to anyone in sight within 3 tiles · 20 NRG · {CHILD_RUIN_COOLDOWN}t cooldown{ready}.", duration(CHILD_RUIN_NEGATED))
+                } else {
+                    format!("Ruin Pulse: {hp} HP to anyone in sight within 3 tiles · 20 NRG · 3t cooldown.")
+                }
             }
             "enemy:beast:silence-aura" => "Silences new paid abilities within 3 tiles in sight.".into(),
             "enemy:beast:darkness-aura" => "Darkness aura fades over 10 tiles; walls block it.".into(),

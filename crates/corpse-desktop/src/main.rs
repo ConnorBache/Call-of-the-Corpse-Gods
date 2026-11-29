@@ -3031,6 +3031,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                     manual.enemy_energy_v1=manual_run.is_none_or(corpse_core::enemy_traits::enemy_energy_v1);
                     manual.split_hemomancer=manual_run.is_none_or(corpse_core::monster_spells::split_hemomancer);
                     manual.gasser_cooldown=manual_run.is_none_or(corpse_core::enemy_traits::gasser_cooldown_enabled);
+                    manual.child_ruin=manual_run.is_none_or(corpse_core::monster_ruin::child_ruin_enabled);
                     manual.set_death_gas(!matches!(previous, Screen::Game | Screen::ReplayGame)
                         || manual_run.is_none_or(corpse_core::death_gas_rules::current));
                     manual.set_simulation_revision(manual_simulation_revision(previous,

@@ -1172,6 +1172,7 @@ pub fn ability_negated(r: &Run, target: &Actor) -> bool {
 }
 pub fn energy_activation_silenced(r: &Run, target: &Actor) -> bool {
     crate::engine::condition(target, "silenced") > 0.0
+        || crate::monster_ruin::negated_turns(r, target) > 0.
         || std::iter::once(&r.player)
             .chain(r.actors_at(r.depth))
             .any(|source| {

@@ -90,7 +90,7 @@ fn cleanse(r:&mut Run,id:f64) {
     }
     crate::revision50_control_amulets::break_roots(r,id);
     let a=engine::actor_mut_trusted(r,id).unwrap();
-    for key in ["poisoned","slowed","hemophilia","bleeding","paralyzed","confused","hallucinating","weakened","unlucky","distracted","envenomed","venomTurns","silenced","riptide","disoriented","screamWeakened","gasVulnerableTicks","grabbed","stuck",crate::revision50_control_amulets::DISCORD,crate::revision50_amulet_effects::ACID_TURNS] {
+    for key in ["poisoned","slowed","hemophilia","bleeding","paralyzed","confused","hallucinating","weakened","unlucky","distracted","envenomed","venomTurns","silenced",crate::monster_ruin::NEGATED_UNTIL,"riptide","disoriented","screamWeakened","gasVulnerableTicks","grabbed","stuck",crate::revision50_control_amulets::DISCORD,crate::revision50_amulet_effects::ACID_TURNS] {
         a.conditions.shift_remove(key);a.conditions.shift_remove(&format!("{key}Fresh"));
     }
     for key in ["poisonSourceId","slowSourceId","hemophiliaSourceId","bleedSourceId","disorientedPenalty","screamPenalty","gasVulnerable","grabbedBy","venomSourceId",crate::revision50_amulet_effects::POISON_DAMAGE,crate::revision50_amulet_effects::ACID_PENALTY] {a.conditions.shift_remove(key);}

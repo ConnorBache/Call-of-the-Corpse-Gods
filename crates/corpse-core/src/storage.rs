@@ -193,6 +193,9 @@ pub fn validate(run: &Run) -> Result<()> {
     if !run.gasser_cooldown_birth.is_missing() && !crate::enemy_traits::gasser_cooldown_enabled(run) {
         return Err(StorageError("Invalid Pale Gasser birth policy".into()));
     }
+    if !run.child_ruin_birth.is_missing() && !crate::monster_ruin::child_ruin_enabled(run) {
+        return Err(StorageError("Invalid Child Zillennia birth policy".into()));
+    }
     crate::apollyon_features::validate(run).map_err(StorageError)?;
     crate::soul_stone::validate(run).map_err(StorageError)?;
     crate::beckoning_rules::validate(run).map_err(StorageError)?;

@@ -45,12 +45,56 @@ pub fn ruin_damage_revision(a: &Actor, revision: f64) -> f64 {
     }
     ruin_damage(a)
 }
+pub const CHILD_RUIN_COOLDOWN: u8 = 10;
+pub const CHILD_RUIN_NEGATED: f64 = 5.;
+pub const NEGATED_UNTIL: &str = "ruinNegatedUntil";
+const CHILD_RUIN_READY: &str = "childRuinReadyAt";
+
+pub fn child_ruin_enabled(r: &Run) -> bool {
+    crate::enemy_traits::gasser_cooldown_enabled(r) && r.child_ruin_birth == crate::Field::Value(true)
+}
+pub fn child_ruin(r: &Run, a: &Actor) -> bool {
+    child_ruin_enabled(r) && a.zillennia_quality.as_ref().is_some_and(|q| q == "child")
+}
+pub fn negated_turns(r: &Run, a: &Actor) -> f64 {
+    (condition(a, NEGATED_UNTIL) - r.tick).max(0.)
+}
+pub fn ruin_cooldown_remaining(r: &Run, a: &Actor) -> f64 {
+    if child_ruin(r, a) {
+        (condition(a, CHILD_RUIN_READY) - r.tick).max(0.)
+    } else {
+        condition(a, "beastCooldown")
+    }
+}
+
+/// The pulse inflicts the status through armor, but still respects the same
+/// protected bodies, planes and spell-interaction gates as the damage packet.
+fn negate_hit(r: &mut Run, source: &Actor, target: f64) {
+    let Some(a) = actor(r, target) else { return };
+    if a.dead.value_or(false) || a.hp <= 0.
+        || (target == r.player.id && crate::engine::surprise_response_blocked(r, source))
+        || crate::revision50_terrain::is_soldier(a)
+        || crate::ahvamitt::is_actor(a)
+        || a.abilities.iter().any(|id| id == "enemy:beast:sphinx")
+        || !crate::dreamwalking::same_plane(r, source, a)
+        || crate::revision50_combat::oblivious_blocks(r, a, Some(source))
+        || crate::revision50::duel_blocks(r, source, a)
+    {
+        return;
+    }
+    let until = r.tick + crate::monster_statuses::status_duration(r, a, CHILD_RUIN_NEGATED);
+    let until = until.max(condition(a, NEGATED_UNTIL));
+    if let Some(a) = actor_mut_trusted(r, target) {
+        a.conditions.insert(NEGATED_UNTIL.into(), until);
+    }
+}
+
 pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String> {
     let a = actor(r, id).ok_or("Ruin caster missing")?.clone();
     let b = actor(r, target).ok_or("Ruin target missing")?.clone();
     if !a.abilities.iter().any(|s| s == "enemy:beast:ruin-pulse")
         || crate::portals::actor_distance(r, &a, &b) > 3.0
-        || condition(&a, "beastCooldown") != 0.0
+        || ruin_cooldown_remaining(r, &a) != 0.0
         || !crate::monster_horn::spell_spend(r, id, 20.0)
     {
         return Ok(false);
@@ -59,6 +103,7 @@ pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
     // O(N*(portal distance+LOS)) on a successful cast, no RNG or geometry writes.
     crate::animation_enemy::wave(r,&a,"E51",false,Some(3.),true,false);
         let wave_action=crate::events::current_action();
+    let child = child_ruin(r, &a);
     // O(A * (A + LOS + damage)), stable source array snapshot, no target RNG.
     let ids: Vec<f64> = std::iter::once(&r.player)
         .chain(r.actors_at(r.depth))
@@ -89,14 +134,17 @@ pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
                     false,
                 )
                 .map_err(|e| e.0)?;
+                if child { negate_hit(r, &a, victim); }
                 if crate::events::damage_count(victim)>packets {
                     crate::animation_enemy::mark(r,&v,"E51","puncture-violet",crate::events::Stage::Health);
                 }
             }
         }
     }
+    let ready_at = r.tick + f64::from(CHILD_RUIN_COOLDOWN);
     if let Some(a) = actor_mut_trusted(r, id) {
-        a.conditions.insert("beastCooldown".into(), 3.0);
+        if child { a.conditions.insert(CHILD_RUIN_READY.into(), ready_at); }
+        else { a.conditions.insert("beastCooldown".into(), 3.0); }
     }
     let a = actor(r, id).unwrap_or(&a).clone();
     if !crate::events::enabled(r) {crate::events::actor_event(r, &a, "burst", "Ruin pulse", None, None);}
@@ -110,6 +158,82 @@ pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn child_ruin_negates_both_sides_and_uses_ten_normal_turns() {
+        let mut r: Run = serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        r.simulation_revision = 52.0.into();
+        r.apollyon_route_birth = true.into();
+        r.enemy_energy_v1 = true.into();
+        r.hemomancer_split_birth = true.into();
+        r.gasser_cooldown_birth = true.into();
+        r.child_ruin_birth = true.into();
+        r.combat_pack_rules_from = 0usize.into();
+        r.player.x = 12.;
+        r.player.y = 10.;
+        r.player.hp = 110.;
+        r.player.max_hp = 110.;
+        r.player.conditions.clear();
+        r.player.abilities = vec!["lichor-blood-letting".into()];
+        r.inventory.clear();
+        r.offers.clear();
+        let f = r.floor_mut().unwrap();
+        f.tiles.fill("floor".into());
+        f.lights.fill(100.);
+        f.doors = crate::Field::Missing;
+        f.portals = crate::Field::Missing;
+        f.non_euclidean = crate::Field::Missing;
+        let d = r.depth;
+        r.actors_at_mut(d).clear();
+        let mut z = crate::population::zillennia_revision(5, 52.).unwrap();
+        z.id = 900.; z.x = 10.; z.y = 10.;
+        // Isolate the timed effect from its independent Mouth of Silence.
+        z.abilities.retain(|s| s != "enemy:beast:silence-aura");
+        z.energy = 120.;
+        r.actors_at_mut(d).push(z);
+        for (id, x, y) in [(901., 10., 12.), (902., 10., 14.)] {
+            let mut ally = crate::population::create_actor_revision("dryad", id, x, y, false, 52.).unwrap();
+            ally.state = "hunting".into();
+            r.actors_at_mut(d).push(ally);
+        }
+        let t = r.tick;
+        let p = r.player.id;
+        let mut legacy = r.clone();
+        legacy.child_ruin_birth = crate::Field::Missing;
+        assert!(special_action(&mut legacy, 900., p).unwrap());
+        assert_eq!(ruin_cooldown_remaining(&legacy, actor(&legacy, 900.).unwrap()), 3.);
+        assert_eq!(negated_turns(&legacy, &legacy.player), 0.);
+
+        assert!(special_action(&mut r, 900., p).unwrap());
+        assert_eq!(r.player.hp, legacy.player.hp);
+        assert_eq!(actor(&r, 900.).unwrap().energy, 100.);
+        assert_eq!(ruin_cooldown_remaining(&r, actor(&r, 900.).unwrap()), 10.);
+        assert_eq!(negated_turns(&r, &r.player), 5.);
+        assert_eq!(negated_turns(&r, actor(&r, 900.).unwrap()), 0.);
+        assert_eq!(negated_turns(&r, actor(&r, 901.).unwrap()), 5.);
+        assert_eq!(negated_turns(&r, actor(&r, 902.).unwrap()), 0.);
+        assert!(!crate::monster_horn::spell_spend(&mut r, 901., 5.));
+        let action = crate::Command::Ability{id:"lichor-blood-letting".into(),target:crate::Field::Missing,x:crate::Field::Missing,y:crate::Field::Missing};
+        assert!(!engine::dispatch(&mut r, &action).unwrap().took_turn);
+        assert_eq!(r.tick, t);
+        r.tick = t + 4.;
+        assert!(crate::abilities::ability_negated(&r, &r.player));
+        r.tick = t + 5.;
+        assert!(!crate::abilities::ability_negated(&r, &r.player));
+        r.tick = t + 9.;
+        assert!(!special_action(&mut r, 900., p).unwrap());
+        r.tick = t + 10.;
+        assert!(special_action(&mut r, 900., p).unwrap());
+
+        let mut other = legacy;
+        other.child_ruin_birth = true.into();
+        let a = actor_mut_trusted(&mut other, 900.).unwrap();
+        a.zillennia_quality = "lesser".to_string().into();
+        a.conditions.shift_remove("beastCooldown");
+        assert!(special_action(&mut other, 900., p).unwrap());
+        assert_eq!(ruin_cooldown_remaining(&other, actor(&other, 900.).unwrap()), 3.);
+        assert_eq!(negated_turns(&other, &other.player), 0.);
+    }
+
     #[test]
     fn revision42_early_pulse_is_local_and_once_scaled() {
         let mut actor=Actor::default();

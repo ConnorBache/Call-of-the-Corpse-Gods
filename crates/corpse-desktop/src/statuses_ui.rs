@@ -454,8 +454,9 @@ pub fn observe(run: &Run, actor: &Actor) -> Vec<Status> {
         push("Slow: acts every other turn", None);
     }
     let modern_negation = corpse_core::combat_pack_rules::current(run);
-    if modern_negation && (condition(actor,"silenced") > 0. || condition(actor,"auraSilenced") > 0.) {
-        push("Negated", None);
+    let timed_negation = corpse_core::monster_ruin::negated_turns(run, actor);
+    if modern_negation && (condition(actor,"silenced") > 0. || condition(actor,"auraSilenced") > 0. || timed_negation > 0.) {
+        push("Negated", (timed_negation > 0.).then_some(timed_negation));
     }
     for (key, label) in [
         ("lucky", "Lucky: next attack"),
@@ -926,6 +927,19 @@ mod status_help_tests {
         assert_eq!(v.player_statuses.iter().filter(|s|s.name=="Negated").count(),1);
         assert!(!v.player_statuses.iter().any(|s|s.name.starts_with("Silenced")));
         assert_eq!(crate::illumination_ui::screen_tint(&v),Some([0,0,0]));
+    }
+    #[test]
+    fn ruin_negation_alone_shows_black_tint_until_expiry() {
+        let mut r = corpse_core::storage::deserialize(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        r.simulation_revision = 52.0.into();
+        r.combat_pack_rules_from = 0usize.into();
+        let expiry = r.tick + 5.;
+        r.player.conditions.insert(corpse_core::monster_ruin::NEGATED_UNTIL.into(), expiry);
+        let v = crate::observe::observe(&r);
+        assert!(v.player_statuses.iter().any(|s| s.name == "Negated"));
+        assert_eq!(crate::illumination_ui::screen_tint(&v), Some([0, 0, 0]));
+        r.tick = expiry;
+        assert!(!observe(&r, &r.player).iter().any(|s| s.name == "Negated"));
     }
     #[test]
     fn player_status_help_follows_visible_meter_slots() {

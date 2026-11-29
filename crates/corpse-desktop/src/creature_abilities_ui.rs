@@ -340,8 +340,8 @@ fn cooldown(r: &Run, a: &Actor, id: &str) -> f64 {
         "enemy:beast:dryad" => (condition(a, "monsterHealReadyAt") - r.tick).max(0.),
         "enemy:beast:blink"
         | "enemy:beast:beckon"
-        | "enemy:beast:wall-seal"
-        | "enemy:beast:ruin-pulse" => condition(a, "beastCooldown").max(0.),
+        | "enemy:beast:wall-seal" => condition(a, "beastCooldown").max(0.),
+        "enemy:beast:ruin-pulse" => corpse_core::monster_ruin::ruin_cooldown_remaining(r, a).max(0.),
         _ => 0.,
     }
 }
@@ -562,7 +562,13 @@ fn detailed_enemy(r: &Run, a: &Actor, e: &Enemy) -> String {
     ]
     .contains(&id)
     {
-        limits.push("3-turn shared cooldown".into());
+        if id == "enemy:beast:ruin-pulse" && corpse_core::monster_ruin::child_ruin(r, a) {
+            use corpse_core::monster_ruin::{CHILD_RUIN_COOLDOWN, CHILD_RUIN_NEGATED};
+            limits.push(format!("Negated for {CHILD_RUIN_NEGATED} turns"));
+            limits.push(format!("{CHILD_RUIN_COOLDOWN}-turn cooldown"));
+        } else {
+            limits.push("3-turn shared cooldown".into());
+        }
     }
     let charged = id == "enemy:beast:moon-laser" && condition(a, "laserCharge") > 0.;
     let cost = if id == "enemy:beast:detonate" {
@@ -577,7 +583,7 @@ fn detailed_enemy(r: &Run, a: &Actor, e: &Enemy) -> String {
         }
         if a.energy < cost || (id == "enemy:beast:detonate" && a.energy <= 0.) {
             limits.push("currently lacks enough energy".into());
-        } else if condition(a, "silenced") > 0. {
+        } else if condition(a, "silenced") > 0. || corpse_core::monster_ruin::negated_turns(r, a) > 0. {
             limits.push("currently blocked by Silence".into());
         }
     }
@@ -1038,6 +1044,11 @@ fn text(r: &Run, a: &Actor, compact: bool) -> String {
                 continue;
             }
             actions |= !e.passive;
+            if compact && id == "enemy:beast:ruin-pulse" && corpse_core::monster_ruin::child_ruin(r, source) {
+                use corpse_core::monster_ruin::{CHILD_RUIN_COOLDOWN, CHILD_RUIN_NEGATED};
+                parts.push(format!("Ruin Pulse: damages and Negates friends and foes in sight within 3 tiles for {CHILD_RUIN_NEGATED}t · 20 NRG · {CHILD_RUIN_COOLDOWN}t cooldown."));
+                continue;
+            }
             if id == "enemy:beast:bloodmancy" && corpse_core::monster_spells::split_hemomancer(r) {
                 use corpse_core::monster_spells::{BLOOD_WREST_READY, HEMOMANCER_COOLDOWN, HEMOPHILIA_READY};
                 for (effect, key) in [
