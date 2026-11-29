@@ -117,7 +117,11 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
             "enemy:pale:spit" => {
                 let base = (if raw { 5. + 0.5 * offense() } else { 10. + offense() }) * if greater { 2. } else { 1. };
                 let cloud = if set.contains("enemy:pale:gas-shot") {
-                    format!(" Adds Caustic Gas at impact (10 NRG; {}).", gas(r, "caustic"))
+                    use corpse_core::enemy_traits::{GAS_SHOT_READY, GREATER_GAS_SHOT_COOLDOWN, timed_gas_shot};
+                    let timer = if timed_gas_shot(r, a) {
+                        format!(" · {GREATER_GAS_SHOT_COOLDOWN}t cooldown{}", ready(r, a, GAS_SHOT_READY))
+                    } else { String::new() };
+                    format!(" Adds Caustic Gas at impact (10 NRG; {}{timer}).", gas(r, "caustic"))
                 } else { String::new() };
                 format!("{}: clear shot, 12 tiles · {}{recovery}.{cloud}", init_spell("Spit"), shot(base))
             }

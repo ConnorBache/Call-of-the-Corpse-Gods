@@ -107,6 +107,9 @@ pub struct Manual {
     pub short_witch_cooldowns: bool,
     pub long_enemy_casts: bool,
     pub bombardier_cooldown: bool,
+    pub plain_greater_chomper: bool,
+    pub greater_spitter_cooldown: bool,
+    pub greater_gasser_cooldown: bool,
     pub plain_spitter: bool,
     pub screamer_twenty: bool,
     pub birther_twins: bool,
@@ -149,6 +152,9 @@ impl Manual {
             short_witch_cooldowns: true,
             long_enemy_casts: true,
             bombardier_cooldown: true,
+            plain_greater_chomper: true,
+            greater_spitter_cooldown: true,
+            greater_gasser_cooldown: true,
             plain_spitter: true,
             screamer_twenty: true,
             birther_twins: true,
@@ -315,7 +321,8 @@ impl Manual {
             p.prose_contrast_outline = false;
             return;
         };
-        if self.enemy_energy_v1 && entry.id=="pale:Biter" {
+        if (self.enemy_energy_v1 && entry.id == "pale:Biter")
+            || (self.plain_greater_chomper && entry.id == "pale:Greater Biter") {
             entry.mechanics.retain(|m|!matches!(m.name.as_str(),"Bite Again"|"Drink Life"));
         }
         if self.enemy_energy_v1 && entry.id=="dryad" {
@@ -336,6 +343,12 @@ impl Manual {
                 m.text = effect_ranges::PALE_SCREAM_TWENTY.into();
             }
         }
+        if self.greater_spitter_cooldown && entry.id == "pale:Greater Spitter" {
+            if let Some(m) = entry.mechanics.iter_mut().find(|m| m.name == "Caustic Gas Shot") {
+                m.text = format!("Adds Caustic Gas at the spit’s impact. {}-turn cooldown.",
+                    corpse_core::enemy_traits::GREATER_GAS_SHOT_COOLDOWN);
+            }
+        }
         if self.plain_spitter && entry.id == "pale:Spitter" {
             entry.mechanics.retain(|m| m.name != "Caustic Gas Shot");
         }
@@ -343,6 +356,11 @@ impl Manual {
             if let Some(m) = entry.mechanics.iter_mut().find(|m| m.name == "Forceful Exhalation") {
                 m.text = format!("Exhales an extra cloud of caustic gas. {}-turn cooldown.",
                     corpse_core::enemy_traits::PALE_GASSER_COOLDOWN);
+            }
+        }
+        if self.greater_gasser_cooldown && entry.id == "pale:Greater Breather" {
+            if let Some(m) = entry.mechanics.iter_mut().find(|m| m.name == "Forceful Exhalation") {
+                m.text = format!("{} {}-turn cooldown.", m.text, corpse_core::enemy_traits::PALE_GASSER_COOLDOWN);
             }
         }
         if (self.child_ruin && entry.id == "zillennia:child")

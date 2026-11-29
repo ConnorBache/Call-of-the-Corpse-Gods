@@ -425,7 +425,10 @@ pub fn enemy_action_options(
             .unwrap()
             .conditions
             .insert("rangedRecovery".into(), 1.0);
+        use crate::enemy_traits::{GAS_SHOT_READY, GREATER_GAS_SHOT_COOLDOWN, timed_gas_shot};
+        let timed = timed_gas_shot(r, &a);
         if !crate::enemy_traits::suppress_spitter_gas_shot(r, &a)
+            && (!timed || (range <= 12. && r.tick >= condition(&a, GAS_SHOT_READY)))
             && a.abilities.iter().any(|id| id == "enemy:pale:gas-shot")
             && enemy_spend(r, id, 10.0)
         {
@@ -439,6 +442,10 @@ pub fn enemy_action_options(
                 id,
             )
             .map_err(crate::engine::EngineError)?;
+            if timed {
+                let ready_at = r.tick + f64::from(GREATER_GAS_SHOT_COOLDOWN);
+                actor_mut_trusted(r, id).unwrap().conditions.insert(GAS_SHOT_READY.into(), ready_at);
+            }
             crate::monster_horn::report_cast(r,&a,&b,"Caustic Spit");
             let w=r.floor().unwrap().width();
             crate::events::cue(r,&a,"E62","puff-green",crate::events::Stage::Special,&[crate::events::EventPoint{x:(i%w) as f64,y:(i/w) as f64}]);
@@ -789,6 +796,17 @@ mod pale_gasser_tests {
         r.enemy_energy_v1 = true.into();
         r.hemomancer_split_birth = true.into();
         r.gasser_cooldown_birth = true.into();
+        r.child_ruin_birth = true.into();
+        r.pale_spitter_plain_birth = true.into();
+        r.screamer_twenty_birth = true.into();
+        r.birther_twins_birth = true.into();
+        r.zillennia_ruin_birth = true.into();
+        r.witch_cooldowns_birth = true.into();
+        r.long_enemy_casts_birth = true.into();
+        r.bombardier_cooldown_birth = true.into();
+        r.greater_chomper_plain_birth = true.into();
+        r.greater_spitter_cooldown_birth = true.into();
+        r.death_gas_rules_from = 0usize.into();
         r.player.x = 15.;
         r.player.y = 10.;
         r.player.conditions.clear();
@@ -804,7 +822,12 @@ mod pale_gasser_tests {
         let t = r.tick;
         let key = crate::enemy_traits::FORCEFUL_EXHALATION_READY;
 
-        for (species, expected) in [("pale:Breather", Some(8)), ("pale:Greater Breather", None)] {
+        for (species, timed_greater, expected) in [
+            ("pale:Breather", false, Some(8)),
+            ("pale:Greater Breather", false, None),
+            ("pale:Greater Breather", true, Some(8)),
+        ] {
+            if timed_greater { r.greater_gasser_cooldown_birth = true.into(); }
             let mut a = crate::population::create_actor_revision(species, 900., 10., 10., false, 52.).unwrap();
             a.state = "hunting".into();
             a.energy = 50.;
@@ -819,6 +842,11 @@ mod pale_gasser_tests {
             let caster = actor(&r, 900.).unwrap();
             assert_eq!(caster.energy, 40.);
             assert!(caster.abilities.iter().any(|s| s == "enemy:pale:breath"));
+            if timed_greater {
+                let cell = 10 * r.floor().unwrap().width() + 10;
+                assert!(crate::animation_enemy::gas_cell(&r, cell).1 > 0.);
+                assert_eq!(crate::environment::breather_gas(&r, caster), crate::death_gas_rules::GAS);
+            }
             if expected.is_some() {
                 assert_eq!(condition(caster, key), t + 8.);
                 r.tick = t + 7.;
@@ -853,6 +881,16 @@ fn plain_spitter_keeps_free_spit_and_recovery_but_not_paid_gas() {
     r.gasser_cooldown_birth = true.into();
     r.child_ruin_birth = true.into();
     r.pale_spitter_plain_birth = true.into();
+    r.screamer_twenty_birth = true.into();
+    r.birther_twins_birth = true.into();
+    r.zillennia_ruin_birth = true.into();
+    r.witch_cooldowns_birth = true.into();
+    r.long_enemy_casts_birth = true.into();
+    r.bombardier_cooldown_birth = true.into();
+    r.greater_chomper_plain_birth = true.into();
+    r.tick = 100.;
+    r.player.hp = 10_000.;
+    r.player.max_hp = 10_000.;
     r.player.x = 15.;
     r.player.y = 10.;
     r.player.conditions.clear();
@@ -866,12 +904,14 @@ fn plain_spitter_keeps_free_spit_and_recovery_but_not_paid_gas() {
     let d = r.depth;
     r.actors_at_mut(d).clear();
     let p = r.player.id;
-    for (species, current, gas) in [
-        ("pale:Spitter", true, false),
-        ("pale:Spitter", false, true),
-        ("pale:Greater Spitter", true, true),
+    for (species, current, gas, timed) in [
+        ("pale:Spitter", true, false, false),
+        ("pale:Spitter", false, true, false),
+        ("pale:Greater Spitter", true, true, false),
+        ("pale:Greater Spitter", true, true, true),
     ] {
         let mut run = r.clone();
+        if timed { run.greater_spitter_cooldown_birth = true.into(); }
         if !current { run.pale_spitter_plain_birth = crate::Field::Missing; }
         let mut a = crate::population::create_actor_revision(species, 900., 10., 10., false, 52.).unwrap();
         a.state = "hunting".into();
@@ -886,6 +926,25 @@ fn plain_spitter_keeps_free_spit_and_recovery_but_not_paid_gas() {
         assert_eq!(condition(a, "rangedRecovery"), 1.);
         assert_eq!(a.energy, if gas { 40. } else { 50. });
         assert_eq!(crate::animation_enemy::gas_cell(&run, cell).0, if gas { Some("caustic") } else { None });
+
+        use crate::enemy_traits::GAS_SHOT_READY;
+        assert_eq!(condition(a, GAS_SHOT_READY), if timed { 110. } else { 0. });
+        if timed {
+            for (tick, x, expected_energy, expected_gas) in [
+                (109., 16., 40., None),
+                (110., 17., 30., Some("caustic")),
+            ] {
+                run.tick = tick;
+                run.player.x = x;
+                assert!(recover_ranged(&mut run, 900.));
+                assert!(enemy_action_options(&mut run, 900., p, false).unwrap());
+                let a = actor(&run, 900.).unwrap();
+                assert_eq!(condition(a, "rangedRecovery"), 1., "free spit still takes a recovery action");
+                assert_eq!(a.energy, expected_energy);
+                assert_eq!(crate::animation_enemy::gas_cell(&run, cell - 15 + x as usize).0, expected_gas);
+            }
+            assert_eq!(condition(actor(&run, 900.).unwrap(), GAS_SHOT_READY), 120.);
+        }
     }
 }
 

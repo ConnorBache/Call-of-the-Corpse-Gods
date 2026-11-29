@@ -432,6 +432,7 @@ fn validate_supported_for(r: &Run, pending_falls: &[f64]) -> Result<(), EngineEr
                     "monsterSpellReadyAt",
                     crate::monster_horn::HORNLIGHT_READY,
                     crate::monster_bombardier::DETONATE_READY,
+                    crate::enemy_traits::GAS_SHOT_READY,
                     "monsterHealReadyAt",
                     "monsterSummonReadyAt",
                     "skinWalkerDisguise",

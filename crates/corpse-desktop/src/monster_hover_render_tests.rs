@@ -262,4 +262,28 @@ fn energy_review_hover_shows_current_range_cooldowns_and_costs() {
         .insert(corpse_core::monster_bombardier::DETONATE_READY.into(), ready);
     let text = copy(&observed(&r, 13));
     assert!(text.contains("all NRG · 50t cooldown · ready in 23t"), "{text}");
+
+    spawn(&mut r, "pale:Greater Biter", 13);
+    let text = copy(&observed(&r, 13));
+    assert!(text.contains("bite again") && text.contains("half melee damage"), "{text}");
+    r.greater_chomper_plain_birth = true.into();
+    let text = copy(&observed(&r, 13));
+    assert!(!text.contains("bite again") && !text.contains("half melee damage"), "{text}");
+    assert!(text.contains("gas"), "{text}");
+    spawn(&mut r, "pale:Greater Spitter", 13);
+    let text = copy(&observed(&r, 13));
+    assert!(text.contains("Caustic Gas at impact") && !text.contains("10t cooldown"), "{text}");
+    r.greater_spitter_cooldown_birth = true.into();
+    let ready = r.tick + 7.;
+    r.actors_at_mut(r.depth)[0].conditions.insert(corpse_core::enemy_traits::GAS_SHOT_READY.into(), ready);
+    let text = copy(&observed(&r, 13));
+    assert!(text.contains("10t cooldown · ready in 7t"), "{text}");
+
+    r.death_gas_rules_from = 0usize.into();
+    spawn(&mut r, "pale:Greater Breather", 13);
+    let text = copy(&observed(&r, 13));
+    assert!(text.contains("Death Gas") && !text.contains("8t cooldown"), "{text}");
+    r.greater_gasser_cooldown_birth = true.into();
+    let text = copy(&observed(&r, 13));
+    assert!(text.contains("Death Gas") && text.contains("Forceful Exhalation: extra cloud · 10 NRG · 8t cooldown"), "{text}");
 }

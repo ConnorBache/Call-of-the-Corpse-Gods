@@ -217,6 +217,15 @@ pub fn validate(run: &Run) -> Result<()> {
     if !run.bombardier_cooldown_birth.is_missing() && !crate::monster_bombardier::cooldown_enabled(run) {
         return Err(StorageError("Invalid Bombardier cooldown birth policy".into()));
     }
+    if !run.greater_chomper_plain_birth.is_missing() && !crate::enemy_traits::plain_greater_chomper_enabled(run) {
+        return Err(StorageError("Invalid Greater Pale Chomper birth policy".into()));
+    }
+    if !run.greater_spitter_cooldown_birth.is_missing() && !crate::enemy_traits::greater_spitter_cooldown_enabled(run) {
+        return Err(StorageError("Invalid Greater Pale Spitter cooldown birth policy".into()));
+    }
+    if !run.greater_gasser_cooldown_birth.is_missing() && !crate::enemy_traits::greater_gasser_cooldown_enabled(run) {
+        return Err(StorageError("Invalid Greater Pale Gasser cooldown birth policy".into()));
+    }
     crate::apollyon_features::validate(run).map_err(StorageError)?;
     crate::soul_stone::validate(run).map_err(StorageError)?;
     crate::beckoning_rules::validate(run).map_err(StorageError)?;

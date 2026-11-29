@@ -302,20 +302,46 @@ pub fn gasser_cooldown_enabled(r: &crate::Run) -> bool {
     crate::monster_spells::split_hemomancer(r) && r.gasser_cooldown_birth == crate::Field::Value(true)
 }
 
+pub fn greater_gasser_cooldown_enabled(r: &crate::Run) -> bool {
+    greater_spitter_cooldown_enabled(r)
+        && r.greater_gasser_cooldown_birth == crate::Field::Value(true)
+}
+
 pub fn forceful_exhalation_cooldown(r: &crate::Run, a: &Actor) -> Option<u8> {
     if !gasser_cooldown_enabled(r) {
         return None;
     }
-    let standard = match a.creature_kind.as_ref().map(|s| base_name(s)) {
+    let applies = match a.creature_kind.as_ref().map(|s| base_name(s)) {
         Some("pale:Breather") => true,
-        Some("pale:Greater Breather") => false,
-        _ => crate::revision50_creature_identity::legacy_name(base_name(&a.name)) == "Pale Breather",
+        Some("pale:Greater Breather") => greater_gasser_cooldown_enabled(r),
+        _ => match crate::revision50_creature_identity::legacy_name(base_name(&a.name)) {
+            "Pale Breather" => true,
+            "Greater Pale Breather" => greater_gasser_cooldown_enabled(r),
+            _ => false,
+        },
     };
-    standard.then_some(PALE_GASSER_COOLDOWN)
+    applies.then_some(PALE_GASSER_COOLDOWN)
 }
 
 pub fn plain_spitter_enabled(r: &crate::Run) -> bool {
     crate::monster_ruin::child_ruin_enabled(r) && r.pale_spitter_plain_birth == crate::Field::Value(true)
+}
+
+pub const GREATER_GAS_SHOT_COOLDOWN: u8 = 10;
+pub const GAS_SHOT_READY: &str = "greaterGasShotReadyAt";
+
+pub fn greater_spitter_cooldown_enabled(r: &crate::Run) -> bool {
+    plain_greater_chomper_enabled(r)
+        && r.greater_spitter_cooldown_birth == crate::Field::Value(true)
+}
+
+pub fn timed_gas_shot(r: &crate::Run, a: &Actor) -> bool {
+    greater_spitter_cooldown_enabled(r)
+        && match a.creature_kind.as_ref().map(|s| base_name(s)) {
+            Some("pale:Greater Spitter") => true,
+            Some("pale:Spitter") => false,
+            _ => base_name(&a.name) == "Greater Pale Spitter",
+        }
 }
 
 pub(crate) fn suppress_spitter_gas_shot(r: &crate::Run, a: &Actor) -> bool {
@@ -339,7 +365,7 @@ pub fn auto_twins(r: &crate::Run, a: &Actor) -> bool {
 }
 
 pub(crate) fn apply_pale_birth_rules(r: &crate::Run, a: &mut Actor) {
-    if enemy_energy_v1(r) {
+    if suppress_chomper_energy(r, a) {
         remove_chomper_energy_abilities(a);
     }
     if suppress_spitter_gas_shot(r, a) {
@@ -363,11 +389,24 @@ fn standard_chomper(a:&Actor)->bool {
         _=>crate::revision50_creature_identity::legacy_name(base_name(&a.name))=="Pale Biter",
     }
 }
-pub(crate) fn suppress_chomper_energy(r:&crate::Run,a:&Actor)->bool {
-    enemy_energy_v1(r) && standard_chomper(a)
+pub fn plain_greater_chomper_enabled(r: &crate::Run) -> bool {
+    crate::monster_bombardier::cooldown_enabled(r)
+        && r.greater_chomper_plain_birth == crate::Field::Value(true)
 }
-pub(crate) fn remove_chomper_energy_abilities(a:&mut Actor) {
-    if !standard_chomper(a) {return;}
+
+fn greater_chomper(a: &Actor) -> bool {
+    match a.creature_kind.as_ref().map(|s| base_name(s)) {
+        Some("pale:Greater Biter") => true,
+        Some("pale:Biter") => false,
+        _ => crate::revision50_creature_identity::legacy_name(base_name(&a.name)) == "Greater Pale Biter",
+    }
+}
+
+pub fn suppress_chomper_energy(r: &crate::Run, a: &Actor) -> bool {
+    (enemy_energy_v1(r) && standard_chomper(a))
+        || (plain_greater_chomper_enabled(r) && greater_chomper(a))
+}
+fn remove_chomper_energy_abilities(a:&mut Actor) {
     // Materialize intrinsic passives, then remove the paid pair so that the
     // live inspector and AI cannot re-infer them from the archetype.
     initialize_enemy_traits_revision(a,52.);
@@ -376,17 +415,22 @@ pub(crate) fn remove_chomper_energy_abilities(a:&mut Actor) {
 }
 #[cfg(test)]
 #[test]
-fn plain_chomper_keeps_gas_immunity_without_affecting_greater_chompers() {
-    let mut plain=crate::population::create_actor_revision("pale:Biter",1.,0.,0.,false,52.).unwrap();
-    let mut greater=crate::population::create_actor_revision("pale:Greater Biter",2.,0.,0.,false,52.).unwrap();
-    let before=enemy_traits(&greater);
-    assert_eq!(maximum_cost(&plain),8.);
-    remove_chomper_energy_abilities(&mut plain);
-    initialize_enemy_traits_revision(&mut plain,52.);
-    assert!(has_enemy_ability(&plain,"enemy:pale:gas-immunity"));
-    assert_eq!(maximum_cost(&plain),0.);
-    assert_eq!(enemy_traits(&plain),["enemy:pale:gas-immunity"]);
-    remove_chomper_energy_abilities(&mut greater);
-    assert_eq!(enemy_traits(&greater),before);
-    assert_eq!(maximum_cost(&greater),8.);
+fn plain_chompers_keep_gas_immunity_and_keep_legacy_greater_abilities() {
+    let mut r = crate::startup::create_avatar_run("0-5-11:apollyon-birth-proof").unwrap();
+    assert!(plain_greater_chomper_enabled(&r));
+    for new_rules in [true, false] {
+        if !new_rules { r.greater_chomper_plain_birth = crate::Field::Missing; }
+        for (kind, stripped) in [("pale:Biter", true), ("pale:Greater Biter", new_rules)] {
+            let mut a = crate::population::create_actor_revision(kind, 1., 0., 0., false, 52.).unwrap();
+            assert_eq!(maximum_cost(&a), 8.);
+            assert_eq!(suppress_chomper_energy(&r, &a), stripped);
+            apply_pale_birth_rules(&r, &mut a);
+            initialize_enemy_traits_revision(&mut a, 52.);
+            assert!(has_enemy_ability(&a, "enemy:pale:gas-immunity"));
+            assert_eq!(maximum_cost(&a), if stripped { 0. } else { 8. });
+            for id in ["enemy:pale:bite-repeat", "enemy:pale:lifesteal"] {
+                assert_eq!(has_enemy_ability(&a, id), !stripped, "{kind}: {id}");
+            }
+        }
+    }
 }

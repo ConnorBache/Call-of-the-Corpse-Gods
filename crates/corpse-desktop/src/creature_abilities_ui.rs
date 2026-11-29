@@ -228,6 +228,7 @@ fn caster(a: &Actor) -> bool {
 }
 fn applies(r: &Run, a: &Actor, id: &str, ids: &HashSet<&str>) -> bool {
     match id {
+        "enemy:pale:bite-repeat" | "enemy:pale:lifesteal" => !corpse_core::enemy_traits::suppress_chomper_energy(r, a),
         "enemy:pale:gas-shot" => ids.contains("enemy:pale:spit"),
         "enemy:pale:double-birth" => ids.contains("enemy:pale:birth") || corpse_core::enemy_traits::auto_twins(r, a),
         "enemy:beast:banshee" => lifecycle::has_banshee_shriek(a),
@@ -427,6 +428,14 @@ fn detailed_enemy(r: &Run, a: &Actor, e: &Enemy) -> String {
             }
         }
         "enemy:pale:spit" => limits.push("within 12 tiles".into()),
+        "enemy:pale:gas-shot" => {
+            use corpse_core::enemy_traits::{GAS_SHOT_READY, GREATER_GAS_SHOT_COOLDOWN, timed_gas_shot};
+            if timed_gas_shot(r, a) {
+                limits.push(format!("{GREATER_GAS_SHOT_COOLDOWN}-turn cooldown"));
+                let remaining = condition(a, GAS_SHOT_READY) - r.tick;
+                if remaining > 0. { limits.push(format!("ready in {}", turns(remaining))); }
+            }
+        }
         "enemy:pale:scream" => limits.push("nearby effects reach 10 tiles".into()),
         "enemy:pale:birth" | "enemy:pale:double-birth" => {
             effect = effect.replace("{offspring}", &birth(a, id, true));

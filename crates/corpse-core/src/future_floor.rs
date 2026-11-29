@@ -112,6 +112,9 @@ pub fn restore(r:&mut Run)->Result<bool,String>{
     next.witch_cooldowns_birth = r.witch_cooldowns_birth.clone();
     next.long_enemy_casts_birth = r.long_enemy_casts_birth.clone();
     next.bombardier_cooldown_birth = r.bombardier_cooldown_birth.clone();
+    next.greater_chomper_plain_birth = r.greater_chomper_plain_birth.clone();
+    next.greater_spitter_cooldown_birth = r.greater_spitter_cooldown_birth.clone();
+    next.greater_gasser_cooldown_birth = r.greater_gasser_cooldown_birth.clone();
     next.apollyon_ending=r.apollyon_ending.clone();
     next.beckoning_rules_from=r.beckoning_rules_from.clone();
     next.riptide_rally_from=r.riptide_rally_from.clone();
