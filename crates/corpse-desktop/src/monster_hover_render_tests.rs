@@ -326,4 +326,24 @@ fn energy_review_hover_shows_current_range_cooldowns_and_costs() {
     spawn(&mut r, "horn-7", 13);
     let text = copy(&observed(&r, 13));
     assert!(text.contains("Hornlight: clear shot, 10 tiles") && text.contains("12 NRG · 3t shared cooldown"), "{text}");
+    spawn(&mut r, "valta", 14);
+    assert!(copy(&observed(&r, 14)).contains("16 tiles"));
+    r.valta_moonbeam_birth = true.into();
+    let card = copy(&observed(&r, 14));
+    assert!(card.contains("no range limit") && card.contains("5t cooldown after firing"), "{card}");
+    assert!(!card.contains("16 tiles"), "{card}");
+
+    r.heptacorn_spells_birth = true.into();
+    spawn(&mut r, "horn-7", 13);
+    let card = copy(&observed(&r, 13));
+    assert!(card.contains("Hornlight: clear shot, no range limit") && card.contains("8 NRG · 4t cooldown"), "{card}");
+    assert!(card.contains("12 NRG · 6t cooldown") && card.contains("15 NRG · 20t cooldown"), "{card}");
+
+    spawn(&mut r, "dragon", 13);
+    let card = copy(&observed(&r, 13));
+    assert!(card.contains("Takes flight") && !card.contains("7t cooldown"), "{card}");
+    r.dragon_flight_cooldown_birth = true.into();
+    let card = copy(&observed(&r, 13));
+    assert!(card.contains("8 NRG · 7t cooldown from takeoff"), "{card}");
+    assert!(card.contains("4t cooldown"), "{card}");
 }

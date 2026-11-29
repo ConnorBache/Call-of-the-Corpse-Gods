@@ -1826,6 +1826,12 @@ pub struct Run {
     pub tricorn_spells_birth: Field<bool>,
     #[serde(rename = "pentacornSpellsBirth", default, skip_serializing_if = "Field::is_missing")]
     pub pentacorn_spells_birth: Field<bool>,
+    #[serde(rename = "valtaMoonbeamBirth", default, skip_serializing_if = "Field::is_missing")]
+    pub valta_moonbeam_birth: Field<bool>,
+    #[serde(rename = "heptacornSpellsBirth", default, skip_serializing_if = "Field::is_missing")]
+    pub heptacorn_spells_birth: Field<bool>,
+    #[serde(rename = "dragonFlightCooldownBirth", default, skip_serializing_if = "Field::is_missing")]
+    pub dragon_flight_cooldown_birth: Field<bool>,
     #[serde(rename = "apollyonEnding", default, skip_serializing_if = "Field::is_missing")]
     pub apollyon_ending: Field<crate::apollyon::Ending>,
     #[serde(rename = "beckoningRulesFrom", default, skip_serializing_if = "Field::is_missing")]

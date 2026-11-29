@@ -112,7 +112,11 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
                 let start = if c(a, "laserCharge") > 0. {
                     "Moonbeam charged: fires on its next clear action"
                 } else { "Moonbeam: charges for 20 NRG, then fires along a clear line" };
-                format!("{start} · 16 tiles · {}{recovery}.", shot(base))
+                use corpse_core::monster_moon::{MOONBEAM_COOLDOWN, MOONBEAM_READY, tuned_moonbeam};
+                if tuned_moonbeam(r, a) {
+                    format!("{start} · no range limit · {} · {MOONBEAM_COOLDOWN}t cooldown after firing{}{}.",
+                        shot(base), recovery, ready(r, a, MOONBEAM_READY))
+                } else { format!("{start} · 16 tiles · {}{recovery}.", shot(base)) }
             }
             "enemy:pale:spit" => {
                 let base = (if raw { 5. + 0.5 * offense() } else { 10. + offense() }) * if greater { 2. } else { 1. };
@@ -378,7 +382,11 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
         rows.push("Heartless offspring.".into());
     }
     if new_followups && is("dragon") {
-        rows.push("Takes flight for a faster safe route · up to 6t · 8 NRG.".into());
+        use corpse_core::revision52_dragon_flight::{FLIGHT_COOLDOWN, FLIGHT_READY, flight_cooldown_enabled};
+        let timer = if flight_cooldown_enabled(r) {
+            format!(" · {FLIGHT_COOLDOWN}t cooldown from takeoff{}", ready(r, a, FLIGHT_READY))
+        } else { String::new() };
+        rows.push(format!("Takes flight for a faster safe route · up to 6t · 8 NRG{timer}."));
     }
     if new_followups && is("blorb") {
         rows.push(format!("Damaging melee adds {} HP as caustic damage.", pct(packet(r, 1., "caustic",true))));

@@ -115,6 +115,9 @@ pub struct Manual {
     pub river_drake_jet: bool,
     pub tricorn_spells: bool,
     pub pentacorn_spells: bool,
+    pub valta_moonbeam: bool,
+    pub heptacorn_spells: bool,
+    pub dragon_flight_cooldown: bool,
     pub plain_spitter: bool,
     pub screamer_twenty: bool,
     pub birther_twins: bool,
@@ -165,6 +168,9 @@ impl Manual {
             river_drake_jet: true,
             tricorn_spells: true,
             pentacorn_spells: true,
+            valta_moonbeam: true,
+            heptacorn_spells: true,
+            dragon_flight_cooldown: true,
             plain_spitter: true,
             screamer_twenty: true,
             birther_twins: true,
@@ -409,22 +415,39 @@ impl Manual {
                 m.text = format!("{} {}-turn cooldown.", m.text, corpse_core::monster_grab::WATER_JET_COOLDOWN);
             }
         }
+        if self.dragon_flight_cooldown && entry.id == "dragon" {
+            if let Some(m) = entry.mechanics.iter_mut().find(|m| m.name == "Flight") {
+                m.text = format!("Takes flight for a faster safe route, for up to 6 turns. {}-turn cooldown from takeoff.",
+                    corpse_core::revision52_dragon_flight::FLIGHT_COOLDOWN);
+            }
+        }
+        if self.valta_moonbeam && entry.id == "valta" {
+            if let Some(m) = entry.mechanics.iter_mut().find(|m| m.name == "Moonbeam") {
+                let cooldown = corpse_core::monster_moon::MOONBEAM_COOLDOWN;
+                m.text = format!("Charges, then fires along a clear path with no range limit. One recovery action; {cooldown}-turn cooldown after firing.");
+            }
+        }
         if self.long_enemy_casts {
-            let tuned_horn = (entry.id == "horn-3" && self.tricorn_spells) || (entry.id == "horn-5" && self.pentacorn_spells);
+            let tuned_horn = match entry.id.as_str() {
+                "horn-3" => self.tricorn_spells,
+                "horn-5" => self.pentacorn_spells,
+                "horn-7" => self.heptacorn_spells,
+                _ => false,
+            };
             for m in &mut entry.mechanics {
                 match (entry.id.as_str(), m.name.as_str()) {
-                    ("horn-5", "Stone Seal") if self.pentacorn_spells => {
+                    ("horn-5" | "horn-7", "Stone Seal") if tuned_horn => {
                         let cooldown = corpse_core::monster_horn::STONE_SEAL_COOLDOWN;
                         m.text = format!("Raises a wall beside visible prey within 5 tiles if 3 adjacent squares are open. Lasts 5 turns; {cooldown}-turn cooldown.");
                     }
-                    ("horn-3" | "horn-5", "Beckon") if tuned_horn => {
+                    ("horn-3" | "horn-5" | "horn-7", "Beckon") if tuned_horn => {
                         let cooldown = corpse_core::monster_horn::HORN_BECKON_COOLDOWN;
                         m.text = format!("Pulls prey beyond 4 tiles to an open tile 2 tiles away. As an ally, makes pulled foes skip an action. {cooldown}-turn cooldown.");
                     }
                     ("witch", "Witchcraft") => {
                         m.text = m.text.replace("7-tile clear shot", "Clear shot, no range limit");
                     }
-                    ("horn-1" | "horn-3" | "horn-5", "Hornlight") if entry.id == "horn-1" || tuned_horn => {
+                    ("horn-1" | "horn-3" | "horn-5" | "horn-7", "Hornlight") if entry.id == "horn-1" || tuned_horn => {
                         let cooldown = corpse_core::monster_horn::UNICORN_HORNLIGHT_COOLDOWN;
                         m.text = format!("Fires a magical bolt at nonadjacent prey. Clear shot, no range limit · {cooldown}-turn cooldown · 1 recovery action.");
                     }

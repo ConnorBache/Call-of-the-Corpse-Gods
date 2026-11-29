@@ -3,6 +3,14 @@ use std::{cmp::Reverse, collections::BinaryHeap};
 use crate::{Actor, Run, engine::{self, EngineError, condition}, movement::{self, Point}};
 use crate::revision52_enemy_followups::{self as followups, FLIGHT, FLIGHT_COST, FLIGHT_TURNS};
 const INF: u32 = u32::MAX;
+pub const FLIGHT_COOLDOWN: u8 = 7;
+pub const FLIGHT_READY: &str = "dragonFlightReadyAt";
+
+pub fn flight_cooldown_enabled(r: &Run) -> bool {
+    crate::monster_horn::heptacorn_spells_enabled(r)
+        && r.dragon_flight_cooldown_birth == crate::Field::Value(true)
+}
+
 struct Edge { from: usize, direction: Point, arrivals: Vec<usize>, cost: u32 }
 struct Routes { edges: Vec<Edge>, costs: Vec<u32> }
 
@@ -163,6 +171,8 @@ fn turn_inner(r: &mut Run, id: f64, target: Option<f64>, movement_only: bool, la
     let mut air = a.clone(); air.conditions.insert("flying".into(),FLIGHT_TURNS);
     let Some(at) = r.floor().and_then(|f|crate::portals::cell(f,a.x,a.y)) else { return Ok(false); };
     if !active {
+        let timed = flight_cooldown_enabled(r);
+        if timed && r.tick < condition(&a, FLIGHT_READY) { return Ok(false); }
         if movement_only || !matches!(a.state.as_str(),"hunting"|"ally") || goal.is_none()
             || engine::flying_in(r,&a) || condition(&a,"slowed")>0. || a.energy<FLIGHT_COST
             || crate::abilities::energy_activation_silenced(r,&a) { return Ok(false); }
@@ -181,8 +191,10 @@ fn turn_inner(r: &mut Run, id: f64, target: Option<f64>, movement_only: bool, la
         let air_turns=normal_turns(r,&a,air_actions);
         let ground_turns=normal_turns(r,&a,ground_actions);
         if air_turns >= ground_turns || !engine::enemy_spend(r,id,FLIGHT_COST) { return Ok(false); }
+        let ready_at = r.tick + f64::from(FLIGHT_COOLDOWN);
         let a = engine::actor_mut_trusted(r,id).unwrap();
         a.conditions.insert("flying".into(),FLIGHT_TURNS); a.conditions.insert(FLIGHT.into(),FLIGHT_TURNS);
+        if timed { a.conditions.insert(FLIGHT_READY.into(), ready_at); }
         let a = a.clone();
         crate::animation_enemy::mark(r,&a,"E29","unfold",crate::events::Stage::Special);
         if crate::vision::visible_actor(r,&a) { engine::log(r,format!("{} takes flight.",crate::actor_presentation::name(r,&a)),"enemy"); }

@@ -425,6 +425,8 @@ fn validate_supported_for(r: &Run, pending_falls: &[f64]) -> Result<(), EngineEr
                     "beastCooldown",
                     "childRuinReadyAt",
                     "laserCharge",
+                    crate::monster_moon::MOONBEAM_READY,
+                    crate::revision52_dragon_flight::FLIGHT_READY,
                     "raisedWallPlane",
                     "raisedWallIndex",
                     "raisedWallExpires",

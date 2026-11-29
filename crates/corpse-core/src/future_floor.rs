@@ -120,6 +120,9 @@ pub fn restore(r:&mut Run)->Result<bool,String>{
     next.river_drake_jet_birth = r.river_drake_jet_birth.clone();
     next.tricorn_spells_birth = r.tricorn_spells_birth.clone();
     next.pentacorn_spells_birth = r.pentacorn_spells_birth.clone();
+    next.valta_moonbeam_birth = r.valta_moonbeam_birth.clone();
+    next.heptacorn_spells_birth = r.heptacorn_spells_birth.clone();
+    next.dragon_flight_cooldown_birth = r.dragon_flight_cooldown_birth.clone();
     next.apollyon_ending=r.apollyon_ending.clone();
     next.beckoning_rules_from=r.beckoning_rules_from.clone();
     next.riptide_rally_from=r.riptide_rally_from.clone();

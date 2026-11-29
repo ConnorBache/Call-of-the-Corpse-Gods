@@ -241,6 +241,15 @@ pub fn validate(run: &Run) -> Result<()> {
     if !run.pentacorn_spells_birth.is_missing() && !crate::monster_horn::pentacorn_spells_enabled(run) {
         return Err(StorageError("Invalid Pentacorn spells birth policy".into()));
     }
+    if !run.valta_moonbeam_birth.is_missing() && !crate::monster_moon::valta_moonbeam_enabled(run) {
+        return Err(StorageError("Invalid Valta Moonbeam birth policy".into()));
+    }
+    if !run.heptacorn_spells_birth.is_missing() && !crate::monster_horn::heptacorn_spells_enabled(run) {
+        return Err(StorageError("Invalid Heptacorn spells birth policy".into()));
+    }
+    if !run.dragon_flight_cooldown_birth.is_missing() && !crate::revision52_dragon_flight::flight_cooldown_enabled(run) {
+        return Err(StorageError("Invalid Dragon Flight cooldown birth policy".into()));
+    }
     crate::apollyon_features::validate(run).map_err(StorageError)?;
     crate::soul_stone::validate(run).map_err(StorageError)?;
     crate::beckoning_rules::validate(run).map_err(StorageError)?;

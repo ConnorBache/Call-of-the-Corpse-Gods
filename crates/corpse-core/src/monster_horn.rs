@@ -171,9 +171,17 @@ pub fn pentacorn_spells_enabled(r: &Run) -> bool {
     tricorn_spells_enabled(r) && r.pentacorn_spells_birth == crate::Field::Value(true)
 }
 
+pub fn heptacorn_spells_enabled(r: &Run) -> bool {
+    crate::monster_moon::valta_moonbeam_enabled(r)
+        && r.heptacorn_spells_birth == crate::Field::Value(true)
+}
+
 pub fn timed_stone_seal(r: &Run, a: &crate::Actor) -> bool {
-    pentacorn_spells_enabled(r)
-        && a.creature_kind.as_ref().is_some_and(|kind| kind == "horn-5")
+    match a.creature_kind.as_ref().map(String::as_str) {
+        Some("horn-5") => pentacorn_spells_enabled(r),
+        Some("horn-7") => heptacorn_spells_enabled(r),
+        _ => false,
+    }
 }
 
 pub fn timed_beckon(r: &Run, a: &crate::Actor) -> bool {

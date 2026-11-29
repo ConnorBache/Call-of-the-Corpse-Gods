@@ -436,7 +436,11 @@ fn tricorn_hornlight_and_beckon_have_independent_world_cooldowns() {
 }
 
 #[test]
-fn pentacorn_stone_seal_cooldown_is_independent_and_outlasts_the_wall() {
+fn horn_stone_seal_cooldown_is_independent_and_outlasts_the_wall() {
+    for kind in ["horn-5", "horn-7"] { check_tuned_horn_spells(kind); }
+}
+
+fn check_tuned_horn_spells(kind: &str) {
     use crate::monster_horn::{self, BECKON_READY, HORNLIGHT_READY, STONE_SEAL_READY};
     let mut r = crate::startup::create_avatar_run("0-5-11:pentacorn-spells").unwrap();
     let f = r.floor_mut().unwrap();
@@ -454,7 +458,7 @@ fn pentacorn_stone_seal_cooldown_is_independent_and_outlasts_the_wall() {
     r.player.active.clear();
     let player = r.player.id;
     let id = r.next_id;
-    let mut a = crate::population::create_actor_revision("horn-5", id, 10., 10., false, 52.).unwrap();
+    let mut a = crate::population::create_actor_revision(kind, id, 10., 10., false, 52.).unwrap();
     a.energy = 100.;
     a.state = "hunting".into();
     *r.actors_at_mut(r.depth) = vec![a];
@@ -493,4 +497,65 @@ fn pentacorn_stone_seal_cooldown_is_independent_and_outlasts_the_wall() {
     let a = engine::actor(&r, id).unwrap();
     assert_eq!(engine::condition(a, "raisedWallExpires"), 125.);
     assert_eq!(engine::condition(a, STONE_SEAL_READY), 140.);
+}
+
+#[test]
+fn valta_moonbeam_has_no_range_cap_and_cools_down_after_firing() {
+    use crate::monster_moon::{self, MOONBEAM_READY};
+    let mut r = crate::startup::create_avatar_run("0-5-11:moonbeam").unwrap();
+    let f = r.floor_mut().unwrap();
+    f.tiles.fill("floor".into());
+    f.lights.fill(100.);
+    f.doors = Field::Missing;
+    f.portals = Field::Missing;
+    f.non_euclidean = Field::Missing;
+    r.player.x = 30.;
+    r.player.y = 10.;
+    r.player.hp = 100_000.;
+    r.player.max_hp = 100_000.;
+    r.player.base_max_hp = 100_000.0.into();
+    r.player.conditions.clear();
+    r.player.abilities.clear();
+    r.player.active.clear();
+    let id = r.next_id;
+    let player = r.player.id;
+    let mut a = crate::population::create_actor_revision("valta", id, 10., 10., false, 52.).unwrap();
+    a.energy = 100.;
+    a.state = "hunting".into();
+    *r.actors_at_mut(r.depth) = vec![a];
+    r.tick = 100.;
+    let mut legacy = r.clone();
+    legacy.valta_moonbeam_birth = Field::Missing;
+    assert!(!monster_moon::special_action(&mut legacy, id, player, false).unwrap());
+    set_tile(&mut r, 20, 10, "wall");
+    assert!(!monster_moon::special_action(&mut r, id, player, false).unwrap());
+    assert_eq!(engine::actor(&r, id).unwrap().energy, 100.);
+    set_tile(&mut r, 20, 10, "floor");
+    assert!(monster_moon::special_action(&mut r, id, player, false).unwrap());
+    let a = engine::actor(&r, id).unwrap();
+    assert_eq!(a.energy, 80.);
+    assert_eq!(engine::condition(a, "laserCharge"), 1.);
+    assert_eq!(engine::condition(a, MOONBEAM_READY), 0.);
+    r.tick = 101.;
+    set_tile(&mut r, 20, 10, "wall");
+    assert!(!monster_moon::special_action(&mut r, id, player, false).unwrap());
+    assert_eq!(engine::condition(engine::actor(&r, id).unwrap(), "laserCharge"), 1.);
+    r.tick = 102.;
+    set_tile(&mut r, 20, 10, "floor");
+    assert!(monster_moon::special_action(&mut r, id, player, false).unwrap());
+    let a = engine::actor(&r, id).unwrap();
+    assert_eq!(a.energy, 80.);
+    assert_eq!(engine::condition(a, "laserCharge"), 0.);
+    assert_eq!(engine::condition(a, "rangedRecovery"), 1.);
+    assert_eq!(engine::condition(a, MOONBEAM_READY), 107.);
+    assert!(crate::ai::recover_ranged(&mut r, id));
+    r.tick = 106.;
+    assert!(!monster_moon::special_action(&mut r, id, player, false).unwrap());
+    r.tick = 107.;
+    let a = engine::actor(&r, id).unwrap();
+    let b = &r.player;
+    assert!(b.hp > 0., "the target must survive to exercise a second cast");
+    assert!(crate::projectiles::possible_shot_range(&r, a, b, f64::INFINITY).is_some());
+    assert!(monster_moon::special_action(&mut r, id, player, false).unwrap());
+    assert_eq!(engine::actor(&r, id).unwrap().energy, 60.);
 }

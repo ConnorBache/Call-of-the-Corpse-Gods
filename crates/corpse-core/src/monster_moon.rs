@@ -3,6 +3,19 @@ use crate::{
     Run,
     engine::{self, actor, actor_mut_trusted, condition},
 };
+pub const MOONBEAM_COOLDOWN: u8 = 5;
+pub const MOONBEAM_READY: &str = "valtaMoonbeamReadyAt";
+
+pub fn valta_moonbeam_enabled(r: &Run) -> bool {
+    crate::monster_horn::pentacorn_spells_enabled(r)
+        && r.valta_moonbeam_birth == crate::Field::Value(true)
+}
+
+pub fn tuned_moonbeam(r: &Run, a: &crate::Actor) -> bool {
+    valta_moonbeam_enabled(r)
+        && a.creature_kind.as_ref().is_some_and(|kind| kind == "valta")
+}
+
 pub fn special_action(
     r: &mut Run,
     id: f64,
@@ -15,6 +28,8 @@ pub fn special_action(
     let range = crate::portals::actor_distance(r, &a, &b);
     let possible=crate::projectiles::possible_shot_range(r,&a,&b,f64::INFINITY);
     let ray_range=possible.unwrap_or(f64::INFINITY);
+    let tuned = has("moon-laser") && tuned_moonbeam(r, &a);
+    let beam_range = if tuned { f64::INFINITY } else { 16. };
     let permitted = crate::monster_horn::permitted(r, &a, &b);
     let clear = |_r: &Run| possible.is_some();
     if has("moon-laser") && condition(&a, "laserCharge") != 0.0 {
@@ -25,15 +40,18 @@ pub fn special_action(
             .unwrap()
             .conditions
             .shift_remove("laserCharge");
-        if !permitted || ray_range > 16.0 {
+        if !permitted || ray_range > beam_range {
             return Ok(true);
         }
         if r.simulation_revision.value_or(29.)>=36. {
             let actual=crate::projectiles::trace_committed_from_actor(r,&a,b.x,b.y);
     crate::events::tag_path(&a,"E49","bolt-blue");
             let traveled=crate::projectiles::traveled_distance(r,&a,b.x,b.y,&actual);
-            actor_mut_trusted(r,id).unwrap().conditions.insert("rangedRecovery".into(),1.);
-            if let Some(victim)=actual.actor_id.filter(|_|traveled<=16.){engine::attack_ranged_resolved(r,id,victim,crate::balance52::local_amount(r,&a,"monsterSpecialDamage",if crate::combat::raw_attack_damage_enabled(r.simulation_revision.value_or(29.)) { 60. } else { 120. }),traveled,1.,false).map_err(|e|e.0)?;}
+            let ready_at = r.tick + f64::from(MOONBEAM_COOLDOWN);
+            let caster = actor_mut_trusted(r,id).unwrap();
+            caster.conditions.insert("rangedRecovery".into(),1.);
+            if tuned { caster.conditions.insert(MOONBEAM_READY.into(), ready_at); }
+            if let Some(victim)=actual.actor_id.filter(|_|traveled<=beam_range){engine::attack_ranged_resolved(r,id,victim,crate::balance52::local_amount(r,&a,"monsterSpecialDamage",if crate::combat::raw_attack_damage_enabled(r.simulation_revision.value_or(29.)) { 60. } else { 120. }),traveled,1.,false).map_err(|e|e.0)?;}
             crate::events::actor_event(r,&a,"projectile","Moonbeam",Some(crate::events::EventPoint{x:actual.x,y:actual.y}),None);
         }else{
             engine::attack_ranged(r, id, target, 120.0, ray_range, 1.0, false).map_err(|e| e.0)?;
@@ -83,7 +101,8 @@ pub fn special_action(
     }
     if has("moon-laser")
         && range > std::f64::consts::SQRT_2
-        && ray_range <= 16.0
+        && ray_range <= beam_range
+        && (!tuned || r.tick >= condition(&a, MOONBEAM_READY))
         && permitted
         && clear(r)
         && crate::monster_horn::spell_spend(r, id, 20.0)

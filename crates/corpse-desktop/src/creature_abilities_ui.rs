@@ -416,7 +416,13 @@ fn detailed_enemy(r: &Run, a: &Actor, e: &Enemy) -> String {
             }
         }
         "enemy:beast:moon-laser" => {
-            limits.push("within 16 tiles".into());
+            use corpse_core::monster_moon::{MOONBEAM_COOLDOWN, MOONBEAM_READY, tuned_moonbeam};
+            if tuned_moonbeam(r, a) {
+                limits.push("clear shot, no range limit".into());
+                limits.push(format!("{MOONBEAM_COOLDOWN}-turn cooldown after firing"));
+                let remaining = condition(a, MOONBEAM_READY) - r.tick;
+                if remaining > 0. { limits.push(format!("ready in {}", turns(remaining))); }
+            } else { limits.push("within 16 tiles".into()); }
             if condition(a, "laserCharge") != 0. {
                 effect =
                     "has a charged moonbeam ready to fire along a clear projectile path".into();

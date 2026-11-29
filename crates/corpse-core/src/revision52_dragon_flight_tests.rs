@@ -257,3 +257,30 @@ fn dispatch_max_admitted_flight_lands_with_reserved_normal_turn() {
         assert!(a(&r).hp>0.);assert_eq!(r.tick,if fast {3.}else{5.});
     }
 }
+
+#[test]
+fn paid_flight_cools_down_seven_turns_after_takeoff_even_if_landing_early() {
+    let fixture = room();
+    let mut r = crate::startup::create_avatar_run("0-5-11:dragon-flight-cooldown").unwrap();
+    r.depth = fixture.depth;
+    r.floors = fixture.floors;
+    r.actors = fixture.actors;
+    r.player = fixture.player;
+    r.inventory.clear();
+    r.tick = 100.;
+    let player = r.player.id;
+    assert!(flight_cooldown_enabled(&r));
+    assert!(!turn(&mut r, ID, Some(player), true).unwrap());
+    assert_eq!(condition(a(&r), FLIGHT_READY), 0.);
+    assert!(turn(&mut r, ID, Some(player), false).unwrap());
+    assert_eq!(a(&r).energy, 42.);
+    assert_eq!(condition(a(&r), FLIGHT_READY), 107.);
+    land(&mut r, ID);
+    r.tick = 106.;
+    assert!(!turn(&mut r, ID, Some(player), false).unwrap());
+    assert_eq!(a(&r).energy, 42.);
+    r.tick = 107.;
+    assert!(turn(&mut r, ID, Some(player), false).unwrap());
+    assert_eq!(a(&r).energy, 34.);
+    assert_eq!(condition(a(&r), FLIGHT_READY), 114.);
+}
