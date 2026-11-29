@@ -104,6 +104,7 @@ pub struct Manual {
     pub gasser_cooldown: bool,
     pub child_ruin: bool,
     pub plain_spitter: bool,
+    pub screamer_twenty: bool,
     pub catalog: Catalog,
     pub depth: usize,
     ordered_ids: Vec<String>,
@@ -140,6 +141,7 @@ impl Manual {
             gasser_cooldown: true,
             child_ruin: true,
             plain_spitter: true,
+            screamer_twenty: true,
             catalog,
             depth: 0,
             ordered_ids,
@@ -312,6 +314,11 @@ impl Manual {
             }
         }
 
+        if self.screamer_twenty && entry.id == "pale:Screamer" {
+            if let Some(m) = entry.mechanics.iter_mut().find(|m| m.name == "Scream") {
+                m.text = effect_ranges::PALE_SCREAM_TWENTY.into();
+            }
+        }
         if self.plain_spitter && entry.id == "pale:Spitter" {
             entry.mechanics.retain(|m| m.name != "Caustic Gas Shot");
         }

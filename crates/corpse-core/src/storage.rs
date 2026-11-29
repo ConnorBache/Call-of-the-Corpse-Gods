@@ -199,6 +199,9 @@ pub fn validate(run: &Run) -> Result<()> {
     if !run.pale_spitter_plain_birth.is_missing() && !crate::enemy_traits::plain_spitter_enabled(run) {
         return Err(StorageError("Invalid Pale Spitter birth policy".into()));
     }
+    if !run.screamer_twenty_birth.is_missing() && !crate::screamer_schedule::twenty_enabled(run) {
+        return Err(StorageError("Invalid Pale Screamer birth policy".into()));
+    }
     crate::apollyon_features::validate(run).map_err(StorageError)?;
     crate::soul_stone::validate(run).map_err(StorageError)?;
     crate::beckoning_rules::validate(run).map_err(StorageError)?;

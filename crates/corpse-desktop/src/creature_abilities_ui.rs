@@ -332,6 +332,8 @@ fn compact_enemy(a: &Actor, e: &Enemy) -> String {
 fn cooldown(r: &Run, a: &Actor, id: &str) -> f64 {
     match id {
         "enemy:beast:fire-breath" => (condition(a, "monsterFireReadyAt") - r.tick).max(0.),
+        "enemy:pale:scream" if corpse_core::screamer_schedule::fixed_cooldown(r, a).is_some()
+            && corpse_core::screamer_schedule::blocked(r, a) => (condition(a, "lastScreamUntil") - r.tick).max(0.),
         "enemy:pale:breath-boost" if corpse_core::enemy_traits::forceful_exhalation_cooldown(r, a).is_some() =>
             (condition(a, corpse_core::enemy_traits::FORCEFUL_EXHALATION_READY) - r.tick).max(0.),
         "enemy:beast:bloodmancy" | "enemy:beast:witch" => {
@@ -1077,7 +1079,10 @@ fn text(r: &Run, a: &Actor, compact: bool) -> String {
                 let gate = if corpse_core::screamer_rules::range_required(r) {
                     " Only screams when you are in range."
                 } else { "" };
-                format!("Disorients foes within 10 tiles for 5 turns: -{} Accuracy. Costs 15 Energy.{gate}", if source.name.starts_with("Greater ") {10} else {5})
+                let cooldown = corpse_core::screamer_schedule::fixed_cooldown(r, source).map_or_else(String::new, |turns| format!(" {turns}-turn cooldown."));
+                let waiting = self::cooldown(r, source, id);
+                let ready = if waiting > 0. { format!(" Ready in {}.", turns(waiting)) } else { String::new() };
+                format!("Disorients foes within 10 tiles for 5 turns: -{} Accuracy. Costs 15 Energy.{gate}{cooldown}{ready}", if source.name.starts_with("Greater ") {10} else {5})
             } else if compact {
                 if id == "enemy:beast:banshee" && corpse_core::banshee_rules::current(r) {
                     "Shrieks across the floor. In line of sight: 100 + half current HP, ignoring armor.".into()

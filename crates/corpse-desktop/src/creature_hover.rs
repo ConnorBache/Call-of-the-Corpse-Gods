@@ -227,8 +227,13 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
             "enemy:pale:scream" => {
                 let (aim, perception) = if greater { (10,40) } else { (5,20) };
                 let who = if corpse_core::screamer_rules::range_required(r) { " while you’re in range" } else { "" };
-                let wait = if corpse_core::screamer_schedule::blocked(r, a) {
-                    format!(" · ready in {}t", (c(a, "lastScreamUntil") - r.tick).max(0.))
+                let blocked = corpse_core::screamer_schedule::blocked(r, a);
+                let ready_in = (c(a, "lastScreamUntil") - r.tick).max(0.);
+                let wait = if let Some(turns) = corpse_core::screamer_schedule::fixed_cooldown(r, a) {
+                    let ready = if blocked { format!(" · ready in {ready_in}t") } else { String::new() };
+                    format!(" · {turns}t cooldown{ready}")
+                } else if blocked {
+                    format!(" · ready in {ready_in}t")
                 } else if corpse_core::screamer_rules::current(r) { " · repeats after effects expire".into() } else { String::new() };
                 format!("Scream{who}: 10 tiles · 15 NRG{wait}. Disorients foes (−{aim} Accuracy, {}t); allies gain +{aim} Damage and +{perception} Perception for 5t. Rallies allies across the floor.",
                     duration(5.))
