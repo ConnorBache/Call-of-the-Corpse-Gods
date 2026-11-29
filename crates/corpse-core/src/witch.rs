@@ -53,7 +53,7 @@ pub fn summon(r:&mut Run,id:f64,target:f64)->Result<bool,String> {
     let mut child=crate::population::create_actor_revision(kind,r.next_id,x,y,false,33.)?;
     crate::revision50_combat::mark_new_caster(&mut child,kind,r.simulation_revision.value_or(29.));
     r.next_id+=1.;
-    child.heartless=a.heartless.clone();
+    child.heartless = if crate::saidribee_queen::heartless_summons_enabled(r) { true.into() } else { a.heartless.clone() };
     child.state=if a.state=="ally" {"ally"} else {"wandering"}.into();
     child.conditions.insert("witchSummoned".into(),1.);
     // Birth-only payload is lighter than a naturally encountered adult; never retune saved actors.

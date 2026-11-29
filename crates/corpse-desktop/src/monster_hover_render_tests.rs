@@ -346,4 +346,14 @@ fn energy_review_hover_shows_current_range_cooldowns_and_costs() {
     let card = copy(&observed(&r, 13));
     assert!(card.contains("8 NRG · 7t cooldown from takeoff"), "{card}");
     assert!(card.contains("4t cooldown"), "{card}");
+
+    spawn(&mut r, "saidribee-queen", 13);
+    let card = copy(&observed(&r, 13));
+    assert!(card.contains("15 NRG") && !card.contains("Heartless offspring"), "{card}");
+    r.heartless_summons_birth = true.into();
+    let card = copy(&observed(&r, 13));
+    assert!(card.contains("free · 10t cooldown") && card.contains("Heartless offspring"), "{card}");
+    spawn(&mut r, "witch", 13);
+    let card = copy(&observed(&r, 13));
+    assert!(card.contains("10 NRG") && card.contains("heartless offspring"), "{card}");
 }

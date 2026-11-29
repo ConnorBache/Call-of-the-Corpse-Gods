@@ -3047,6 +3047,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                     manual.valta_moonbeam=manual_run.is_none_or(corpse_core::monster_moon::valta_moonbeam_enabled);
                     manual.heptacorn_spells=manual_run.is_none_or(corpse_core::monster_horn::heptacorn_spells_enabled);
                     manual.dragon_flight_cooldown=manual_run.is_none_or(corpse_core::revision52_dragon_flight::flight_cooldown_enabled);
+                    manual.heartless_summons=manual_run.is_none_or(corpse_core::saidribee_queen::heartless_summons_enabled);
                     manual.plain_spitter=manual_run.is_none_or(corpse_core::enemy_traits::plain_spitter_enabled);
                     manual.screamer_twenty=manual_run.is_none_or(corpse_core::screamer_schedule::twenty_enabled);
                     manual.birther_twins=manual_run.is_none_or(corpse_core::enemy_traits::birther_twins_enabled);

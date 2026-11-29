@@ -198,7 +198,7 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
                 if revision >= 33. {
                     rows.push(format!("Summons a Night Crawler or Skin Walker (50/50) on adjacent land · 10 NRG · {summon}t cooldown{}{}.",
                         ready(r, a, "monsterSummonReadyAt"),
-                        if a.heartless.value_or(false) { " · heartless offspring" } else { "" }));
+                        if a.heartless.value_or(false) || corpse_core::saidribee_queen::heartless_summons_enabled(r) { " · heartless offspring" } else { "" }));
                 }
                 continue;
             }
@@ -316,8 +316,12 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
                     if revision >= 32. { " · 10t shared cooldown" } else { "" },
                     ready(r,a,"monsterSummonReadyAt"))
             }
-            "enemy:beast:saidribee-queen" => format!("Summons a Short Saidribee or Guardian (2:1) on adjacent land · 15 NRG · 10t cooldown{}.",
-                ready(r, a, "monsterSummonReadyAt")),
+            "enemy:beast:saidribee-queen" => {
+                let cost = corpse_core::saidribee_queen::summon_cost(r);
+                let payment = if cost > 0. { format!("{cost} NRG") } else { "free".into() };
+                format!("Summons a Saidribee or Guardian (2:1) on adjacent land · {payment} · 10t cooldown{}.",
+                    ready(r, a, "monsterSummonReadyAt"))
+            }
             "enemy:beast:fire-immunity" => "Fire immune.".into(),
             "enemy:beast:everburn" => if has(a,"fire-immunity") { "Always Burning.".into() } else { "Any Burning lasts indefinitely.".into() },
             "enemy:beast:no-revival" => "Never revives.".into(),
@@ -378,7 +382,10 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
     if caster(a) && !super::mech(a) && !["minotaur","sphinx","inventor"].iter().any(|s|has(a,s)) {
         rows.push("Retreats from threats between casts.".into());
     }
-    if a.heartless.value_or(false) && (set.contains("enemy:pale:birth") || set.contains("enemy:beast:saidribee-queen")) {
+    let heartless_summons = corpse_core::saidribee_queen::heartless_summons_enabled(r);
+    if ((a.heartless.value_or(false) || heartless_summons) &&
+        (set.contains("enemy:pale:birth") || set.contains("enemy:beast:saidribee-queen")))
+        || (heartless_summons && set.contains("enemy:pale:double-birth")) {
         rows.push("Heartless offspring.".into());
     }
     if new_followups && is("dragon") {

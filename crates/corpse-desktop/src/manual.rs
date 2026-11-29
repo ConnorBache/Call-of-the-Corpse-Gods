@@ -118,6 +118,7 @@ pub struct Manual {
     pub valta_moonbeam: bool,
     pub heptacorn_spells: bool,
     pub dragon_flight_cooldown: bool,
+    pub heartless_summons: bool,
     pub plain_spitter: bool,
     pub screamer_twenty: bool,
     pub birther_twins: bool,
@@ -171,6 +172,7 @@ impl Manual {
             valta_moonbeam: true,
             heptacorn_spells: true,
             dragon_flight_cooldown: true,
+            heartless_summons: true,
             plain_spitter: true,
             screamer_twenty: true,
             birther_twins: true,
@@ -450,6 +452,23 @@ impl Manual {
                     ("horn-1" | "horn-3" | "horn-5" | "horn-7", "Hornlight") if entry.id == "horn-1" || tuned_horn => {
                         let cooldown = corpse_core::monster_horn::UNICORN_HORNLIGHT_COOLDOWN;
                         m.text = format!("Fires a magical bolt at nonadjacent prey. Clear shot, no range limit · {cooldown}-turn cooldown · 1 recovery action.");
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if self.heartless_summons {
+            for m in &mut entry.mechanics {
+                match (entry.id.as_str(), m.name.as_str()) {
+                    ("saidribee-queen", "Summon Saidribee" | "Summon") => {
+                        m.text = "Summons a heartless Saidribee or Guardian (2:1) on free adjacent land. Free; 10-turn cooldown.".into();
+                        m.cost = 0.into();
+                    }
+                    ("witch", "Summon") => {
+                        m.text = m.text.replace("Heartless witches summon heartless creatures.", "Offspring are heartless.");
+                    }
+                    ("pale:Birther" | "pale:Greater Birther", "Birth Twins") => {
+                        m.text.push_str(" Offspring are heartless.");
                     }
                     _ => {}
                 }

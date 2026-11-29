@@ -149,6 +149,11 @@ mod tests {
         assert!(crate::monster_moon::valta_moonbeam_enabled(&replay.engine.run));
         assert!(crate::monster_horn::heptacorn_spells_enabled(&replay.engine.run));
         assert!(crate::revision52_dragon_flight::flight_cooldown_enabled(&replay.engine.run));
+        assert!(crate::saidribee_queen::heartless_summons_enabled(&replay.engine.run));
+        old_record.heartless_summons_birth = crate::Field::Missing;
+        let previous_replay = crate::replay::ReplaySession::create(old_record.clone(), false).unwrap();
+        assert!(crate::revision52_dragon_flight::flight_cooldown_enabled(&previous_replay.engine.run));
+        assert!(!crate::saidribee_queen::heartless_summons_enabled(&previous_replay.engine.run));
         old_record.dragon_flight_cooldown_birth = crate::Field::Missing;
         let previous_replay = crate::replay::ReplaySession::create(old_record.clone(), false).unwrap();
         assert!(crate::monster_horn::heptacorn_spells_enabled(&previous_replay.engine.run));

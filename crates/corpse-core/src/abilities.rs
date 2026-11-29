@@ -383,7 +383,7 @@ fn activate_inner(
                 }
                 let cost = if crate::revision50::enabled(r) {
                     let mut preview = crate::engine::actor(r, tid).unwrap().clone();
-                    let cost = highest_energy_cost_for(&mut preview, r.simulation_revision.value_or(29.), crate::balance_rules::current(r), crate::half_here::paid_placement(r));
+                    let cost = highest_energy_cost_for(&mut preview, r.simulation_revision.value_or(29.), crate::balance_rules::current(r), crate::half_here::paid_placement(r), crate::saidribee_queen::heartless_summons_enabled(r));
                     if (cost > 0.0 && energy_activation_silenced(r, &r.player))
                         || !crate::revision50_ability_energy::can_pay(r, r.player.id, id, (cost-prepaid_upkeep(r,&r.player,id)).max(0.0)) {
                         return Ok(false);
@@ -1252,15 +1252,18 @@ pub fn highest_energy_cost(r: &mut Run, target_id: f64) -> Result<f64, EngineErr
     let revision=r.simulation_revision.value_or(29.);
     let balanced=crate::balance_rules::current(r);
     let paid_half_here=crate::half_here::paid_placement(r);
+    let free_queen_summon = crate::saidribee_queen::heartless_summons_enabled(r);
     let target = crate::engine::actor_mut_trusted(r, target_id)
         .ok_or_else(|| EngineError("Unspeak target missing".into()))?;
-    Ok(highest_energy_cost_for(target, revision, balanced, paid_half_here))
+    Ok(highest_energy_cost_for(target, revision, balanced, paid_half_here, free_queen_summon))
 }
-fn highest_energy_cost_for(target: &mut Actor, revision: f64, balanced: bool, paid_half_here: bool) -> f64 {
+fn highest_energy_cost_for(target: &mut Actor, revision: f64, balanced: bool, paid_half_here: bool, free_queen_summon: bool) -> f64 {
     crate::enemy_traits::initialize_enemy_traits_revision(target,revision);
-    let mut cost = crate::engine::condition(target, "maxAbilityCost").max(0.0);
+    let free_queen = free_queen_summon && target.abilities.iter().any(|s| s == crate::saidribee_queen::TRAIT);
+    // The cached legacy total includes the Queen's old 15-NRG summon.
+    let mut cost = if free_queen { 0. } else { crate::engine::condition(target, "maxAbilityCost").max(0.0) };
     if revision>=33. && target.abilities.iter().any(|s|s=="enemy:beast:witch") { cost=cost.max(10.); }
-    for n in crate::enemy_traits::energy_ability_costs(target) {
+    for n in crate::enemy_traits::energy_ability_costs_for(target, free_queen_summon) {
         cost = cost.max(n);
     }
     for id in &target.abilities {
@@ -1386,7 +1389,7 @@ pub fn projected_upkeep(r:&Run)->UpkeepProjection {
         if id=="pelian-fated-duel" && !crate::revision50::duel_upkeep_valid(r,actor) {continue;}
         let cost=if id=="dawel-unspeak" {
             actor.conditions.get("unspeakTarget").and_then(|id|r.actors_at(r.depth).iter().find(|a|a.id==*id&&!a.dead.value_or(false)&&crate::dreamwalking::same_plane(r,actor,a)))
-                .map(|a|highest_energy_cost_for(&mut a.clone(),revision,crate::balance_rules::current(r),crate::half_here::paid_placement(r))).unwrap_or(0.)
+                .map(|a|highest_energy_cost_for(&mut a.clone(),revision,crate::balance_rules::current(r),crate::half_here::paid_placement(r),crate::saidribee_queen::heartless_summons_enabled(r))).unwrap_or(0.)
         } else {upkeep_cost_in(r,actor,id)};
         let prepaid=if crate::revision50::enabled(r)&&actor.conditions.get(&format!("upkeepPaidThrough:{id}")).is_some_and(|until|*until>=next_tick&&*until<=next_tick+1.) {
             actor.conditions.get(&format!("upkeepPaidAmount:{id}")).copied().unwrap_or(0.).max(0.)

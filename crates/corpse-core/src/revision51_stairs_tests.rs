@@ -559,3 +559,81 @@ fn valta_moonbeam_has_no_range_cap_and_cools_down_after_firing() {
     assert!(monster_moon::special_action(&mut r, id, player, false).unwrap());
     assert_eq!(engine::actor(&r, id).unwrap().energy, 60.);
 }
+
+#[test]
+fn heartless_summons_and_free_queen_preserve_legacy_energy_and_drops() {
+    let mut current = crate::startup::create_avatar_run("0-5-11:heartless-summons").unwrap();
+    let d = current.depth;
+    let player = current.player.id;
+    current.player.x = 14.;
+    current.player.y = 10.;
+    current.player.abilities.clear();
+    current.player.active.clear();
+    let f = current.floor_mut().unwrap();
+    f.tiles.fill("floor".into());
+    f.lights.fill(100.);
+    f.doors = Field::Missing;
+    f.portals = Field::Missing;
+    f.non_euclidean = Field::Missing;
+    f.environment = Field::Missing;
+    for new_rules in [false, true] {
+        for name in ["saidribee-queen", "witch"] {
+            let queen = name == "saidribee-queen";
+            let mut r = current.clone();
+            if !new_rules { r.heartless_summons_birth = Field::Missing; }
+            let id = r.next_id;
+            r.next_id += 1.;
+            let mut parent = crate::population::create_actor_revision(name, id, 10., 10., false, 52.).unwrap();
+            parent.heartless = false.into();
+            parent.state = "hunting".into();
+            parent.energy = if queen && new_rules { 0. } else { 20. };
+            *r.actors_at_mut(d) = vec![parent];
+            let summon = if queen { crate::saidribee_queen::summon } else { crate::witch::summon };
+            let child_id = r.next_id;
+            r.tick = 100.;
+            assert_eq!(crate::abilities::highest_energy_cost(&mut r, id).unwrap(),
+                if queen { if new_rules { 0. } else { 15. } } else { 10. });
+            assert!(summon(&mut r, id, player).unwrap());
+            let parent = engine::actor(&r, id).unwrap();
+            let cooldown = if queen { 10. } else { 8. };
+            assert_eq!(parent.energy, if queen { if new_rules { 0. } else { 5. } } else { 10. });
+            assert_eq!(engine::condition(parent, "monsterSummonReadyAt"), 100. + cooldown);
+            assert_eq!(engine::actor(&r, child_id).unwrap().heartless.value_or(false), new_rules);
+            assert!(!summon(&mut r, id, player).unwrap());
+            engine::actor_mut_trusted(&mut r, child_id).unwrap().hp = 0.;
+            engine::death_if_nonpositive(&mut r, child_id).unwrap();
+            assert_eq!(r.next_id, child_id + if new_rules { 1. } else { 2. });
+            if queen && new_rules {
+                r.tick = 110.;
+                assert!(summon(&mut r, id, player).unwrap());
+                assert_eq!(engine::actor(&r, id).unwrap().energy, 0.);
+            }
+        }
+    }
+}
+
+#[test]
+fn other_explicit_summons_are_heartless_but_natural_spawns_are_not() {
+    let mut r = crate::startup::create_avatar_run("0-5-11:heartless-other").unwrap();
+    let d = r.depth;
+    *r.actors_at_mut(d) = vec![];
+    let clone = crate::mini_me::preview(&r, 10., 10.);
+    let clone_id = clone.id;
+    crate::mini_me::commit(&mut r, clone).unwrap();
+    assert!(engine::actor(&r, clone_id).unwrap().heartless.value_or(false));
+    r.player.x = 14.; r.player.y = 10.;
+    let f = r.floor_mut().unwrap();
+    let w = f.width();
+    let at = 10 * w + 11;
+    f.tiles.fill("floor".into());
+    let mut ichor = vec![0.; f.tiles.len()];
+    ichor[at] = 1.;
+    f.ichor = ichor.into();
+    f.godbeast_event = GodbeastEvent {kind:"Mercuria".into(),x:11.,y:10.,activated:true.into(),
+        flood_age:8.0.into(),..Default::default()}.into();
+    let fish_id = r.next_id;
+    crate::ichor::tick_fish(&mut r).unwrap();
+    assert!(engine::actor(&r, fish_id).unwrap().heartless.value_or(false));
+    assert!(!crate::population::create_actor_revision("rat", r.next_id, 12., 10., false, 52.)
+        .unwrap().heartless.value_or(false));
+}

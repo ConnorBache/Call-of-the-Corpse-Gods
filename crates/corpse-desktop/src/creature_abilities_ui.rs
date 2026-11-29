@@ -1097,6 +1097,13 @@ fn text(r: &Run, a: &Actor, compact: bool) -> String {
                 continue;
             }
             actions |= !e.passive;
+            let heartless_summons = corpse_core::saidribee_queen::heartless_summons_enabled(r);
+            if id == corpse_core::saidribee_queen::TRAIT && heartless_summons {
+                let waiting = condition(source, "monsterSummonReadyAt") - r.tick;
+                let ready = if waiting > 0. { format!(" Ready in {}.", self::turns(waiting)) } else { String::new() };
+                parts.push(format!("Summon: a heartless Saidribee or Guardian (2:1) on free adjacent land · free · 10-turn cooldown.{ready}"));
+                continue;
+            }
             if id == "enemy:pale:double-birth" && corpse_core::enemy_traits::auto_twins(r, source) {
                 let turns = corpse_core::enemy_traits::AUTO_TWINS_COOLDOWN;
                 let waiting = condition(source, "monsterSummonReadyAt") - r.tick;
@@ -1104,7 +1111,8 @@ fn text(r: &Run, a: &Actor, compact: bool) -> String {
                 let offspring = if source.name.starts_with("Greater ") {
                     "two regular Pales (Chomper, Gasser, Spitter, Birther, or Screamer)"
                 } else { "two Pale Jackals" };
-                parts.push(format!("Birth Twins: automatically summons {offspring} and releases Blood Mist · 2 free adjacent land tiles · 30 NRG · {turns}-turn cooldown.{ready}"));
+                let offspring_note = if heartless_summons { " Offspring are heartless." } else { "" };
+                parts.push(format!("Birth Twins: automatically summons {offspring} and releases Blood Mist · 2 free adjacent land tiles · 30 NRG · {turns}-turn cooldown.{offspring_note}{ready}"));
                 continue;
             }
             if compact && id == "enemy:beast:ruin-pulse" && corpse_core::monster_ruin::timed_ruin(r, source) {
@@ -1174,7 +1182,10 @@ fn text(r: &Run, a: &Actor, compact: bool) -> String {
     if r.simulation_revision.value_or(29.) >= 33. {
         if has(source,"witch") {
             let cooldown = corpse_core::witch::summon_cooldown(corpse_core::witch::short_cooldowns(r));
-            parts.push(format!("Summons one Night Crawler or Skin Walker for 10 Energy, with equal probability. Successful summons share a {cooldown}-world-turn cooldown; curses remain available between summons. Heartless parents create heartless offspring."));
+            let offspring = if corpse_core::saidribee_queen::heartless_summons_enabled(r) {
+                "Offspring are heartless."
+            } else { "Heartless parents create heartless offspring." };
+            parts.push(format!("Summons one Night Crawler or Skin Walker for 10 Energy, with equal probability. Successful summons share a {cooldown}-world-turn cooldown; curses remain available between summons. {offspring}"));
         }
         if source.creature_kind.as_ref().is_some_and(|k|k=="skin-walker") {
             parts.push("Disguises itself as a much shallower creature beyond two grid squares of an observing player body. Nearer bodies reveal its true form; combat statistics remain unchanged.".into());

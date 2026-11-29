@@ -551,7 +551,8 @@ fn pale_birth(r: &mut crate::Run, a: &Actor, automatic: bool) -> Result<bool, cr
                 .map_err(crate::engine::EngineError)?;
         r.next_id += 1.0;
         child.born_from_birther = true.into();
-        if r.simulation_revision.value_or(29.0) >= 32.0 && a.heartless.value_or(false) {
+        if crate::saidribee_queen::heartless_summons_enabled(r)
+            || (r.simulation_revision.value_or(29.0) >= 32.0 && a.heartless.value_or(false)) {
             child.heartless = true.into();
         }
         child.state = if a.state == "ally" {
@@ -1012,6 +1013,7 @@ fn check_automatic_twins(kind: &str) {
     for child in r.actors_at(d).iter().filter(|a| a.id != id) {
         let name = crate::revision50_creature_identity::legacy_name(crate::enemy_traits::base_name(&child.name));
         assert!(kids.contains(&name) && child.born_from_birther.value_or(false), "{kind} produced {name}");
+        assert!(child.heartless.value_or(false), "{kind} produced a heart-bearing {name}");
     }
 
     r.actors_at_mut(d).retain(|a| a.id == id);

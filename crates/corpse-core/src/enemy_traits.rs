@@ -151,8 +151,13 @@ pub fn has_enemy_ability(a: &Actor, id: &str) -> bool {
     a.abilities.iter().any(|s| s == id) || (!initialized(a) && intrinsic(a).iter().any(|s| s == id))
 }
 pub fn energy_ability_costs(a: &Actor) -> Vec<f64> {
+    energy_ability_costs_for(a, false)
+}
+
+pub(crate) fn energy_ability_costs_for(a: &Actor, free_queen_summon: bool) -> Vec<f64> {
     enemy_traits(a)
         .iter()
+        .filter(|id| !free_queen_summon || id.as_str() != crate::saidribee_queen::TRAIT)
         .map(|id| {
             if id == "enemy:beast:detonate" {
                 a.energy

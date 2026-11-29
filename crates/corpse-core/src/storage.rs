@@ -250,6 +250,9 @@ pub fn validate(run: &Run) -> Result<()> {
     if !run.dragon_flight_cooldown_birth.is_missing() && !crate::revision52_dragon_flight::flight_cooldown_enabled(run) {
         return Err(StorageError("Invalid Dragon Flight cooldown birth policy".into()));
     }
+    if !run.heartless_summons_birth.is_missing() && !crate::saidribee_queen::heartless_summons_enabled(run) {
+        return Err(StorageError("Invalid heartless summons birth policy".into()));
+    }
     crate::apollyon_features::validate(run).map_err(StorageError)?;
     crate::soul_stone::validate(run).map_err(StorageError)?;
     crate::beckoning_rules::validate(run).map_err(StorageError)?;

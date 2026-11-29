@@ -156,7 +156,7 @@ pub fn preview(r: &Run, x: f64, y: f64) -> Actor {
 }
 /// O(N) on first shared actor-block mutation, otherwise amortized O(1) append.
 /// Birth admission adds O(d) clean, O(A*d + F + H) dirty registry work.
-pub fn commit(r: &mut Run, a: Actor) -> Result<(), String> {
+pub fn commit(r: &mut Run, mut a: Actor) -> Result<(), String> {
     preflight(r)?;
     if a.id != r.next_id { return Err("Mini-Me preview ID no longer matches the allocator".into()); }
     if r.simulation_revision.value_or(29.0)>=50.0 && (!a.abilities.is_empty() || !a.active.is_empty()
@@ -167,6 +167,7 @@ pub fn commit(r: &mut Run, a: Actor) -> Result<(), String> {
     r.next_id+=1.0;
     r.player.conditions.insert("miniMeId".into(), a.id);
     crate::animation_shapes::nova(r,&a,"P62","nova-orange-small",2);
+    if crate::saidribee_queen::heartless_summons_enabled(r) { a.heartless = true.into(); }
     r.actors_at_mut(r.depth).push(a);
     Ok(())
 }
