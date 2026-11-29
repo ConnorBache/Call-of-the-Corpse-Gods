@@ -356,11 +356,19 @@ pub const AUTO_TWINS_COOLDOWN: u8 = 30;
 pub fn birther_twins_enabled(r: &crate::Run) -> bool {
     crate::screamer_schedule::twenty_enabled(r) && r.birther_twins_birth == crate::Field::Value(true)
 }
+pub fn greater_birther_twins_enabled(r: &crate::Run) -> bool {
+    crate::screamer_schedule::greater_twenty_enabled(r)
+        && r.greater_birther_twins_birth == crate::Field::Value(true)
+}
 pub fn auto_twins(r: &crate::Run, a: &Actor) -> bool {
     birther_twins_enabled(r) && match a.creature_kind.as_ref().map(|s| base_name(s)) {
         Some("pale:Birther") => true,
-        Some("pale:Greater Birther") => false,
-        _ => base_name(&a.name) == "Pale Birther",
+        Some("pale:Greater Birther") => greater_birther_twins_enabled(r),
+        _ => match base_name(&a.name) {
+            "Pale Birther" => true,
+            "Greater Pale Birther" => greater_birther_twins_enabled(r),
+            _ => false,
+        },
     }
 }
 

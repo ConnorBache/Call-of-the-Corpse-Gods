@@ -286,4 +286,28 @@ fn energy_review_hover_shows_current_range_cooldowns_and_costs() {
     r.greater_gasser_cooldown_birth = true.into();
     let text = copy(&observed(&r, 13));
     assert!(text.contains("Death Gas") && text.contains("Forceful Exhalation: extra cloud · 10 NRG · 8t cooldown"), "{text}");
+
+    spawn(&mut r, "pale:Greater Screamer", 13);
+    let text = copy(&observed(&r, 13));
+    assert!(text.contains("+10 Damage") && !text.contains("20t cooldown"), "{text}");
+    r.greater_screamer_cooldown_birth = true.into();
+    let text = copy(&observed(&r, 13));
+    assert!(text.contains("+10 Damage") && text.contains("20t cooldown"), "{text}");
+
+    spawn(&mut r, "pale:Greater Birther", 13);
+    let text = copy(&observed(&r, 13));
+    assert!(text.contains("10t shared cooldown") && !text.contains("Blood Mist"), "{text}");
+    r.greater_birther_twins_birth = true.into();
+    let text = copy(&observed(&r, 13));
+    assert!(text.contains("automatically summons 2 random regular Pales and releases Blood Mist"), "{text}");
+    assert!(text.contains("30t cooldown") && !text.contains("10t shared cooldown"), "{text}");
+
+    spawn(&mut r, "river-drake", 13);
+    let text = copy(&observed(&r, 13));
+    assert!(text.contains("Water Jet") && !text.contains("3t cooldown"), "{text}");
+    r.river_drake_jet_birth = true.into();
+    let ready = r.tick + 2.;
+    r.actors_at_mut(r.depth)[0].conditions.insert(corpse_core::monster_grab::WATER_JET_READY.into(), ready);
+    let text = copy(&observed(&r, 13));
+    assert!(text.contains("8 NRG · 3t cooldown · ready in 2t"), "{text}");
 }

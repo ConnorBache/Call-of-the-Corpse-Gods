@@ -226,6 +226,15 @@ pub fn validate(run: &Run) -> Result<()> {
     if !run.greater_gasser_cooldown_birth.is_missing() && !crate::enemy_traits::greater_gasser_cooldown_enabled(run) {
         return Err(StorageError("Invalid Greater Pale Gasser cooldown birth policy".into()));
     }
+    if !run.greater_screamer_cooldown_birth.is_missing() && !crate::screamer_schedule::greater_twenty_enabled(run) {
+        return Err(StorageError("Invalid Greater Pale Screamer cooldown birth policy".into()));
+    }
+    if !run.greater_birther_twins_birth.is_missing() && !crate::enemy_traits::greater_birther_twins_enabled(run) {
+        return Err(StorageError("Invalid Greater Pale Birther twins birth policy".into()));
+    }
+    if !run.river_drake_jet_birth.is_missing() && !crate::monster_grab::jet_cooldown_enabled(run) {
+        return Err(StorageError("Invalid River Drake Water Jet birth policy".into()));
+    }
     crate::apollyon_features::validate(run).map_err(StorageError)?;
     crate::soul_stone::validate(run).map_err(StorageError)?;
     crate::beckoning_rules::validate(run).map_err(StorageError)?;

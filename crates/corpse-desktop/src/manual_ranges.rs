@@ -10,6 +10,8 @@ pub(super) const TIMED_RUIN: &str = "Hits friends and foes in sight within 3 til
 
 pub(super) const PALE_SCREAM_TWENTY: &str = "Screams with you within 10 tiles, even through walls: Disoriented (-5 Accuracy) to foes, +5 Damage and +20 Perception to allies for 5 turns. Wakes and rallies allies floorwide. 20-turn cooldown.";
 
+pub(super) const GREATER_PALE_SCREAM_TWENTY: &str = "Screams with you within 10 tiles, even through walls: Disoriented (-10 Accuracy) to foes, +10 Damage and +40 Perception to allies for 5 turns. Wakes and rallies allies floorwide. 20-turn cooldown.";
+
 pub(super) const BOMBARDIER_BLAST: &str = "Ignites the area, then hits creatures in sight within 5 tiles for 50% max HP. Fire and gas reactions can spread farther.";
 
 pub(super) fn page_text<'a>(entry: &Entry, mechanic: &'a Mechanic) -> &'a str {
@@ -26,7 +28,7 @@ fn range_override(entry: &Entry, mechanic: &Mechanic) -> Option<&'static str> {
         ("bombardier", "Reservoir Explosion") if !mechanic.text.contains("cooldown") => BOMBARDIER_BLAST,
         ("horn-5" | "horn-7", "Stone Seal") => "Raises a wall beside visible prey within 5 tiles if 3 adjacent squares are open. Lasts 5 turns; 3-turn cooldown.",
         ("pale:Screamer", "Scream") if mechanic.text != PALE_SCREAM_TWENTY => "Screams with you within 10 tiles, even through walls: Disoriented (-5 Accuracy) to foes, +5 Damage and +20 Perception to allies for 5 turns. Wakes and rallies allies floorwide. Waits for the effects to end before screaming again.",
-        ("pale:Greater Screamer", "Scream") => "Screams with you within 10 tiles, even through walls: Disoriented (-10 Accuracy) to foes, +10 Damage and +40 Perception to allies for 5 turns. Wakes and rallies allies floorwide. Waits for the effects to end before screaming again.",
+        ("pale:Greater Screamer", "Scream") if mechanic.text != GREATER_PALE_SCREAM_TWENTY => "Screams with you within 10 tiles, even through walls: Disoriented (-10 Accuracy) to foes, +10 Damage and +40 Perception to allies for 5 turns. Wakes and rallies allies floorwide. Waits for the effects to end before screaming again.",
         ("samara", "Razorleaves") => "Fills visible ground within 5 tiles with razorleaves: 2% max HP per turn inside. Immune to razorleaves.",
         ("yeti", "Winter's Trail") => "Leaves snow. Slows adjacent player bodies at turn start, including through walls; ice immunity protects.",
         ("banshee", "Banshee Shriek") => "Every 30 turns, a floorwide shriek reveals it. Creatures in sight take 50% current HP + 100 damage through armor.",

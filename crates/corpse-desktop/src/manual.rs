@@ -110,6 +110,9 @@ pub struct Manual {
     pub plain_greater_chomper: bool,
     pub greater_spitter_cooldown: bool,
     pub greater_gasser_cooldown: bool,
+    pub greater_screamer_twenty: bool,
+    pub greater_birther_twins: bool,
+    pub river_drake_jet: bool,
     pub plain_spitter: bool,
     pub screamer_twenty: bool,
     pub birther_twins: bool,
@@ -155,6 +158,9 @@ impl Manual {
             plain_greater_chomper: true,
             greater_spitter_cooldown: true,
             greater_gasser_cooldown: true,
+            greater_screamer_twenty: true,
+            greater_birther_twins: true,
+            river_drake_jet: true,
             plain_spitter: true,
             screamer_twenty: true,
             birther_twins: true,
@@ -331,10 +337,14 @@ impl Manual {
             }
         }
 
-        if self.birther_twins && entry.id == "pale:Birther" {
+        if (self.birther_twins && entry.id == "pale:Birther")
+            || (self.greater_birther_twins && entry.id == "pale:Greater Birther") {
+            let offspring = if entry.id == "pale:Greater Birther" {
+                "two regular Pales (Chomper, Gasser, Spitter, Birther, or Screamer)"
+            } else { "two Pale Jackals" };
             entry.mechanics.retain(|m| m.name != "Birth");
             if let Some(m) = entry.mechanics.iter_mut().find(|m| m.name == "Birth Twins") {
-                m.text = format!("Automatically summons two Pale Jackals on free adjacent land and releases Blood Mist. {}-turn cooldown.",
+                m.text = format!("Automatically summons {offspring} on free adjacent land and releases Blood Mist. {}-turn cooldown.",
                     corpse_core::enemy_traits::AUTO_TWINS_COOLDOWN);
             }
         }
@@ -347,6 +357,11 @@ impl Manual {
             if let Some(m) = entry.mechanics.iter_mut().find(|m| m.name == "Caustic Gas Shot") {
                 m.text = format!("Adds Caustic Gas at the spit’s impact. {}-turn cooldown.",
                     corpse_core::enemy_traits::GREATER_GAS_SHOT_COOLDOWN);
+            }
+        }
+        if self.greater_screamer_twenty && entry.id == "pale:Greater Screamer" {
+            if let Some(m) = entry.mechanics.iter_mut().find(|m| m.name == "Scream") {
+                m.text = effect_ranges::GREATER_PALE_SCREAM_TWENTY.into();
             }
         }
         if self.plain_spitter && entry.id == "pale:Spitter" {
@@ -383,6 +398,11 @@ impl Manual {
             if let Some(m) = entry.mechanics.iter_mut().find(|m| m.name == "Reservoir Explosion") {
                 m.text = format!("{} {}-turn cooldown.", effect_ranges::BOMBARDIER_BLAST,
                     corpse_core::monster_bombardier::DETONATE_COOLDOWN);
+            }
+        }
+        if self.river_drake_jet && entry.id == "river-drake" {
+            if let Some(m) = entry.mechanics.iter_mut().find(|m| m.name == "Water Jet") {
+                m.text = format!("{} {}-turn cooldown.", m.text, corpse_core::monster_grab::WATER_JET_COOLDOWN);
             }
         }
         if self.long_enemy_casts {

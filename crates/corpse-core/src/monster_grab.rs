@@ -180,11 +180,29 @@ pub fn hold_action(r: &mut Run, id: f64, target: f64) -> bool {
     if fresh || !crate::events::enabled(r) {crate::events::actor_event(r, &a, "status", "Held", Some((&b).into()), None);}
     true
 }
+pub const WATER_JET_COOLDOWN: u8 = 3;
+pub const WATER_JET_READY: &str = "riverDrakeJetReadyAt";
+
+pub fn jet_cooldown_enabled(r: &Run) -> bool {
+    crate::enemy_traits::greater_birther_twins_enabled(r)
+        && r.river_drake_jet_birth == crate::Field::Value(true)
+}
+
+pub fn timed_water_jet(r: &Run, a: &Actor) -> bool {
+    jet_cooldown_enabled(r)
+        && match a.creature_kind.as_ref() {
+            Some(kind) => kind == "river-drake",
+            None => crate::enemy_traits::base_name(&a.name) == "River Drake",
+        }
+}
+
 pub fn water_jet(r: &mut Run, id: f64, target: f64) -> Result<bool, String> {
     let a = actor(r, id).unwrap().clone();
     let b = actor(r, target).unwrap().clone();
     let range = distance(r, &a, &b);
+    let timed = timed_water_jet(r, &a);
     if !has(&a, "water-jet")
+        || (timed && r.tick < condition(&a, WATER_JET_READY))
         || range <= std::f64::consts::SQRT_2
         || range > 6.0
         || !crate::monster_horn::permitted(r, &a, &b)
@@ -192,6 +210,10 @@ pub fn water_jet(r: &mut Run, id: f64, target: f64) -> Result<bool, String> {
         return Ok(false);
     }
     if crate::projectiles::possible_shot_range(r,&a,&b,6.).is_none()||!engine::enemy_spend(r,id,8.){return Ok(false)}
+    if timed {
+        let ready_at = r.tick + f64::from(WATER_JET_COOLDOWN);
+        actor_mut_trusted(r, id).unwrap().conditions.insert(WATER_JET_READY.into(), ready_at);
+    }
     crate::monster_horn::report_cast(r,&a,&b,"Water Jet");
     let p=crate::projectiles::trace_committed_from_actor(r,&a,b.x,b.y);
     crate::events::tag_path(&a,"E47","bolt-blue");

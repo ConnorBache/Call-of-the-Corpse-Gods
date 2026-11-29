@@ -1816,6 +1816,12 @@ pub struct Run {
     pub greater_spitter_cooldown_birth: Field<bool>,
     #[serde(rename = "greaterGasserCooldownBirth", default, skip_serializing_if = "Field::is_missing")]
     pub greater_gasser_cooldown_birth: Field<bool>,
+    #[serde(rename = "greaterScreamerCooldownBirth", default, skip_serializing_if = "Field::is_missing")]
+    pub greater_screamer_cooldown_birth: Field<bool>,
+    #[serde(rename = "greaterBirtherTwinsBirth", default, skip_serializing_if = "Field::is_missing")]
+    pub greater_birther_twins_birth: Field<bool>,
+    #[serde(rename = "riverDrakeJetBirth", default, skip_serializing_if = "Field::is_missing")]
+    pub river_drake_jet_birth: Field<bool>,
     #[serde(rename = "apollyonEnding", default, skip_serializing_if = "Field::is_missing")]
     pub apollyon_ending: Field<crate::apollyon::Ending>,
     #[serde(rename = "beckoningRulesFrom", default, skip_serializing_if = "Field::is_missing")]

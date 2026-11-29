@@ -13,13 +13,21 @@ pub const PALE_SCREAM_COOLDOWN: u8 = 20;
 pub fn twenty_enabled(r: &Run) -> bool {
     crate::enemy_traits::plain_spitter_enabled(r) && r.screamer_twenty_birth == crate::Field::Value(true)
 }
+pub fn greater_twenty_enabled(r: &Run) -> bool {
+    crate::enemy_traits::greater_gasser_cooldown_enabled(r)
+        && r.greater_screamer_cooldown_birth == crate::Field::Value(true)
+}
 pub fn fixed_cooldown(r: &Run, a: &Actor) -> Option<u8> {
-    let ordinary = match a.creature_kind.as_ref().map(|s| crate::enemy_traits::base_name(s)) {
-        Some("pale:Screamer") => true,
-        Some("pale:Greater Screamer") => false,
-        _ => crate::enemy_traits::base_name(&a.name) == "Pale Screamer",
+    let applicable = match a.creature_kind.as_ref().map(|s| crate::enemy_traits::base_name(s)) {
+        Some("pale:Screamer") => twenty_enabled(r),
+        Some("pale:Greater Screamer") => greater_twenty_enabled(r),
+        _ => match crate::enemy_traits::base_name(&a.name) {
+            "Pale Screamer" => twenty_enabled(r),
+            "Greater Pale Screamer" => greater_twenty_enabled(r),
+            _ => false,
+        },
     };
-    (twenty_enabled(r) && ordinary).then_some(PALE_SCREAM_COOLDOWN)
+    applicable.then_some(PALE_SCREAM_COOLDOWN)
 }
 pub fn blocked(r: &Run, a: &Actor) -> bool {
     crate::screamer_rules::current(r)
@@ -143,8 +151,8 @@ mod tests {
         }
     }
     #[test]
-    fn ordinary_screamer_waits_twenty_turns_but_effects_still_last_five() {
-        for (greater, expected) in [(false, 20.), (true, 5.)] {
+    fn both_new_screamers_wait_twenty_turns_but_effects_still_last_five() {
+        for (greater, new_greater, expected) in [(false, false, 20.), (true, false, 5.), (true, true, 20.)] {
             let mut r = room(greater);
             r.apollyon_route_birth = true.into();
             r.enemy_energy_v1 = true.into();
@@ -153,11 +161,23 @@ mod tests {
             r.child_ruin_birth = true.into();
             r.pale_spitter_plain_birth = true.into();
             r.screamer_twenty_birth = true.into();
+            r.birther_twins_birth = true.into();
+            r.zillennia_ruin_birth = true.into();
+            r.witch_cooldowns_birth = true.into();
+            r.long_enemy_casts_birth = true.into();
+            r.bombardier_cooldown_birth = true.into();
+            r.greater_chomper_plain_birth = true.into();
+            r.greater_spitter_cooldown_birth = true.into();
+            r.greater_gasser_cooldown_birth = true.into();
+            if new_greater { r.greater_screamer_cooldown_birth = true.into(); }
             r.screamer_range_from = 0usize.into();
             let t = r.tick;
             assert!(scream(&mut r));
             assert_eq!(engine::condition(&r.player, "disoriented"), 5.);
-            assert_eq!(engine::condition(engine::actor(&r, 900.).unwrap(), UNTIL), t + expected);
+            let screamer = engine::actor(&r, 900.).unwrap();
+            assert_eq!(engine::condition(screamer, "screamBonus"), if greater { 10. } else { 5. });
+            assert_eq!(engine::condition(screamer, "screamEmboldened"), 5.);
+            assert_eq!(engine::condition(screamer, UNTIL), t + expected);
             r.tick = t + expected - 1.;
             expire(&mut r);
             assert!(!scream(&mut r));

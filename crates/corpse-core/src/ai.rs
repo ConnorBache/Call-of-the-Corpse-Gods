@@ -951,6 +951,13 @@ fn plain_spitter_keeps_free_spit_and_recovery_but_not_paid_gas() {
 #[cfg(test)]
 #[test]
 fn pale_birther_automatically_births_twins_with_mist_and_never_falls_back() {
+    for kind in ["pale:Birther", "pale:Greater Birther"] {
+        check_automatic_twins(kind);
+    }
+}
+
+#[cfg(test)]
+fn check_automatic_twins(kind: &str) {
     use crate::engine::{actor, actor_mut_trusted};
     let mut r = crate::startup::create_avatar_run("0-5-11:birther-twins").unwrap();
     r.offers.clear();
@@ -967,7 +974,7 @@ fn pale_birther_automatically_births_twins_with_mist_and_never_falls_back() {
     r.actors_at_mut(d).clear();
     let id = r.next_id;
     r.next_id += 1.;
-    let mut a = crate::population::create_actor_revision("pale:Birther", id, 10., 10., false, 52.).unwrap();
+    let mut a = crate::population::create_actor_revision(kind, id, 10., 10., false, 52.).unwrap();
     a.state = "sleeping".into();
     a.energy = 10.;
     crate::enemy_traits::apply_pale_birth_rules(&r, &mut a);
@@ -986,7 +993,9 @@ fn pale_birther_automatically_births_twins_with_mist_and_never_falls_back() {
     assert_eq!(actor(&r, id).unwrap().energy, 50.);
     r.floor_mut().unwrap().tiles[10*w+9] = "floor".into();
     let mut legacy = r.clone();
-    legacy.birther_twins_birth = crate::Field::Missing;
+    let greater = kind == "pale:Greater Birther";
+    if greater { legacy.greater_birther_twins_birth = crate::Field::Missing; }
+    else { legacy.birther_twins_birth = crate::Field::Missing; }
     assert!(!automatic_birth_twins(&mut legacy, id).unwrap());
 
     // The normal AI phase casts while sleeping, far outside target sight.
@@ -997,9 +1006,13 @@ fn pale_birther_automatically_births_twins_with_mist_and_never_falls_back() {
     assert!(birth.energy >= 20. && birth.energy < 25.);
     assert_eq!(condition(birth, "monsterSummonReadyAt"), t + 30.);
     assert_eq!(crate::animation_enemy::gas_cell(&r, 10*w+10).0, Some("bloodMist"));
-    assert!(r.actors_at(d).iter().filter(|a| a.id != id).all(|a|
-        crate::enemy_traits::base_name(&a.name) == "Pale Jackal"
-            && a.born_from_birther.value_or(false)));
+    let kids: &[_] = if greater {
+        &["Pale Biter", "Pale Breather", "Pale Spitter", "Pale Birther", "Pale Screamer"]
+    } else { &["Pale Jackal"] };
+    for child in r.actors_at(d).iter().filter(|a| a.id != id) {
+        let name = crate::revision50_creature_identity::legacy_name(crate::enemy_traits::base_name(&child.name));
+        assert!(kids.contains(&name) && child.born_from_birther.value_or(false), "{kind} produced {name}");
+    }
 
     r.actors_at_mut(d).retain(|a| a.id == id);
     actor_mut_trusted(&mut r, id).unwrap().energy = 50.;

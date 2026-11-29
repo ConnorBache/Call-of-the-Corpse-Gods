@@ -324,3 +324,54 @@ fn bombardier_cooldown_waits_fifty_turns_and_still_requires_energy() {
         }
     }
 }
+
+#[test]
+fn river_drake_water_jet_has_three_turn_cooldown_and_retains_recovery() {
+    use crate::monster_grab::{self, WATER_JET_READY};
+    let mut current = crate::startup::create_avatar_run("0-5-11:water-jet").unwrap();
+    let d = current.depth;
+    current.player.x = 14.;
+    current.player.y = 10.;
+    current.player.hp = 1000.;
+    current.player.max_hp = 1000.;
+    current.player.abilities.clear();
+    current.player.active.clear();
+    current.player.conditions.clear();
+    let f = current.floor_mut().unwrap();
+    f.tiles.fill("floor".into());
+    f.lights.fill(100.);
+    f.doors = Field::Missing;
+    f.portals = Field::Missing;
+    f.non_euclidean = Field::Missing;
+    let mut drake = crate::population::create_actor_revision("river-drake", ENEMY, 10., 10., false, 52.).unwrap();
+    drake.energy = 40.;
+    *current.actors_at_mut(d) = vec![drake];
+    let player = current.player.id;
+    for timed in [false, true] {
+        let mut r = current.clone();
+        if !timed { r.river_drake_jet_birth = Field::Missing; }
+        assert_eq!(monster_grab::jet_cooldown_enabled(&r), timed);
+        r.tick = 100.;
+        set_tile(&mut r, 12, 10, "wall");
+        assert!(!monster_grab::water_jet(&mut r, ENEMY, player).unwrap());
+        let a = engine::actor(&r, ENEMY).unwrap();
+        assert_eq!(a.energy, 40.);
+        assert_eq!(engine::condition(a, WATER_JET_READY), 0.);
+        set_tile(&mut r, 12, 10, "floor");
+        assert!(monster_grab::water_jet(&mut r, ENEMY, player).unwrap());
+        let a = engine::actor(&r, ENEMY).unwrap();
+        assert_eq!(a.energy, 32.);
+        assert_eq!(engine::condition(a, "rangedRecovery"), 1.);
+        assert_eq!(engine::condition(a, WATER_JET_READY), if timed { 103. } else { 0. });
+        assert!(crate::ai::recover_ranged(&mut r, ENEMY));
+        r.player.x = 14.;
+        r.tick = 102.;
+        assert_eq!(monster_grab::water_jet(&mut r, ENEMY, player).unwrap(), !timed);
+        if timed {
+            assert_eq!(engine::actor(&r, ENEMY).unwrap().energy, 32.);
+            r.tick = 103.;
+            assert!(monster_grab::water_jet(&mut r, ENEMY, player).unwrap());
+            assert_eq!(engine::actor(&r, ENEMY).unwrap().energy, 24.);
+        }
+    }
+}

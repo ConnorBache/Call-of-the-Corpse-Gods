@@ -137,7 +137,11 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
             }
             "enemy:beast:water-jet" => {
                 let base = balance52::local_amount(r, a, "monsterSpecialDamage", if raw { 11. } else { 22. });
-                format!("Water Jet: clear shot, 6 tiles · {} · pushes 1 tile on hit · 8 NRG{recovery}.", shot(base))
+                use corpse_core::monster_grab::{WATER_JET_COOLDOWN, WATER_JET_READY, timed_water_jet};
+                let timer = if timed_water_jet(r, a) {
+                    format!(" · {WATER_JET_COOLDOWN}t cooldown{}", ready(r, a, WATER_JET_READY))
+                } else { String::new() };
+                format!("Water Jet: clear shot, 6 tiles · {} · pushes 1 tile on hit · 8 NRG{timer}{recovery}.", shot(base))
             }
             "enemy:beast:detonate" => {
                 let resist = r.player.abilities.iter().any(|s|
@@ -283,7 +287,8 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
             "enemy:pale:bite-repeat" => "Landed melee can bite again for 8 NRG.".into(),
             "enemy:pale:lifesteal" => "Heals for half melee damage · 8 NRG.".into(),
             "enemy:pale:double-birth" if corpse_core::enemy_traits::auto_twins(r, a) => {
-                format!("Birth Twins: automatically summons 2 Pale Jackals and releases Blood Mist · 2 free adjacent land tiles · 30 NRG · {}t cooldown{}.",
+                let offspring = if greater { "2 random regular Pales" } else { "2 Pale Jackals" };
+                format!("Birth Twins: automatically summons {offspring} and releases Blood Mist · 2 free adjacent land tiles · 30 NRG · {}t cooldown{}.",
                     corpse_core::enemy_traits::AUTO_TWINS_COOLDOWN, ready(r, a, "monsterSummonReadyAt"))
             }
             "enemy:pale:birth" | "enemy:pale:double-birth" => {

@@ -229,6 +229,7 @@ fn caster(a: &Actor) -> bool {
 fn applies(r: &Run, a: &Actor, id: &str, ids: &HashSet<&str>) -> bool {
     match id {
         "enemy:pale:bite-repeat" | "enemy:pale:lifesteal" => !corpse_core::enemy_traits::suppress_chomper_energy(r, a),
+        "enemy:pale:birth" => !corpse_core::enemy_traits::auto_twins(r, a),
         "enemy:pale:gas-shot" => ids.contains("enemy:pale:spit"),
         "enemy:pale:double-birth" => ids.contains("enemy:pale:birth") || corpse_core::enemy_traits::auto_twins(r, a),
         "enemy:beast:banshee" => lifecycle::has_banshee_shriek(a),
@@ -402,7 +403,13 @@ fn detailed_enemy(r: &Run, a: &Actor, e: &Enemy) -> String {
             }
         }
         "enemy:beast:water-jet" => {
-            limits.push("within 6 tiles along a clear projectile path".into())
+            limits.push("within 6 tiles along a clear projectile path".into());
+            use corpse_core::monster_grab::{WATER_JET_COOLDOWN, WATER_JET_READY, timed_water_jet};
+            if timed_water_jet(r, a) {
+                limits.push(format!("{WATER_JET_COOLDOWN}-turn cooldown"));
+                let remaining = condition(a, WATER_JET_READY) - r.tick;
+                if remaining > 0. { limits.push(format!("ready in {}", turns(remaining))); }
+            }
         }
         "enemy:beast:moon-laser" => {
             limits.push("within 16 tiles".into());
@@ -436,7 +443,12 @@ fn detailed_enemy(r: &Run, a: &Actor, e: &Enemy) -> String {
                 if remaining > 0. { limits.push(format!("ready in {}", turns(remaining))); }
             }
         }
-        "enemy:pale:scream" => limits.push("nearby effects reach 10 tiles".into()),
+        "enemy:pale:scream" => {
+            limits.push("nearby effects reach 10 tiles".into());
+            if let Some(cooldown) = corpse_core::screamer_schedule::fixed_cooldown(r, a) {
+                limits.push(format!("{cooldown}-turn cooldown"));
+            }
+        }
         "enemy:pale:birth" | "enemy:pale:double-birth" => {
             effect = effect.replace("{offspring}", &birth(a, id, true));
             if r.simulation_revision.value_or(29.0) >= 32.0 {
@@ -1075,7 +1087,10 @@ fn text(r: &Run, a: &Actor, compact: bool) -> String {
                 let turns = corpse_core::enemy_traits::AUTO_TWINS_COOLDOWN;
                 let waiting = condition(source, "monsterSummonReadyAt") - r.tick;
                 let ready = if waiting > 0. { format!(" Ready in {}.", self::turns(waiting)) } else { String::new() };
-                parts.push(format!("Birth Twins: automatically summons two Pale Jackals and releases Blood Mist · 2 free adjacent land tiles · 30 NRG · {turns}-turn cooldown.{ready}"));
+                let offspring = if source.name.starts_with("Greater ") {
+                    "two regular Pales (Chomper, Gasser, Spitter, Birther, or Screamer)"
+                } else { "two Pale Jackals" };
+                parts.push(format!("Birth Twins: automatically summons {offspring} and releases Blood Mist · 2 free adjacent land tiles · 30 NRG · {turns}-turn cooldown.{ready}"));
                 continue;
             }
             if compact && id == "enemy:beast:ruin-pulse" && corpse_core::monster_ruin::timed_ruin(r, source) {
