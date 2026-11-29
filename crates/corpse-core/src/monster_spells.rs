@@ -114,6 +114,11 @@ pub fn split_hemomancer(r: &Run) -> bool {
     crate::enemy_traits::enemy_energy_v1(r) && r.hemomancer_split_birth == crate::Field::Value(true)
 }
 
+/// New-run unlimited Witchcraft and Unicorn-only Hornlight tuning.
+pub fn long_enemy_casts(r: &Run) -> bool {
+    crate::witch::short_cooldowns(r) && r.long_enemy_casts_birth == crate::Field::Value(true)
+}
+
 fn settle_spell(r: &mut Run, id: f64, split: bool, name: &str, bloodmancer: bool, phase: f64) {
     let tick = r.tick;
     let cooldown = if bloodmancer { 3 } else { crate::witch::witchcraft_cooldown(crate::witch::short_cooldowns(r)) };
@@ -171,7 +176,7 @@ pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
     };
     // Same bounded projectile routing/visibility as before, no distance cap
     // for either of the new Bloodmancy actions.
-    let range = if split { f64::INFINITY } else { 7. };
+    let range = if split || (!bloodmancer && long_enemy_casts(r)) { f64::INFINITY } else { 7. };
     if crate::projectiles::possible_shot_range(r, &a, &b, range).is_none()
         || !crate::monster_horn::spell_spend(r, id, 8.)
     {

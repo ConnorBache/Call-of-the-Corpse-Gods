@@ -153,6 +153,14 @@ pub(crate) fn report_cast(r: &mut Run, a: &Actor, target: &Actor, ability: &str)
         engine::log(r,format!("Something unseen uses {ability}."),"enemy");
     }
 }
+pub const UNICORN_HORNLIGHT_COOLDOWN: u8 = 4;
+pub const HORNLIGHT_READY: &str = "unicornHornlightReadyAt";
+
+pub fn tuned_hornlight(r: &Run, a: &crate::Actor) -> bool {
+    crate::monster_spells::long_enemy_casts(r)
+        && a.creature_kind.as_ref().is_some_and(|kind| kind == "horn-1")
+}
+
 pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String> {
     let a = actor(r, id).ok_or("Horn actor missing")?.clone();
     let b = actor(r, target).ok_or("Horn target missing")?.clone();
@@ -277,8 +285,11 @@ pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
             return Ok(true);
         }
     }
-    if has(&a, "horn-bolt") && range > std::f64::consts::SQRT_2 && range <= 10.0 && allowed {
-        let possible=crate::projectiles::possible_shot_range(r,&a,&b,10.);
+    let tuned = tuned_hornlight(r, &a);
+    let hornlight_range = if tuned { f64::INFINITY } else { 10. };
+    if has(&a, "horn-bolt") && range > std::f64::consts::SQRT_2 && range <= hornlight_range && allowed
+        && (!tuned || (r.tick >= condition(&a, HORNLIGHT_READY) && crate::vision::line_of_sight(r, &a, &b))) {
+        let possible=crate::projectiles::possible_shot_range(r,&a,&b,hornlight_range);
         if let Some(range)=possible.filter(|_|spell_spend(r,id,8.)) {
             report_cast(r,&a,&b,"Hornlight");
             let (fixed, coefficient) = if crate::combat::raw_attack_damage_enabled(r.simulation_revision.value_or(29.)) { (10., 0.75) } else { (20., 1.5) };
@@ -287,8 +298,11 @@ pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
                 let actual=crate::projectiles::trace_committed_from_actor(r,&a,b.x,b.y);
     crate::events::tag_path(&a,"E38","bolt-ivory");
                 let traveled=crate::projectiles::traveled_distance(r,&a,b.x,b.y,&actual);
-                actor_mut_trusted(r,id).unwrap().conditions.insert("rangedRecovery".into(),1.);
-                if let Some(victim)=actual.actor_id.filter(|_|traveled<=10.){engine::attack_ranged_resolved(r,id,victim,base,traveled,1.,false).map_err(|e|e.0)?;}
+                let ready = r.tick + f64::from(UNICORN_HORNLIGHT_COOLDOWN);
+                let caster = actor_mut_trusted(r, id).unwrap();
+                caster.conditions.insert("rangedRecovery".into(), 1.);
+                if tuned { caster.conditions.insert(HORNLIGHT_READY.into(), ready); }
+                if let Some(victim)=actual.actor_id.filter(|_|traveled<=hornlight_range){engine::attack_ranged_resolved(r,id,victim,base,traveled,1.,false).map_err(|e|e.0)?;}
                 crate::events::actor_event(r,&a,"projectile","Hornlight",Some(crate::events::EventPoint{x:actual.x,y:actual.y}),None);
             }else{
                 engine::attack_ranged(r, id, target, base, range, 1.0, false).map_err(|e| e.0)?;

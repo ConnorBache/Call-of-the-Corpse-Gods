@@ -216,3 +216,56 @@ fn witch_spell_cooldowns_are_independent_and_keep_legacy_values() {
         assert_eq!(engine::actor(&r, ENEMY).unwrap().energy, 64.);
     }
 }
+
+#[test]
+fn long_enemy_casts_keep_clear_shots_and_unicorn_cooldown() {
+    use crate::monster_horn::{self, HORNLIGHT_READY};
+    for (kind, new_rules, can_cast) in [
+        ("witch", false, false), ("witch", true, true),
+        ("horn-1", false, false), ("horn-1", true, true), ("horn-3", true, false),
+    ] {
+        let mut r = room(52.);
+        r.apollyon_route_birth = true.into();
+        r.enemy_energy_v1 = true.into();
+        r.hemomancer_split_birth = true.into();
+        r.gasser_cooldown_birth = true.into();
+        r.child_ruin_birth = true.into();
+        r.pale_spitter_plain_birth = true.into();
+        r.screamer_twenty_birth = true.into();
+        r.birther_twins_birth = true.into();
+        r.zillennia_ruin_birth = true.into();
+        r.witch_cooldowns_birth = true.into();
+        if new_rules { r.long_enemy_casts_birth = true.into(); }
+        assert_eq!(crate::monster_spells::long_enemy_casts(&r), new_rules);
+
+        r.floor_mut().unwrap().tiles.fill("floor".into());
+        r.player.x = 23.;
+        r.player.hp = 1000.;
+        r.player.max_hp = 1000.;
+        let mut caster = crate::population::create_actor_revision(kind, ENEMY, 10., 10., false, 52.).unwrap();
+        caster.energy = 100.;
+        if kind != "witch" { caster.abilities.retain(|s| s == "enemy:beast:horn-bolt"); }
+        *r.actors_at_mut(1.) = vec![caster];
+        let player = r.player.id;
+        let cast = if kind == "witch" { crate::monster_spells::special_action } else { monster_horn::special_action };
+        let deadline = if kind == "witch" { "monsterSpellReadyAt" } else { HORNLIGHT_READY };
+        r.tick = 100.;
+        set_tile(&mut r, 16, 10, "wall");
+        assert!(!cast(&mut r, ENEMY, player).unwrap(), "{kind} shot through a wall");
+        assert_eq!(engine::actor(&r, ENEMY).unwrap().energy, 100.);
+        assert_eq!(engine::condition(engine::actor(&r, ENEMY).unwrap(), deadline), 0.);
+        set_tile(&mut r, 16, 10, "floor");
+        assert_eq!(cast(&mut r, ENEMY, player).unwrap(), can_cast, "{kind} at 13 tiles, new rules={new_rules}");
+        if can_cast {
+            let source = engine::actor(&r, ENEMY).unwrap();
+            assert_eq!(source.energy, 92.);
+            assert_eq!(engine::condition(source, "rangedRecovery"), 1.);
+            assert_eq!(engine::condition(source, deadline), 104.);
+            r.tick = 103.;
+            assert!(!cast(&mut r, ENEMY, player).unwrap(), "{kind} cast before cooldown");
+            assert_eq!(engine::actor(&r, ENEMY).unwrap().energy, 92.);
+            r.tick = 104.;
+            assert!(cast(&mut r, ENEMY, player).unwrap(), "{kind} not ready after cooldown");
+        }
+    }
+}

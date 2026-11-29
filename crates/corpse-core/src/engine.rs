@@ -430,6 +430,7 @@ fn validate_supported_for(r: &Run, pending_falls: &[f64]) -> Result<(), EngineEr
                     "raisedWallExpires",
                     "monsterSpellPhase",
                     "monsterSpellReadyAt",
+                    crate::monster_horn::HORNLIGHT_READY,
                     "monsterHealReadyAt",
                     "monsterSummonReadyAt",
                     "skinWalkerDisguise",

@@ -211,6 +211,9 @@ pub fn validate(run: &Run) -> Result<()> {
     if !run.witch_cooldowns_birth.is_missing() && !crate::witch::short_cooldowns(run) {
         return Err(StorageError("Invalid Witch cooldown birth policy".into()));
     }
+    if !run.long_enemy_casts_birth.is_missing() && !crate::monster_spells::long_enemy_casts(run) {
+        return Err(StorageError("Invalid Long enemy casts birth policy".into()));
+    }
     crate::apollyon_features::validate(run).map_err(StorageError)?;
     crate::soul_stone::validate(run).map_err(StorageError)?;
     crate::beckoning_rules::validate(run).map_err(StorageError)?;

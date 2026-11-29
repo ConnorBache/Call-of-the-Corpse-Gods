@@ -223,7 +223,7 @@ fn save_card(p: &Painter, original: &[u8], path: &std::path::Path, name: &str) {
 }
 
 #[test]
-fn witch_hover_shows_new_cooldowns_and_unchanged_costs() {
+fn witch_and_unicorn_hover_show_current_range_cooldowns_and_costs() {
     let mut r = room();
     r.apollyon_route_birth = true.into();
     r.enemy_energy_v1 = true.into();
@@ -239,4 +239,17 @@ fn witch_hover_shows_new_cooldowns_and_unchanged_costs() {
     let text = copy(&observed(&r, 11));
     assert!(text.contains("8 NRG · 4t cooldown"), "{text}");
     assert!(text.contains("10 NRG · 8t cooldown"), "{text}");
+    assert!(text.contains("clear shot, 7 tiles"), "{text}");
+    r.long_enemy_casts_birth = true.into();
+    let text = copy(&observed(&r, 11));
+    assert!(text.contains("clear shot, no range limit · 8 NRG · 4t cooldown"), "{text}");
+    assert!(text.contains("10 NRG · 8t cooldown"), "{text}");
+
+    spawn(&mut r, "horn-1", 13);
+    let text = copy(&observed(&r, 13));
+    assert!(text.contains("Hornlight: clear shot, no range limit"), "{text}");
+    assert!(text.contains("8 NRG · 4t cooldown"), "{text}");
+    spawn(&mut r, "horn-3", 13);
+    let text = copy(&observed(&r, 13));
+    assert!(text.contains("Hornlight: clear shot, 10 tiles"), "{text}");
 }

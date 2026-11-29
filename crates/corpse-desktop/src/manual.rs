@@ -105,6 +105,7 @@ pub struct Manual {
     pub child_ruin: bool,
     pub all_ruin: bool,
     pub short_witch_cooldowns: bool,
+    pub long_enemy_casts: bool,
     pub plain_spitter: bool,
     pub screamer_twenty: bool,
     pub birther_twins: bool,
@@ -145,6 +146,7 @@ impl Manual {
             child_ruin: true,
             all_ruin: true,
             short_witch_cooldowns: true,
+            long_enemy_casts: true,
             plain_spitter: true,
             screamer_twenty: true,
             birther_twins: true,
@@ -355,6 +357,20 @@ impl Manual {
                     _ => continue,
                 };
                 m.text = m.text.replace(&format!("{old}-turn cooldown"), &format!("{new}-turn cooldown"));
+            }
+        }
+        if self.long_enemy_casts {
+            for m in &mut entry.mechanics {
+                match (entry.id.as_str(), m.name.as_str()) {
+                    ("witch", "Witchcraft") => {
+                        m.text = m.text.replace("7-tile clear shot", "Clear shot, no range limit");
+                    }
+                    ("horn-1", "Hornlight") => {
+                        let cooldown = corpse_core::monster_horn::UNICORN_HORNLIGHT_COOLDOWN;
+                        m.text = format!("Fires a magical bolt at nonadjacent prey. Clear shot, no range limit · {cooldown}-turn cooldown · 1 recovery action.");
+                    }
+                    _ => {}
+                }
             }
         }
         if self.split_hemomancer && entry.id == "hemogoblin-bloodmancer" {

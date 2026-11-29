@@ -370,7 +370,7 @@ fn detailed_enemy(r: &Run, a: &Actor, e: &Enemy) -> String {
             ),
         ]),
         "enemy:beast:witch" => limits.extend([
-            "within 7 tiles along a clear projectile path".into(),
+            if corpse_core::monster_spells::long_enemy_casts(r) { "clear shot, no range limit" } else { "within 7 tiles along a clear projectile path" }.into(),
             format!("{}-turn cooldown", corpse_core::witch::witchcraft_cooldown(corpse_core::witch::short_cooldowns(r))),
             format!(
                 "next is {}",
@@ -389,7 +389,17 @@ fn detailed_enemy(r: &Run, a: &Actor, e: &Enemy) -> String {
             "within 6 tiles, excluding itself".into(),
             "2-turn cooldown".into(),
         ]),
-        "enemy:beast:horn-bolt" => limits.push("within 10 tiles".into()),
+        "enemy:beast:horn-bolt" => {
+            use corpse_core::monster_horn::{HORNLIGHT_READY, UNICORN_HORNLIGHT_COOLDOWN, tuned_hornlight};
+            if tuned_hornlight(r, a) {
+                limits.push("clear shot at nonadjacent prey, no range limit".into());
+                limits.push(format!("{UNICORN_HORNLIGHT_COOLDOWN}-turn cooldown"));
+                let remaining = condition(a, HORNLIGHT_READY) - r.tick;
+                if remaining > 0. { limits.push(format!("ready in {}", turns(remaining))); }
+            } else {
+                limits.push("within 10 tiles".into());
+            }
+        }
         "enemy:beast:water-jet" => {
             limits.push("within 6 tiles along a clear projectile path".into())
         }

@@ -93,6 +93,8 @@ pub struct ReplayRecord {
     pub zillennia_ruin_birth: Field<bool>,
     #[serde(rename = "witchCooldownsBirth", default, skip_serializing_if = "Field::is_missing")]
     pub witch_cooldowns_birth: Field<bool>,
+    #[serde(rename = "longEnemyCastsBirth", default, skip_serializing_if = "Field::is_missing")]
+    pub long_enemy_casts_birth: Field<bool>,
     #[serde(rename = "beckoningRulesFrom", default, skip_serializing_if = "Field::is_missing")]
     pub beckoning_rules_from: Field<usize>,
     #[serde(rename = "riptideRallyFrom", default, skip_serializing_if = "Field::is_missing")]
@@ -187,6 +189,7 @@ impl ReplayRecord {
             birther_twins_birth: run.birther_twins_birth.clone(),
             zillennia_ruin_birth: run.zillennia_ruin_birth.clone(),
             witch_cooldowns_birth: run.witch_cooldowns_birth.clone(),
+            long_enemy_casts_birth: run.long_enemy_casts_birth.clone(),
             execute_rules_from: match run.execute_rules_from { Field::Value(n) => n.into(), _ => Field::Missing },
             soul_stone_from: match run.soul_stone_from { Field::Value(n) => n.into(), _ => Field::Missing },
             beckoning_rules_from: match run.beckoning_rules_from { Field::Value(n) => n.into(), _ => Field::Missing },
@@ -366,6 +369,10 @@ impl ReplayRecord {
         if !self.witch_cooldowns_birth.is_missing() && !(self.witch_cooldowns_birth == Field::Value(true)
             && self.zillennia_ruin_birth == Field::Value(true)) {
             return Err(StorageError("Invalid Witch cooldown birth policy".into()));
+        }
+        if !self.long_enemy_casts_birth.is_missing() && !(self.long_enemy_casts_birth == Field::Value(true)
+            && self.witch_cooldowns_birth == Field::Value(true)) {
+            return Err(StorageError("Invalid Long enemy casts birth policy".into()));
         }
         if !self.apollyon_route_birth.is_missing() && !(self.apollyon_route_birth == Field::Value(true)
             && self.simulation_revision.as_ref()==Some(&52.) && self.compressed_depths.value_or(false)
@@ -709,7 +716,7 @@ impl ReplaySession {
 fn create_initial(record: &ReplayRecord) -> Result<Run, String> {
     // A live zero-command upgrade did not generate its starting floors with shards.
     let birth = if record.phantasmii_birth_shards.value_or(false) { &record.phantasmii_blessings_from } else { &Field::Missing };
-    if record.compressed_depths.value_or(false) { return crate::startup::create_avatar_run_replay_policies(&record.seed, &record.amulet_rules_from, &record.potion_rules_from, &record.potion_retirements_from, &record.ring_rules_from, &record.gas_rules_from, &record.future_floor_rules_from, birth, &record.dream_shards_from, &record.avatar_starter_policy, &record.loot_redesign_birth, &record.encounter_cycle_birth, &record.apollyon_route_birth, &record.enemy_energy_v1, &record.hemomancer_split_birth, &record.gasser_cooldown_birth, &record.child_ruin_birth, &record.pale_spitter_plain_birth, &record.screamer_twenty_birth, &record.birther_twins_birth, &record.zillennia_ruin_birth, &record.witch_cooldowns_birth); }
+    if record.compressed_depths.value_or(false) { return crate::startup::create_avatar_run_replay_policies(&record.seed, &record.amulet_rules_from, &record.potion_rules_from, &record.potion_retirements_from, &record.ring_rules_from, &record.gas_rules_from, &record.future_floor_rules_from, birth, &record.dream_shards_from, &record.avatar_starter_policy, &record.loot_redesign_birth, &record.encounter_cycle_birth, &record.apollyon_route_birth, &record.enemy_energy_v1, &record.hemomancer_split_birth, &record.gasser_cooldown_birth, &record.child_ruin_birth, &record.pale_spitter_plain_birth, &record.screamer_twenty_birth, &record.birther_twins_birth, &record.zillennia_ruin_birth, &record.witch_cooldowns_birth, &record.long_enemy_casts_birth); }
     if record.fast_mode.value_or(false) { return crate::startup::create_avatar_run_fast_replay_policies(&record.seed, &record.amulet_rules_from, &record.potion_rules_from, &record.potion_retirements_from, &record.ring_rules_from, &record.gas_rules_from, &record.future_floor_rules_from, birth, &record.dream_shards_from, &record.avatar_starter_policy); }
     if let Some(p) = record.playtest.as_ref() {
         if p.version == 2 {return Err("DEBUG loadout edits are not command-ledger replayable; use the saved session instead.".into());}

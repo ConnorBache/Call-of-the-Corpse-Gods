@@ -3034,6 +3034,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                     manual.child_ruin=manual_run.is_none_or(corpse_core::monster_ruin::child_ruin_enabled);
                     manual.all_ruin=manual_run.is_none_or(corpse_core::monster_ruin::all_ruin_enabled);
                     manual.short_witch_cooldowns=manual_run.is_none_or(corpse_core::witch::short_cooldowns);
+                    manual.long_enemy_casts=manual_run.is_none_or(corpse_core::monster_spells::long_enemy_casts);
                     manual.plain_spitter=manual_run.is_none_or(corpse_core::enemy_traits::plain_spitter_enabled);
                     manual.screamer_twenty=manual_run.is_none_or(corpse_core::screamer_schedule::twenty_enabled);
                     manual.birther_twins=manual_run.is_none_or(corpse_core::enemy_traits::birther_twins_enabled);

@@ -123,7 +123,13 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
             }
             "enemy:beast:horn-bolt" => {
                 let base = if raw { 10. + 0.75 * offense() } else { 20. + 1.5 * offense() };
-                format!("Hornlight: clear shot, 10 tiles · {} · 8 NRG{recovery}.", shot(base))
+                use corpse_core::monster_horn::{HORNLIGHT_READY, UNICORN_HORNLIGHT_COOLDOWN, tuned_hornlight};
+                if tuned_hornlight(r, a) {
+                    format!("Hornlight: clear shot, no range limit · {} · 8 NRG · {UNICORN_HORNLIGHT_COOLDOWN}t cooldown{recovery}{}.",
+                        shot(base), ready(r, a, HORNLIGHT_READY))
+                } else {
+                    format!("Hornlight: clear shot, 10 tiles · {} · 8 NRG{recovery}.", shot(base))
+                }
             }
             "enemy:beast:water-jet" => {
                 let base = balance52::local_amount(r, a, "monsterSpecialDamage", if raw { 11. } else { 22. });
@@ -170,7 +176,8 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
                 let short = corpse_core::witch::short_cooldowns(r);
                 let curses = corpse_core::witch::witchcraft_cooldown(short);
                 let summon = corpse_core::witch::summon_cooldown(short);
-                rows.push(format!("Next: {} · clear shot, 7 tiles · 8 NRG · {curses}t cooldown{recovery}{}.",
+                let range = if corpse_core::monster_spells::long_enemy_casts(r) { "no range limit" } else { "7 tiles" };
+                rows.push(format!("Next: {} · clear shot, {range} · 8 NRG · {curses}t cooldown{recovery}{}.",
                     ["Slowed", "Hemophilia", "Poison"][phase], ready(r, a, "monsterSpellReadyAt")));
                 if revision >= 33. {
                     rows.push(format!("Summons a Night Crawler or Skin Walker (50/50) on adjacent land · 10 NRG · {summon}t cooldown{}{}.",

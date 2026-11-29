@@ -49,6 +49,7 @@ fn record(seed: &str, mode: &str) -> ReplayRecord {
         birther_twins_birth: Field::Missing,
         zillennia_ruin_birth: Field::Missing,
         witch_cooldowns_birth: Field::Missing,
+        long_enemy_casts_birth: Field::Missing,
         combat_pack_rules_from: Field::Missing,
         river_on_stone_from: Field::Missing,
         potion_retirements_from: Field::Missing,
