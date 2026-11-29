@@ -1,5 +1,19 @@
 //! Revision33 Witch summons use the same successful-cast-only world clock as Birthers.
 use crate::{Run, engine::{actor,actor_mut_trusted,condition}};
+/// Keep previous saves and replays on their original cooldowns.
+pub fn short_cooldowns(r: &Run) -> bool {
+    crate::monster_ruin::all_ruin_enabled(r)
+        && r.witch_cooldowns_birth == crate::Field::Value(true)
+}
+
+pub const fn summon_cooldown(short_cooldowns: bool) -> u8 {
+    if short_cooldowns { 8 } else { 10 }
+}
+
+pub const fn witchcraft_cooldown(short_cooldowns: bool) -> u8 {
+    if short_cooldowns { 4 } else { 3 }
+}
+
 /// Eight adjacent candidates, O(A) occupancy preprocessing and O(8) lookup. No
 /// random draw, energy spend or cooldown mutation occurs until a cast can succeed.
 /// Birth admission adds O(d) clean, O(A*d + F + H) dirty registry work.
@@ -52,7 +66,7 @@ pub fn summon(r:&mut Run,id:f64,target:f64)->Result<bool,String> {
     crate::balance52::apply_new_actor_kind(&mut child, &format!("witch:{kind}"), r.depth, r.simulation_revision.value_or(29.));
     let child_id = child.id;
     r.actors_at_mut(r.depth).push(child);
-    let ready=r.tick+10.;
+    let ready=r.tick+f64::from(summon_cooldown(short_cooldowns(r)));
     actor_mut_trusted(r,id).unwrap().conditions.insert("monsterSummonReadyAt".into(),ready);
     r.floor_mut().unwrap().dirty=true;
     // Preserve visibility/disguise admission: a witnessed summon is named by

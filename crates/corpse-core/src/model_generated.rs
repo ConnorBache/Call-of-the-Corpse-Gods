@@ -1804,6 +1804,8 @@ pub struct Run {
     pub birther_twins_birth: Field<bool>,
     #[serde(rename = "zillenniaRuinBirth", default, skip_serializing_if = "Field::is_missing")]
     pub zillennia_ruin_birth: Field<bool>,
+    #[serde(rename = "witchCooldownsBirth", default, skip_serializing_if = "Field::is_missing")]
+    pub witch_cooldowns_birth: Field<bool>,
     #[serde(rename = "apollyonEnding", default, skip_serializing_if = "Field::is_missing")]
     pub apollyon_ending: Field<crate::apollyon::Ending>,
     #[serde(rename = "beckoningRulesFrom", default, skip_serializing_if = "Field::is_missing")]

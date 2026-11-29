@@ -167,10 +167,13 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
                 let poison_damage = packet(r, poison_amount, "poison", true);
                 rows.push(format!("Curses: Slowed {}t → Hemophilia {n}t → Poison {} HP/{n}t (refreshes).",
                     duration(5.), pct(poison_damage * n)));
-                rows.push(format!("Next: {} · clear shot, 7 tiles · 8 NRG · 3t cooldown{recovery}{}.",
+                let short = corpse_core::witch::short_cooldowns(r);
+                let curses = corpse_core::witch::witchcraft_cooldown(short);
+                let summon = corpse_core::witch::summon_cooldown(short);
+                rows.push(format!("Next: {} · clear shot, 7 tiles · 8 NRG · {curses}t cooldown{recovery}{}.",
                     ["Slowed", "Hemophilia", "Poison"][phase], ready(r, a, "monsterSpellReadyAt")));
                 if revision >= 33. {
-                    rows.push(format!("Summons a Night Crawler or Skin Walker (50/50) on adjacent land · 10 NRG · 10t cooldown{}{}.",
+                    rows.push(format!("Summons a Night Crawler or Skin Walker (50/50) on adjacent land · 10 NRG · {summon}t cooldown{}{}.",
                         ready(r, a, "monsterSummonReadyAt"),
                         if a.heartless.value_or(false) { " · heartless offspring" } else { "" }));
                 }

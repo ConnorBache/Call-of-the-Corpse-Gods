@@ -168,3 +168,51 @@ fn forced_fall_chooses_ground_instead_of_destination_stairs() {
         assert_eq!((a.x,a.y),(if revision>=51.{11.}else{10.},10.));
     }
 }
+
+#[test]
+fn witch_spell_cooldowns_are_independent_and_keep_legacy_values() {
+    for (new_rules, curse, summon) in [(false, 3., 10.), (true, 4., 8.)] {
+        let mut r = room(52.);
+        r.apollyon_route_birth = true.into();
+        r.enemy_energy_v1 = true.into();
+        r.hemomancer_split_birth = true.into();
+        r.gasser_cooldown_birth = true.into();
+        r.child_ruin_birth = true.into();
+        r.pale_spitter_plain_birth = true.into();
+        r.screamer_twenty_birth = true.into();
+        r.birther_twins_birth = true.into();
+        r.zillennia_ruin_birth = true.into();
+        if new_rules { r.witch_cooldowns_birth = true.into(); }
+        assert_eq!(crate::witch::short_cooldowns(&r), new_rules);
+
+        r.tick = 100.;
+        engine::actor_mut_trusted(&mut r, ENEMY).unwrap().abilities = vec!["enemy:beast:witch".into()];
+        let player = r.player.id;
+        assert!(crate::monster_spells::special_action(&mut r, ENEMY, player).unwrap());
+        let witch = engine::actor(&r, ENEMY).unwrap();
+        assert_eq!(witch.energy, 92.);
+        assert_eq!(engine::condition(witch, "monsterSpellReadyAt"), 100. + curse);
+        assert_eq!(engine::condition(witch, "rangedRecovery"), 1.);
+        assert_eq!(engine::condition(witch, "monsterSpellPhase"), 1.);
+
+        r.tick = 101.;
+        assert!(crate::witch::summon(&mut r, ENEMY, player).unwrap());
+        let witch = engine::actor(&r, ENEMY).unwrap();
+        assert_eq!(witch.energy, 82.);
+        assert_eq!(engine::condition(witch, "monsterSpellReadyAt"), 100. + curse);
+        assert_eq!(engine::condition(witch, "monsterSummonReadyAt"), 101. + summon);
+        r.actors_at_mut(1.).retain(|actor| actor.id == ENEMY);
+
+        r.tick = 100. + curse - 1.;
+        assert!(!crate::monster_spells::special_action(&mut r, ENEMY, player).unwrap());
+        r.tick += 1.;
+        assert!(crate::monster_spells::special_action(&mut r, ENEMY, player).unwrap());
+        assert_eq!(engine::condition(engine::actor(&r, ENEMY).unwrap(), "monsterSpellPhase"), 2.);
+
+        r.tick = 101. + summon - 1.;
+        assert!(!crate::witch::summon(&mut r, ENEMY, player).unwrap());
+        r.tick += 1.;
+        assert!(crate::witch::summon(&mut r, ENEMY, player).unwrap());
+        assert_eq!(engine::actor(&r, ENEMY).unwrap().energy, 64.);
+    }
+}

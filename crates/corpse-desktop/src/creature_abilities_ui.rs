@@ -371,7 +371,7 @@ fn detailed_enemy(r: &Run, a: &Actor, e: &Enemy) -> String {
         ]),
         "enemy:beast:witch" => limits.extend([
             "within 7 tiles along a clear projectile path".into(),
-            "3-turn cooldown".into(),
+            format!("{}-turn cooldown", corpse_core::witch::witchcraft_cooldown(corpse_core::witch::short_cooldowns(r))),
             format!(
                 "next is {}",
                 ["Slowed", "Hemophilia", "Poisoned"]
@@ -1119,7 +1119,8 @@ fn text(r: &Run, a: &Actor, compact: bool) -> String {
     }
     if r.simulation_revision.value_or(29.) >= 33. {
         if has(source,"witch") {
-            parts.push("Summons one Night Crawler or Skin Walker for 10 Energy, with equal probability. Successful summons share a 10-world-turn cooldown; curses remain available between summons. Heartless parents create heartless offspring.".into());
+            let cooldown = corpse_core::witch::summon_cooldown(corpse_core::witch::short_cooldowns(r));
+            parts.push(format!("Summons one Night Crawler or Skin Walker for 10 Energy, with equal probability. Successful summons share a {cooldown}-world-turn cooldown; curses remain available between summons. Heartless parents create heartless offspring."));
         }
         if source.creature_kind.as_ref().is_some_and(|k|k=="skin-walker") {
             parts.push("Disguises itself as a much shallower creature beyond two grid squares of an observing player body. Nearer bodies reveal its true form; combat statistics remain unchanged.".into());

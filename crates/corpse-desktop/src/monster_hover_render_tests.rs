@@ -221,3 +221,22 @@ fn save_card(p: &Painter, original: &[u8], path: &std::path::Path, name: &str) {
         }
     }
 }
+
+#[test]
+fn witch_hover_shows_new_cooldowns_and_unchanged_costs() {
+    let mut r = room();
+    r.apollyon_route_birth = true.into();
+    r.enemy_energy_v1 = true.into();
+    r.hemomancer_split_birth = true.into();
+    r.gasser_cooldown_birth = true.into();
+    r.child_ruin_birth = true.into();
+    r.pale_spitter_plain_birth = true.into();
+    r.screamer_twenty_birth = true.into();
+    r.birther_twins_birth = true.into();
+    r.zillennia_ruin_birth = true.into();
+    r.witch_cooldowns_birth = true.into();
+    spawn(&mut r, "witch", 11);
+    let text = copy(&observed(&r, 11));
+    assert!(text.contains("8 NRG · 4t cooldown"), "{text}");
+    assert!(text.contains("10 NRG · 8t cooldown"), "{text}");
+}

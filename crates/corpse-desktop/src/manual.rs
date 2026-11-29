@@ -104,6 +104,7 @@ pub struct Manual {
     pub gasser_cooldown: bool,
     pub child_ruin: bool,
     pub all_ruin: bool,
+    pub short_witch_cooldowns: bool,
     pub plain_spitter: bool,
     pub screamer_twenty: bool,
     pub birther_twins: bool,
@@ -143,6 +144,7 @@ impl Manual {
             gasser_cooldown: true,
             child_ruin: true,
             all_ruin: true,
+            short_witch_cooldowns: true,
             plain_spitter: true,
             screamer_twenty: true,
             birther_twins: true,
@@ -343,6 +345,16 @@ impl Manual {
             || (self.all_ruin && entry.id.starts_with("zillennia:")) {
             if let Some(m) = entry.mechanics.iter_mut().find(|m| m.name == "Ruin Pulse") {
                 m.text = effect_ranges::TIMED_RUIN.into();
+            }
+        }
+        if self.short_witch_cooldowns && entry.id == "witch" {
+            for m in &mut entry.mechanics {
+                let (old, new) = match m.name.as_str() {
+                    "Witchcraft" => (3, corpse_core::witch::witchcraft_cooldown(true)),
+                    "Summon" => (10, corpse_core::witch::summon_cooldown(true)),
+                    _ => continue,
+                };
+                m.text = m.text.replace(&format!("{old}-turn cooldown"), &format!("{new}-turn cooldown"));
             }
         }
         if self.split_hemomancer && entry.id == "hemogoblin-bloodmancer" {

@@ -116,6 +116,7 @@ pub fn split_hemomancer(r: &Run) -> bool {
 
 fn settle_spell(r: &mut Run, id: f64, split: bool, name: &str, bloodmancer: bool, phase: f64) {
     let tick = r.tick;
+    let cooldown = if bloodmancer { 3 } else { crate::witch::witchcraft_cooldown(crate::witch::short_cooldowns(r)) };
     // The target's forced fall can leave the caster on the origin floor.
     if let Some(caster) = engine::actor_any_mut(r, id) {
         if split {
@@ -124,7 +125,7 @@ fn settle_spell(r: &mut Run, id: f64, split: bool, name: &str, bloodmancer: bool
         } else {
             let next_phase = if bloodmancer { phase + 1. } else { phase % 3. + 1. };
             caster.conditions.insert("monsterSpellPhase".into(), next_phase);
-            caster.conditions.insert("monsterSpellReadyAt".into(), tick + 3.);
+            caster.conditions.insert("monsterSpellReadyAt".into(), tick + f64::from(cooldown));
         }
         caster.conditions.insert("rangedRecovery".into(), 1.);
     }
@@ -255,10 +256,10 @@ pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
         );
         crate::events::actor_event(r, &a, "projectile", label, Some((&b).into()), None);
     }
-    let tick = r.tick;
+    let ready = r.tick + f64::from(crate::witch::witchcraft_cooldown(crate::witch::short_cooldowns(r)));
     let a = actor_mut_trusted(r, id).unwrap();
     a.conditions
-        .insert("monsterSpellReadyAt".into(), tick + 3.0);
+        .insert("monsterSpellReadyAt".into(), ready);
     a.conditions.insert("rangedRecovery".into(), 1.0);
     Ok(true)
 }

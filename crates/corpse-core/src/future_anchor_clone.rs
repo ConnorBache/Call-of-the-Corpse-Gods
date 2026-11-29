@@ -95,6 +95,7 @@ fn clone_anchor_state(run:&Run)->Run {
             screamer_twenty_birth: run.screamer_twenty_birth.clone(),
             birther_twins_birth: run.birther_twins_birth.clone(),
             zillennia_ruin_birth: run.zillennia_ruin_birth.clone(),
+            witch_cooldowns_birth: run.witch_cooldowns_birth.clone(),
             apollyon_ending: run.apollyon_ending.clone(),
             beckoning_rules_from: Default::default(),
             riptide_rally_from: Default::default(),
