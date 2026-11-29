@@ -57,6 +57,7 @@ fn record(seed: &str, mode: &str) -> ReplayRecord {
         greater_screamer_cooldown_birth: Field::Missing,
         greater_birther_twins_birth: Field::Missing,
         river_drake_jet_birth: Field::Missing,
+        tricorn_spells_birth: Field::Missing,
         combat_pack_rules_from: Field::Missing,
         river_on_stone_from: Field::Missing,
         potion_retirements_from: Field::Missing,

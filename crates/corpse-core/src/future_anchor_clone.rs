@@ -104,6 +104,7 @@ fn clone_anchor_state(run:&Run)->Run {
             greater_screamer_cooldown_birth: run.greater_screamer_cooldown_birth.clone(),
             greater_birther_twins_birth: run.greater_birther_twins_birth.clone(),
             river_drake_jet_birth: run.river_drake_jet_birth.clone(),
+            tricorn_spells_birth: run.tricorn_spells_birth.clone(),
             apollyon_ending: run.apollyon_ending.clone(),
             beckoning_rules_from: Default::default(),
             riptide_rally_from: Default::default(),

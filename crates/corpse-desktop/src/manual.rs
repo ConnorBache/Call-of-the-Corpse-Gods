@@ -113,6 +113,7 @@ pub struct Manual {
     pub greater_screamer_twenty: bool,
     pub greater_birther_twins: bool,
     pub river_drake_jet: bool,
+    pub tricorn_spells: bool,
     pub plain_spitter: bool,
     pub screamer_twenty: bool,
     pub birther_twins: bool,
@@ -161,6 +162,7 @@ impl Manual {
             greater_screamer_twenty: true,
             greater_birther_twins: true,
             river_drake_jet: true,
+            tricorn_spells: true,
             plain_spitter: true,
             screamer_twenty: true,
             birther_twins: true,
@@ -408,10 +410,14 @@ impl Manual {
         if self.long_enemy_casts {
             for m in &mut entry.mechanics {
                 match (entry.id.as_str(), m.name.as_str()) {
+                    ("horn-3", "Beckon") if self.tricorn_spells => {
+                        let cooldown = corpse_core::monster_horn::TRICORN_BECKON_COOLDOWN;
+                        m.text = format!("Pulls prey beyond 4 tiles to an open tile 2 tiles away. As an ally, makes pulled foes skip an action. {cooldown}-turn cooldown.");
+                    }
                     ("witch", "Witchcraft") => {
                         m.text = m.text.replace("7-tile clear shot", "Clear shot, no range limit");
                     }
-                    ("horn-1", "Hornlight") => {
+                    ("horn-1" | "horn-3", "Hornlight") if entry.id == "horn-1" || self.tricorn_spells => {
                         let cooldown = corpse_core::monster_horn::UNICORN_HORNLIGHT_COOLDOWN;
                         m.text = format!("Fires a magical bolt at nonadjacent prey. Clear shot, no range limit · {cooldown}-turn cooldown · 1 recovery action.");
                     }

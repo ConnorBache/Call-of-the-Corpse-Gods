@@ -235,6 +235,9 @@ pub fn validate(run: &Run) -> Result<()> {
     if !run.river_drake_jet_birth.is_missing() && !crate::monster_grab::jet_cooldown_enabled(run) {
         return Err(StorageError("Invalid River Drake Water Jet birth policy".into()));
     }
+    if !run.tricorn_spells_birth.is_missing() && !crate::monster_horn::tricorn_spells_enabled(run) {
+        return Err(StorageError("Invalid Tricorn spells birth policy".into()));
+    }
     crate::apollyon_features::validate(run).map_err(StorageError)?;
     crate::soul_stone::validate(run).map_err(StorageError)?;
     crate::beckoning_rules::validate(run).map_err(StorageError)?;

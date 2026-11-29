@@ -310,4 +310,13 @@ fn energy_review_hover_shows_current_range_cooldowns_and_costs() {
     r.actors_at_mut(r.depth)[0].conditions.insert(corpse_core::monster_grab::WATER_JET_READY.into(), ready);
     let text = copy(&observed(&r, 13));
     assert!(text.contains("8 NRG · 3t cooldown · ready in 2t"), "{text}");
+
+    r.tricorn_spells_birth = true.into();
+    spawn(&mut r, "horn-3", 13);
+    let text = copy(&observed(&r, 13));
+    assert!(text.contains("Hornlight: clear shot, no range limit"), "{text}");
+    assert!(text.contains("8 NRG · 4t cooldown") && text.contains("12 NRG · 6t cooldown"), "{text}");
+    spawn(&mut r, "horn-5", 13);
+    let text = copy(&observed(&r, 13));
+    assert!(text.contains("Hornlight: clear shot, 10 tiles") && text.contains("12 NRG · 3t shared cooldown"), "{text}");
 }

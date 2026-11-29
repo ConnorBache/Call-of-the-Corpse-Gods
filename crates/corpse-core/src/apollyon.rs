@@ -144,6 +144,11 @@ mod tests {
         assert!(crate::screamer_schedule::greater_twenty_enabled(&replay.engine.run));
         assert!(crate::enemy_traits::greater_birther_twins_enabled(&replay.engine.run));
         assert!(crate::monster_grab::jet_cooldown_enabled(&replay.engine.run));
+        assert!(crate::monster_horn::tricorn_spells_enabled(&replay.engine.run));
+        old_record.tricorn_spells_birth = crate::Field::Missing;
+        let previous_replay = crate::replay::ReplaySession::create(old_record.clone(), false).unwrap();
+        assert!(crate::monster_grab::jet_cooldown_enabled(&previous_replay.engine.run));
+        assert!(!crate::monster_horn::tricorn_spells_enabled(&previous_replay.engine.run));
         old_record.river_drake_jet_birth = crate::Field::Missing;
         let previous_replay = crate::replay::ReplaySession::create(old_record.clone(), false).unwrap();
         assert!(crate::enemy_traits::greater_birther_twins_enabled(&previous_replay.engine.run));

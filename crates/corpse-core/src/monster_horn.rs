@@ -156,9 +156,23 @@ pub(crate) fn report_cast(r: &mut Run, a: &Actor, target: &Actor, ability: &str)
 pub const UNICORN_HORNLIGHT_COOLDOWN: u8 = 4;
 pub const HORNLIGHT_READY: &str = "unicornHornlightReadyAt";
 
+pub const TRICORN_BECKON_COOLDOWN: u8 = 6;
+pub const BECKON_READY: &str = "tricornBeckonReadyAt";
+
+pub fn tricorn_spells_enabled(r: &Run) -> bool {
+    crate::monster_grab::jet_cooldown_enabled(r)
+        && r.tricorn_spells_birth == crate::Field::Value(true)
+}
+
+pub fn timed_tricorn_beckon(r: &Run, a: &crate::Actor) -> bool {
+    tricorn_spells_enabled(r)
+        && a.creature_kind.as_ref().is_some_and(|kind| kind == "horn-3")
+}
+
 pub fn tuned_hornlight(r: &Run, a: &crate::Actor) -> bool {
     crate::monster_spells::long_enemy_casts(r)
-        && a.creature_kind.as_ref().is_some_and(|kind| kind == "horn-1")
+        && (a.creature_kind.as_ref().is_some_and(|kind| kind == "horn-1")
+            || timed_tricorn_beckon(r, a))
 }
 
 pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String> {
@@ -166,7 +180,10 @@ pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
     let b = actor(r, target).ok_or("Horn target missing")?.clone();
     let range = distance(r, &a, &b);
     let allowed = permitted(r, &a, &b);
-    if has(&a, "beckon") && range > 4.0 && condition(&a, "beastCooldown") == 0.0 && allowed {
+    let timed_beckon = timed_tricorn_beckon(r, &a);
+    let beckon_ready = if timed_beckon { r.tick >= condition(&a, BECKON_READY) }
+        else { condition(&a, "beastCooldown") == 0.0 };
+    if has(&a, "beckon") && range > 4.0 && beckon_ready && allowed {
         let mut choices = Vec::new();
         let f = r.floor().unwrap();
         for y in (a.y as i32 - 2).max(1)..=(a.y as i32 + 2).min(f.height() as i32 - 2) {
@@ -214,10 +231,10 @@ pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
             let b = actor(r, target).unwrap().clone();
             if !crate::events::enabled(r) {crate::events::actor_event(r, &b, "pulse", "Appear", None, None);}
             r.floor_mut().unwrap().dirty = true;
-            actor_mut_trusted(r, id)
-                .unwrap()
-                .conditions
-                .insert("beastCooldown".into(), 3.0);
+            let (key, ready) = if timed_beckon {
+                (BECKON_READY, r.tick + f64::from(TRICORN_BECKON_COOLDOWN))
+            } else { ("beastCooldown", 3.0) };
+            actor_mut_trusted(r, id).unwrap().conditions.insert(key.into(), ready);
             report(
                 r,
                 &a,

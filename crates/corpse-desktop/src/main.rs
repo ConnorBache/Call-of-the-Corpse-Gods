@@ -3042,6 +3042,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                     manual.greater_screamer_twenty=manual_run.is_none_or(corpse_core::screamer_schedule::greater_twenty_enabled);
                     manual.greater_birther_twins=manual_run.is_none_or(corpse_core::enemy_traits::greater_birther_twins_enabled);
                     manual.river_drake_jet=manual_run.is_none_or(corpse_core::monster_grab::jet_cooldown_enabled);
+                    manual.tricorn_spells=manual_run.is_none_or(corpse_core::monster_horn::tricorn_spells_enabled);
                     manual.plain_spitter=manual_run.is_none_or(corpse_core::enemy_traits::plain_spitter_enabled);
                     manual.screamer_twenty=manual_run.is_none_or(corpse_core::screamer_schedule::twenty_enabled);
                     manual.birther_twins=manual_run.is_none_or(corpse_core::enemy_traits::birther_twins_enabled);

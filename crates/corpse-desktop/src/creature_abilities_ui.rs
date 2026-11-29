@@ -342,6 +342,8 @@ fn cooldown(r: &Run, a: &Actor, id: &str) -> f64 {
             (condition(a, "monsterSpellReadyAt") - r.tick).max(0.)
         }
         "enemy:beast:dryad" => (condition(a, "monsterHealReadyAt") - r.tick).max(0.),
+        "enemy:beast:beckon" if corpse_core::monster_horn::timed_tricorn_beckon(r, a) =>
+            (condition(a, corpse_core::monster_horn::BECKON_READY) - r.tick).max(0.),
         "enemy:beast:blink"
         | "enemy:beast:beckon"
         | "enemy:beast:wall-seal" => condition(a, "beastCooldown").max(0.),
@@ -605,6 +607,8 @@ fn detailed_enemy(r: &Run, a: &Actor, e: &Enemy) -> String {
             use corpse_core::monster_ruin::{TIMED_RUIN_COOLDOWN, TIMED_RUIN_NEGATED};
             limits.push(format!("Negated for {TIMED_RUIN_NEGATED} turns"));
             limits.push(format!("{TIMED_RUIN_COOLDOWN}-turn cooldown"));
+        } else if id == "enemy:beast:beckon" && corpse_core::monster_horn::timed_tricorn_beckon(r, a) {
+            limits.push(format!("{}-turn cooldown", corpse_core::monster_horn::TRICORN_BECKON_COOLDOWN));
         } else {
             limits.push("3-turn shared cooldown".into());
         }

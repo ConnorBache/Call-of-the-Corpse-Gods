@@ -375,3 +375,62 @@ fn river_drake_water_jet_has_three_turn_cooldown_and_retains_recovery() {
         }
     }
 }
+
+#[test]
+fn tricorn_hornlight_and_beckon_have_independent_world_cooldowns() {
+    use crate::monster_horn::{self, BECKON_READY, HORNLIGHT_READY};
+    let mut r = crate::startup::create_avatar_run("0-5-11:tricorn-spells").unwrap();
+    let f = r.floor_mut().unwrap();
+    f.tiles.fill("floor".into());
+    f.lights.fill(100.);
+    f.doors = Field::Missing;
+    f.portals = Field::Missing;
+    f.non_euclidean = Field::Missing;
+    r.player.x = 23.;
+    r.player.y = 10.;
+    r.player.hp = 1000.;
+    r.player.max_hp = 1000.;
+    r.player.conditions.clear();
+    r.player.abilities.clear();
+    r.player.active.clear();
+    let id = r.next_id;
+    let player = r.player.id;
+    let mut horn = crate::population::create_actor_revision("horn-3", id, 10., 10., false, 52.).unwrap();
+    horn.energy = 100.;
+    horn.state = "hunting".into();
+    *r.actors_at_mut(r.depth) = vec![horn];
+    r.tick = 100.;
+    assert!(monster_horn::special_action(&mut r, id, player).unwrap());
+    let a = engine::actor(&r, id).unwrap();
+    assert_eq!(engine::condition(a, BECKON_READY), 106.);
+    assert_eq!(a.energy, 88.);
+    assert_ne!(r.player.x, 23.);
+    assert!(!r.player.conditions.contains_key(crate::beckoning_skip::TAG));
+
+    r.player.x = 23.;
+    r.player.y = 10.;
+    r.tick = 101.;
+    set_tile(&mut r, 16, 10, "wall");
+    assert!(!monster_horn::special_action(&mut r, id, player).unwrap());
+    assert_eq!(engine::actor(&r, id).unwrap().energy, 88.);
+    set_tile(&mut r, 16, 10, "floor");
+    assert!(monster_horn::special_action(&mut r, id, player).unwrap());
+    let a = engine::actor(&r, id).unwrap();
+    assert_eq!(a.energy, 80.);
+    assert_eq!(engine::condition(a, HORNLIGHT_READY), 105.);
+    assert_eq!(engine::condition(a, "rangedRecovery"), 1.);
+    assert_eq!(r.player.x, 23.);
+    assert!(crate::ai::recover_ranged(&mut r, id));
+    r.tick = 104.;
+    assert!(!monster_horn::special_action(&mut r, id, player).unwrap());
+    r.tick = 105.;
+    assert!(monster_horn::special_action(&mut r, id, player).unwrap());
+    assert_eq!(engine::actor(&r, id).unwrap().energy, 72.);
+    r.tick = 106.;
+    assert!(crate::ai::recover_ranged(&mut r, id));
+    assert!(monster_horn::special_action(&mut r, id, player).unwrap());
+    let a = engine::actor(&r, id).unwrap();
+    assert_eq!(a.energy, 60.);
+    assert_eq!(engine::condition(a, BECKON_READY), 112.);
+    assert_eq!(engine::condition(a, HORNLIGHT_READY), 109.);
+}
