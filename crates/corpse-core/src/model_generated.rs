@@ -1792,6 +1792,8 @@ pub struct Run {
     pub enemy_energy_v1: Field<bool>,
     #[serde(rename = "hemomancerSplitBirth", default, skip_serializing_if = "Field::is_missing")]
     pub hemomancer_split_birth: Field<bool>,
+    #[serde(rename = "gasserCooldownBirth", default, skip_serializing_if = "Field::is_missing")]
+    pub gasser_cooldown_birth: Field<bool>,
     #[serde(rename = "apollyonEnding", default, skip_serializing_if = "Field::is_missing")]
     pub apollyon_ending: Field<crate::apollyon::Ending>,
     #[serde(rename = "beckoningRulesFrom", default, skip_serializing_if = "Field::is_missing")]

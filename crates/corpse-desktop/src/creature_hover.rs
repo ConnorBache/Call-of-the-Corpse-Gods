@@ -206,7 +206,14 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
                     let n = monster_statuses::willpower_duration(r, &r.player, if corpse_core::gas_rules::current(r) {5.} else {2.});
                     effects.push(format!("Hallucinating {n}t (refreshes)"));
                 }
-                let extra = if set.contains("enemy:pale:breath-boost") { " Exhales an extra cloud for 10 NRG." } else { "" };
+                let extra = if !set.contains("enemy:pale:breath-boost") {
+                    String::new()
+                } else if let Some(turns) = corpse_core::enemy_traits::forceful_exhalation_cooldown(r, a) {
+                    format!(" Forceful Exhalation: extra cloud · 10 NRG · {turns}t cooldown{}.",
+                        ready(r, a, corpse_core::enemy_traits::FORCEFUL_EXHALATION_READY))
+                } else {
+                    " Exhales an extra cloud for 10 NRG.".into()
+                };
                 format!("Emits {label}: {}.{extra}", effects.join(" + "))
             }
             "enemy:pale:gas-vulnerability" => format!("Damaging hits double caustic gas damage taken for {}t.", duration(5.)),

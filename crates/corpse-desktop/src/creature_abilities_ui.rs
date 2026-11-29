@@ -332,6 +332,8 @@ fn compact_enemy(a: &Actor, e: &Enemy) -> String {
 fn cooldown(r: &Run, a: &Actor, id: &str) -> f64 {
     match id {
         "enemy:beast:fire-breath" => (condition(a, "monsterFireReadyAt") - r.tick).max(0.),
+        "enemy:pale:breath-boost" if corpse_core::enemy_traits::forceful_exhalation_cooldown(r, a).is_some() =>
+            (condition(a, corpse_core::enemy_traits::FORCEFUL_EXHALATION_READY) - r.tick).max(0.),
         "enemy:beast:bloodmancy" | "enemy:beast:witch" => {
             (condition(a, "monsterSpellReadyAt") - r.tick).max(0.)
         }
@@ -348,6 +350,11 @@ fn detailed_enemy(r: &Run, a: &Actor, e: &Enemy) -> String {
     let mut effect = e.description.clone();
     let mut limits = Vec::<String>::new();
     match id {
+        "enemy:pale:breath-boost" => {
+            if let Some(turns) = corpse_core::enemy_traits::forceful_exhalation_cooldown(r, a) {
+                limits.push(format!("{turns}-turn cooldown"));
+            }
+        }
         "enemy:beast:bloodmancy" => limits.extend([
             "within 7 tiles along a clear projectile path".into(),
             "3-turn cooldown".into(),

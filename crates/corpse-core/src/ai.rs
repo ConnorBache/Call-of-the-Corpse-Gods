@@ -278,7 +278,12 @@ pub fn enemy_action_options(
     {
         return Ok(true);
     }
-    if a.abilities.iter().any(|id| id == "enemy:pale:breath-boost") && enemy_spend(r, id, 10.0) {
+    let exhalation_cooldown = crate::enemy_traits::forceful_exhalation_cooldown(r, &a);
+    let exhalation_ready = crate::enemy_traits::FORCEFUL_EXHALATION_READY;
+    if a.abilities.iter().any(|id| id == "enemy:pale:breath-boost")
+        && (exhalation_cooldown.is_none() || r.tick >= condition(&a, exhalation_ready))
+        && enemy_spend(r, id, 10.0)
+    {
         let i = a.y as usize * r.floor().unwrap().width() + a.x as usize;
         let gas = crate::environment::breather_gas(r, &a);
         // The paid cast deposits in one cell; propagation is a later world step.
@@ -294,6 +299,10 @@ pub fn enemy_action_options(
             id,
         )
         .map_err(crate::engine::EngineError)?;
+        if let Some(turns) = exhalation_cooldown {
+            let ready_at = r.tick + f64::from(turns);
+            actor_mut_trusted(r, id).unwrap().conditions.insert(exhalation_ready.into(), ready_at);
+        }
         if a.id == r.player.id || vision::visible_actor(r, &a) {
             log(
                 r,
@@ -738,4 +747,69 @@ pub fn enemy_turn_effects(r: &mut Run, id: f64) -> Result<(), crate::engine::Eng
     crate::monster_grab::tick_actor(r, id);
     crate::monster_horn::tick_actor(r, id);
     Ok(())
+}
+
+#[cfg(test)]
+mod pale_gasser_tests {
+    use super::*;
+    use crate::engine::actor;
+
+    #[test]
+    fn pale_gasser_exhalation_waits_eight_ticks_without_spending_energy() {
+        let mut r: crate::Run = serde_json::from_str(
+            include_str!("../../../fixtures/avatar-room-v1.json"),
+        ).unwrap();
+        r.simulation_revision = 52.0.into();
+        r.apollyon_route_birth = true.into();
+        r.enemy_energy_v1 = true.into();
+        r.hemomancer_split_birth = true.into();
+        r.gasser_cooldown_birth = true.into();
+        r.player.x = 15.;
+        r.player.y = 10.;
+        r.player.conditions.clear();
+        let f = r.floor_mut().unwrap();
+        f.tiles.fill("floor".into());
+        f.lights.fill(100.);
+        f.doors = crate::Field::Missing;
+        f.portals = crate::Field::Missing;
+        f.non_euclidean = crate::Field::Missing;
+        let d = r.depth;
+        r.actors_at_mut(d).clear();
+        let target = r.player.id;
+        let t = r.tick;
+        let key = crate::enemy_traits::FORCEFUL_EXHALATION_READY;
+
+        for (species, expected) in [("pale:Breather", Some(8)), ("pale:Greater Breather", None)] {
+            let mut a = crate::population::create_actor_revision(species, 900., 10., 10., false, 52.).unwrap();
+            a.state = "hunting".into();
+            a.energy = 50.;
+            assert_eq!(crate::enemy_traits::forceful_exhalation_cooldown(&r, &a), expected);
+            let mut old = r.clone();
+            old.gasser_cooldown_birth = crate::Field::Missing;
+            assert_eq!(crate::enemy_traits::forceful_exhalation_cooldown(&old, &a), None);
+            r.tick = t;
+            r.actors_at_mut(d).clear();
+            r.actors_at_mut(d).push(a);
+            assert!(enemy_action_options(&mut r, 900., target, false).unwrap());
+            let caster = actor(&r, 900.).unwrap();
+            assert_eq!(caster.energy, 40.);
+            assert!(caster.abilities.iter().any(|s| s == "enemy:pale:breath"));
+            if expected.is_some() {
+                assert_eq!(condition(caster, key), t + 8.);
+                r.tick = t + 7.;
+                assert!(!enemy_action_options(&mut r, 900., target, false).unwrap());
+                assert_eq!(actor(&r, 900.).unwrap().energy, 40.);
+                r.tick = t + 8.;
+                assert!(enemy_action_options(&mut r, 900., target, false).unwrap());
+                let caster = actor(&r, 900.).unwrap();
+                assert_eq!(caster.energy, 30.);
+                assert_eq!(condition(caster, key), t + 16.);
+            } else {
+                assert_eq!(condition(caster, key), 0.);
+                r.tick = t + 1.;
+                assert!(enemy_action_options(&mut r, 900., target, false).unwrap());
+                assert_eq!(actor(&r, 900.).unwrap().energy, 30.);
+            }
+        }
+    }
 }

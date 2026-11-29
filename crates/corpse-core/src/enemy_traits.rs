@@ -295,6 +295,25 @@ pub fn normalize_presentation(a: &mut Actor) -> bool {
 pub fn enemy_energy_v1(r:&crate::Run)->bool {
     crate::apollyon::current(r) && r.enemy_energy_v1==crate::Field::Value(true)
 }
+pub const FORCEFUL_EXHALATION_READY: &str = "forcefulExhalationReadyAt";
+pub const PALE_GASSER_COOLDOWN: u8 = 8;
+
+pub fn gasser_cooldown_enabled(r: &crate::Run) -> bool {
+    crate::monster_spells::split_hemomancer(r) && r.gasser_cooldown_birth == crate::Field::Value(true)
+}
+
+pub fn forceful_exhalation_cooldown(r: &crate::Run, a: &Actor) -> Option<u8> {
+    if !gasser_cooldown_enabled(r) {
+        return None;
+    }
+    let standard = match a.creature_kind.as_ref().map(|s| base_name(s)) {
+        Some("pale:Breather") => true,
+        Some("pale:Greater Breather") => false,
+        _ => crate::revision50_creature_identity::legacy_name(base_name(&a.name)) == "Pale Breather",
+    };
+    standard.then_some(PALE_GASSER_COOLDOWN)
+}
+
 fn standard_chomper(a:&Actor)->bool {
     match a.creature_kind.as_ref().map(|s|base_name(s)) {
         Some("pale:Biter")=>true,

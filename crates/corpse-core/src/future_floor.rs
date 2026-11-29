@@ -103,6 +103,7 @@ pub fn restore(r:&mut Run)->Result<bool,String>{
     next.apollyon_route_birth=r.apollyon_route_birth.clone();
     next.enemy_energy_v1=r.enemy_energy_v1.clone();
     next.hemomancer_split_birth = r.hemomancer_split_birth.clone();
+    next.gasser_cooldown_birth = r.gasser_cooldown_birth.clone();
     next.apollyon_ending=r.apollyon_ending.clone();
     next.beckoning_rules_from=r.beckoning_rules_from.clone();
     next.riptide_rally_from=r.riptide_rally_from.clone();

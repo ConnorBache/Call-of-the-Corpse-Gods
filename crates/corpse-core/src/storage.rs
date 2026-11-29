@@ -190,6 +190,9 @@ pub fn validate(run: &Run) -> Result<()> {
     if !run.hemomancer_split_birth.is_missing() && !crate::monster_spells::split_hemomancer(run) {
         return Err(StorageError("Invalid Hemomancer birth policy".into()));
     }
+    if !run.gasser_cooldown_birth.is_missing() && !crate::enemy_traits::gasser_cooldown_enabled(run) {
+        return Err(StorageError("Invalid Pale Gasser birth policy".into()));
+    }
     crate::apollyon_features::validate(run).map_err(StorageError)?;
     crate::soul_stone::validate(run).map_err(StorageError)?;
     crate::beckoning_rules::validate(run).map_err(StorageError)?;

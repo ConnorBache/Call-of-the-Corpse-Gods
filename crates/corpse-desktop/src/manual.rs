@@ -101,6 +101,7 @@ pub struct Manual {
     death_gas: bool,
     pub enemy_energy_v1: bool,
     pub split_hemomancer: bool,
+    pub gasser_cooldown: bool,
     pub catalog: Catalog,
     pub depth: usize,
     ordered_ids: Vec<String>,
@@ -134,6 +135,7 @@ impl Manual {
             death_gas: false,
             enemy_energy_v1: true,
             split_hemomancer: true,
+            gasser_cooldown: true,
             catalog,
             depth: 0,
             ordered_ids,
@@ -306,6 +308,12 @@ impl Manual {
             }
         }
 
+        if self.gasser_cooldown && entry.id == "pale:Breather" {
+            if let Some(m) = entry.mechanics.iter_mut().find(|m| m.name == "Forceful Exhalation") {
+                m.text = format!("Exhales an extra cloud of caustic gas. {}-turn cooldown.",
+                    corpse_core::enemy_traits::PALE_GASSER_COOLDOWN);
+            }
+        }
         if self.split_hemomancer && entry.id == "hemogoblin-bloodmancer" {
             use corpse_core::monster_spells::HEMOMANCER_COOLDOWN;
             if let Some(index) = entry.mechanics.iter().position(|m| m.name == "Bloodmancy") {
