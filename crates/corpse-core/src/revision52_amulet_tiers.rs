@@ -1,9 +1,12 @@
-//! R52 immutable birth tiers. Mechanics and presentation share these profiles.
+//! R52 amulet tiers. Mechanics and presentation share these profiles.
 //! No RNG, energy initialization, actor scaling, or loaded-item depth inference.
 use crate::{Actor, Field, Item, Run};
 
 pub const ROOTS_DAMAGE: &str = "r52RootsDamage";
+/// Strongest naturally generated amulet.
 pub const MAX_TIER: u8 = 9;
+/// Magick's upper bound.
+pub const UPGRADE_MAX_TIER: u8 = 100;
 // Separately fitted packets are centralized here; tier one is authored R50.
 // Columns: Lightning, Firebolt, Acid, Iceblast, Floods, Poison/tick, Roots/tick.
 pub const DAMAGE: [[f64; 7]; 9] = [
@@ -33,11 +36,14 @@ pub fn retired(r: &Run, item: &Item) -> bool {
 pub const RETIRED_MESSAGE: &str = "This amulet has been retired.";
 pub fn tier_for_depth(depth: u32) -> u8 { (depth.clamp(1,40) / 5 + 1) as u8 }
 pub fn valid_item(item: &Item, revision: f64) -> bool {
+    valid_item_with_limit(item, revision, UPGRADE_MAX_TIER)
+}
+pub(crate) fn valid_item_with_limit(item: &Item, revision:f64, limit:u8) -> bool {
     match item.amulet_tier {
         Field::Missing => true,
         Field::Null => false,
         Field::Value(n) => revision == 52. && crate::revision50_amulet_effects::is_amulet(item)
-            && n.is_finite() && n.fract() == 0. && (1. ..=9.).contains(&n),
+            && n.is_finite() && n.fract() == 0. && (1. ..=f64::from(limit)).contains(&n),
     }
 }
 /// Birth-only O(effect/name bytes). Repeated calls cannot upgrade/refill an item.
@@ -63,11 +69,36 @@ fn assign_birth(item: &mut Item, tier: u8) {
     item.amulet_tier = (tier as f64).into();
     item.name = format!("Tier {tier} {}", crate::revision50_amulet_effects::display_name(item).unwrap());
 }
+/// Preserve authored tiers 1–9. Further tiers advance by the ceiling of
+/// the mean authored gain per tier in this column (at least one).
+fn extrapolated_step(c:usize) -> f64 {
+    ((DAMAGE[8][c] - DAMAGE[0][c]) / 8.).ceil().max(1.)
+}
+fn damage_at_tier(tier:u8) -> [f64;7] {
+    if tier <= MAX_TIER { return DAMAGE[usize::from(tier-1)]; }
+    std::array::from_fn(|c| DAMAGE[8][c] + extrapolated_step(c)*f64::from(tier-MAX_TIER))
+}
+pub(crate) fn limit(r:&Run) -> u8 {
+    if crate::loot_redesign::current(r) { UPGRADE_MAX_TIER } else { MAX_TIER }
+}
+pub fn can_upgrade(r:&Run,item:&Item) -> bool {
+    crate::loot_redesign::current(r) && !retired(r,item)
+        && profile(r,item).is_some_and(|p| p.tier < UPGRADE_MAX_TIER)
+}
+/// Changes only tier and canonical name. Payment and action are caller-owned.
+pub fn upgrade(r:&mut Run,amulet_id:f64) -> Result<Option<u8>,String> {
+    let Some(at)=r.inventory.iter().position(|i| i.id==amulet_id) else { return Ok(None); };
+    if !can_upgrade(r,&r.inventory[at]) { return Ok(None); }
+    let item=&mut r.inventory[at];
+    let tier=item.amulet_tier.value_or(1.) as u8 + 1;
+    assign_birth(item,tier);
+    Ok(Some(tier))
+}
 /// O(effect bytes), no allocation. Missing tier is always authored base one.
 pub fn profile(r: &Run, item: &Item) -> Option<Profile> {
-    if !valid_item(item, r.simulation_revision.value_or(29.)) || !crate::revision50_amulet_effects::is_amulet(item) { return None; }
+    if !valid_item_with_limit(item,r.simulation_revision.value_or(29.),limit(r)) || !crate::revision50_amulet_effects::is_amulet(item) { return None; }
     let tier = if enabled(r) { item.amulet_tier.value_or(1.) as u8 } else { 1 };
-    let d = DAMAGE[(tier-1) as usize]; let extra = (tier-1) as f64;
+    let d = damage_at_tier(tier); let extra = (tier-1) as f64;
     let mut p = Profile { tier, direct_damage:0., periodic_damage:0., range:None, duration:None };
     match item.effect.as_ref()?.as_str() {
         "lightning" => p.direct_damage=d[0],
@@ -85,8 +116,12 @@ pub fn profile(r: &Run, item: &Item) -> Option<Profile> {
     }
     if crate::amulet_rules::current(r) {
         match item.effect.as_ref()?.as_str() {
-            "beckoning" | "discord" => p.range=None,
-            "roots" => {p.periodic_damage=0.;p.duration=Some(8.);},
+            "beckoning" => {
+                p.range=None;
+                if crate::loot_redesign::current(r) { p.duration=Some(1.+extra); }
+            },
+            "discord" => p.range=None,
+            "roots" => {p.periodic_damage=0.;p.duration=Some(8.+if crate::loot_redesign::current(r) {extra} else {0.});},
             _ => {},
         }
     }
@@ -110,7 +145,12 @@ pub fn description(r:&Run,item:&Item)->Option<String> {
         "blinking"=>format!("Blink along a {} tile line.",p.range?),
         "discord"=>format!("Makes a creature and all other creatures hostile to each other for {} turns.",p.duration?),
         "obstruction"=>format!("Creates a three-tile wall perpendicular to your aim for {} turns.",p.duration?),
-        "roots"=>if crate::amulet_rules::current(r) {"Roots a creature in place for 8 turns.".into()} else {format!("Roots a creature in place for 4 turns, dealing {} damage each normal turn.",p.periodic_damage)},
+        "beckoning" if crate::loot_redesign::current(r) => {
+            let n=p.duration?;
+            let actions=if n==1. {"action".into()} else {format!("{n} actions")};
+            format!("Pulls a creature next to you. An enemy skips its next {actions}.")
+        },
+        "roots"=>if crate::amulet_rules::current(r) {format!("Roots a creature in place for {} turns.",p.duration?)} else {format!("Roots a creature in place for 4 turns, dealing {} damage each normal turn.",p.periodic_damage)},
         "floods"=>format!("Sends a 3×5 wave that deals {} damage, pushes creatures up to 2 tiles, extinguishes fire, and leaves shallow water for 12 turns. Existing shallow water consumes each lane and becomes deep water for 12 turns.",p.direct_damage),
         _=>crate::revision50_amulet_effects::description(item)?.into(),
     })
@@ -128,33 +168,46 @@ pub fn details(r:&Run,item:&Item)->Option<String> {
     })
 }
 pub fn valid_condition(key:&str,value:f64,revision:f64)->bool {
-    if key==ROOTS_DAMAGE {return revision==52.&&DAMAGE.iter().any(|d|d[6]==value);}
-    if revision==52. && key==crate::revision50_control_amulets::DISCORD {return value.is_finite()&&value.fract()==0.&&(0. ..=14.).contains(&value);}
+    valid_condition_with_limit(key,value,revision,UPGRADE_MAX_TIER)
+}
+pub(crate) fn valid_condition_with_limit(key:&str,value:f64,revision:f64,limit:u8)->bool {
+    let valid_packet = |c:usize| {
+        if DAMAGE.iter().any(|d|d[c]==value) { return true; }
+        let extra=(value-DAMAGE[8][c])/extrapolated_step(c);
+        extra.fract()==0. && (1. ..=f64::from(limit.saturating_sub(MAX_TIER))).contains(&extra)
+    };
+    if key==ROOTS_DAMAGE {return revision==52.&&valid_packet(6);}
+    if key==crate::beckoning_skip::REMAINING {return revision==52.&&limit>MAX_TIER&&value.fract()==0.&&(2. ..=f64::from(limit)).contains(&value);}
+    if revision==52. && key==crate::revision50_control_amulets::DISCORD {return value.fract()==0.&&(0. ..=5.+f64::from(limit)).contains(&value);}
     if key==crate::revision50_amulet_effects::POISON_DAMAGE {
-        return if revision==52. {DAMAGE.iter().any(|d|d[5]==value)} else {value==6.};
+        return if revision==52. {valid_packet(5)} else {value==6.};
     }
     true
 }
-fn actor_valid(a:&Actor,revision:f64)->bool {
-    a.copied_inventory.as_ref().is_none_or(|v|v.iter().all(|i|valid_item(i,revision)))
-        && a.conditions.iter().all(|(k,&v)|valid_condition(k,v,revision))
+fn actor_valid(a:&Actor,revision:f64,limit:u8)->bool {
+    let item=|i:&Item|valid_item_with_limit(i,revision,limit);
+    a.copied_inventory.as_ref().is_none_or(|v|v.iter().all(item))
+        && a.conditions.iter().all(|(k,&v)|valid_condition_with_limit(k,v,revision,limit))
         && a.conditions.get(ROOTS_DAMAGE).is_none_or(|_|crate::engine::condition(a,crate::revision50_control_amulets::ROOTS)>0.)
+        && a.conditions.get(crate::beckoning_skip::REMAINING).is_none_or(|_|a.conditions.get(crate::beckoning_skip::TAG)==Some(&a.id))
         && a.monster_state.as_ref().is_none_or(|m|
-            m.carried_items.as_ref().is_none_or(|v|v.iter().all(|i|valid_item(i,revision)))
-            && m.pilot.as_ref().is_none_or(|p|actor_valid(p,revision)))
+            m.carried_items.as_ref().is_none_or(|v|v.iter().all(item))
+            && m.pilot.as_ref().is_none_or(|p|actor_valid(p,revision,limit)))
 }
 /// O(I+A+C+G+M+J) admission, O(pilot nesting) stack. Visit persisted item homes
 /// and raw captured rates, not current floor or source-item identity. Cold save
 /// validation additionally traverses serialized temporal payloads on restoration.
 pub fn validate_run(r:&Run)->Result<(),String> {
     let rev=r.simulation_revision.value_or(29.);
-    if !r.inventory.iter().all(|i|valid_item(i,rev)) || !actor_valid(&r.player,rev)
-        || !r.initial_player.as_ref().is_none_or(|a|actor_valid(a,rev))
-        || !r.actors.values().all(|v|v.iter().all(|a|actor_valid(a,rev)))
-        || !r.ground.values().all(|v|v.iter().all(|g|valid_item(&g.item,rev)))
-        || !r.remembered_items.as_ref().is_none_or(|m|m.values().all(|v|v.iter().all(|g|valid_item(&g.item,rev))))
-        || !r.detected_items.as_ref().is_none_or(|m|m.values().all(|v|v.iter().all(|g|valid_item(&g.item,rev))))
-        || !crate::debug_floor::state(r).is_none_or(|s|s.pending.iter().chain(&s.stash).all(|g|valid_item(&g.item,rev))) {
+    let limit=limit(r);
+    let item=|i:&Item|valid_item_with_limit(i,rev,limit);
+    if !r.inventory.iter().all(item) || !actor_valid(&r.player,rev,limit)
+        || !r.initial_player.as_ref().is_none_or(|a|actor_valid(a,rev,limit))
+        || !r.actors.values().all(|v|v.iter().all(|a|actor_valid(a,rev,limit)))
+        || !r.ground.values().all(|v|v.iter().all(|g|item(&g.item)))
+        || !r.remembered_items.as_ref().is_none_or(|m|m.values().all(|v|v.iter().all(|g|item(&g.item))))
+        || !r.detected_items.as_ref().is_none_or(|m|m.values().all(|v|v.iter().all(|g|item(&g.item))))
+        || !crate::debug_floor::state(r).is_none_or(|s|s.pending.iter().chain(&s.stash).all(|g|item(&g.item))) {
         return Err("Invalid Revision 52 amulet tier or captured periodic rate".into());
     }
     Ok(())

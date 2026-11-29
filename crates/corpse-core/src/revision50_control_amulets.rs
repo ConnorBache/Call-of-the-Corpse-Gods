@@ -311,7 +311,7 @@ pub fn execute_with_profile(r:&mut Run,kind:ControlEffect,x:f64,y:f64,p:Profile)
                 if !moved? {return Err(EngineError("The Beckoning path became blocked.".into()))}
                 if let Some(a)=engine::actor(r,id){traveled.push(a.into());}
             }
-            if traveled.len()>1 {crate::beckoning_skip::after_pull(r,r.player.id,id);}
+            if traveled.len()>1 {crate::beckoning_skip::after_pull_with_actions(r,r.player.id,id,p.duration.unwrap_or(1.));}
             if crate::events::enabled(r) && traveled.len()>1 {
                 traveled.push((&r.player).into());
                 crate::animation_shapes::beckon_round_trip(r,&r.player,&original,"A07",&traveled,"#b78ee8");

@@ -240,6 +240,7 @@ pub mod balance_rules;
 pub mod steam_rules;
 pub mod execute_rules;
 pub mod combat_pack_rules;
+pub mod loot_redesign;
 pub mod soul_stone;
 pub mod beckoning_rules;
 pub mod riptide_rally;

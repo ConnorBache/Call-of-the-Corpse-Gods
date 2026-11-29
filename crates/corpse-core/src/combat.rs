@@ -271,7 +271,7 @@ pub fn effective_stats(r: &Run, a: &Actor) -> Stats {
     s.max_energy = s.max_energy.max(0.0);
     s
 }
-fn add_stat(s: &mut Stats, k: &str, n: f64) {
+pub(crate) fn add_stat(s: &mut Stats, k: &str, n: f64) {
     match k {
         "offense" => s.offense += n,
         "defense" => s.defense += n,

@@ -101,6 +101,8 @@ pub enum Command {
         x: f64,
         y: f64,
     },
+    DrinkPower { id: f64, stat: String },
+    DrinkMagick { id: f64, amulet: f64 },
     Drop {
         id: f64,
     },

@@ -5,6 +5,8 @@ use crate::{Item, Run};
 /// Fixed authored lookup: O(effect bytes), constant scratch.
 pub fn potion_name(effect: &str) -> Option<&'static str> {
     Some(match effect {
+        "power" => "Potion of Power",
+        "magick" => "Potion of Magick",
         "healing" => "Potion of Healing",
         "energy" => "Potion of Energy",
         "incineration" => "Potion of Incineration",
@@ -71,6 +73,8 @@ pub fn potion_effect_description(effect: &str, diluted: bool) -> Option<String> 
     let strength = if diluted { 0.5 } else { 1.0 };
     let turns = |normal: f64| (normal * strength).ceil();
     Some(match effect {
+        "power" => "Choose one stat to permanently increase.".into(),
+        "magick" => "Raise one carried amulet by one tier, up to tier 100.".into(),
         "healing" => format!("Restores {} HP.", 50.0 * strength),
         "energy" => format!("Restores {} energy.", 50.0 * strength),
         "incineration" => "Ignites the impact square and sets creatures there on fire.".into(),
@@ -100,6 +104,9 @@ pub fn potion_effect_description(effect: &str, diluted: bool) -> Option<String> 
 /// Current live copy follows the same policy as mechanics; historical replay copy
 /// remains unchanged. O(effect bytes + output bytes), constant scratch.
 pub fn potion_description_for_run(run:&Run,item:&Item)->String {
+    if let Some(effect) = crate::loot_redesign::choice_potion(item) {
+        return format!("{}\n{}", display_name(run,item), potion_effect_description(effect,false).unwrap());
+    }
     if crate::revision50_potions::retired(run,item) {
         return format!("{}\n{}",display_name(run,item),crate::revision50_potions::RETIRED_MESSAGE);
     }

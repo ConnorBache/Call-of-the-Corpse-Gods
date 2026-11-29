@@ -203,6 +203,10 @@ pub fn collect_underfoot(r: &mut Run, capacity: f64) -> Result<usize, EngineErro
     Ok(collected)
 }
 pub fn command(r: &mut Run, c: &Command) -> Result<Option<bool>, EngineError> {
+    if matches!(c, Command::DrinkPower{..}|Command::DrinkMagick{..}) {
+        return crate::loot_redesign::drink(r,c);
+    }
+    if crate::loot_redesign::blocker(r,c).is_some() { return Ok(Some(false)); }
     if let Some(result) = crate::revision50_amulet_effects::command(r,c)? { return Ok(Some(result)); }
     if let Command::UseAt { id, x, y } = c {
         if crate::revision50_inventory::enabled(r)
@@ -315,7 +319,7 @@ pub fn command(r: &mut Run, c: &Command) -> Result<Option<bool>, EngineError> {
                 take_one(r,index);
             } else if item.kind == "heart" {
                 equipment::validate(&item)?;
-                let armor_gain = if r
+                let armor_gain = if !crate::loot_redesign::current(r) && r
                     .player
                     .abilities
                     .iter()

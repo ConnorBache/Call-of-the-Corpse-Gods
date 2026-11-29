@@ -242,19 +242,53 @@ pub fn generate_floor_loot_for_run(
         return Err("Invalid ordinary loot slot count".into());
     }
     let current=crate::amulet_rules::current(run);
-    let current_potions=crate::revision50_potions::roster_for_run(run);
+    let ordinary_potions=crate::revision50_potions::roster_for_run(run);
+    let redesign=crate::loot_redesign::current(run);
+    let filtered;
+    let current_potions=if redesign {
+        filtered = ordinary_potions.iter().copied()
+            .filter(|effect| !matches!(*effect,"power"|"magick")).collect::<Vec<_>>();
+        filtered.as_slice()
+    } else { ordinary_potions };
     let current_rings=crate::ring_rules::current(run);
     crate::unique_composite_bow::initialize(run);
-    if let Some(primary) = revision51::primary_kind(&run.seed, depth) {
+    let mut items = if let Some(primary) = revision51::primary_kind(&run.seed, depth) {
         let mut items=revision51::generate_with_item_rules(primary, rng, &mut run.next_id, revision,current,current_potions,current_rings)?;
         for item in &mut items {crate::revision52_amulet_tiers::initialize_birth(item,revision,depth)?;}
-        return Ok(items);
-    }
-    let mut generated = run.composite_bow_generated.value_or(false);
-    let items = generate_floor_loot_with_budget(depth, rng, &mut run.next_id, excluded, count,
-        revision, Some(&mut generated),current,current_potions,current_rings)?;
-    run.composite_bow_generated = generated.into();
+        items
+    } else {
+        let mut generated = run.composite_bow_generated.value_or(false);
+        let items = generate_floor_loot_with_budget(depth, rng, &mut run.next_id, excluded, count,
+            revision, Some(&mut generated),current,current_potions,current_rings)?;
+        run.composite_bow_generated = generated.into();
+        items
+    };
+    if redesign {apply_loot_redesign(run,depth,&mut items)?;}
     Ok(items)
+}
+
+/// Replace depth-based amulet drops but preserve ordinary potions, rings and
+/// bows. Keep these scheduled drops on a separate deterministic stream.
+fn apply_loot_redesign(run:&mut Run,depth:u32,items:&mut Vec<Item>)->Result<(),String> {
+    items.retain(|item|item.kind!="amulet");
+    let revision=run.simulation_revision.value_or(29.);
+    let floor=crate::fast_mode::display_depth(run,depth as f64);
+    let mut rng=crate::population::population_random(&format!("{}:floor:{depth}:loot-redesign",run.seed));
+    for (effect,name) in [("power","Potion of Power"),("magick","Potion of Magick")] {
+        for _ in 0..rng.integer(1,2) {
+            items.push(Item{id:run.next_id,name:name.into(),kind:"potion".into(),glyph:"!".into(),
+                effect:effect.to_string().into(),identified:true.into(),..Default::default()});
+            run.next_id+=1.;
+        }
+    }
+    if (1. ..=10.).contains(&floor) {
+        // Draw from the full live pool, without excluding prior draws.
+        let mut item=revision50::create_with_item_rules("amulet",&mut rng,run.next_id,revision,true,true)?;
+        crate::revision52_amulet_tiers::initialize_birth(&mut item,revision,1)?;
+        items.push(item);
+        run.next_id+=1.;
+    }
+    Ok(())
 }
 fn generate_floor_loot_with_budget(
     depth: u32, rng: &mut GenerationRng, next_id: &mut f64,
@@ -321,7 +355,11 @@ pub fn make_godbeast_permanent_for_run(
     let id = run.next_id;
     if revision < 51. { return make_godbeast_permanent_revision(depth, id, rng, revision); }
     crate::unique_composite_bow::initialize(run);
-    let kinds = if run.composite_bow_generated.value_or(false) {
+    let already_has_bow = run.composite_bow_generated.value_or(false);
+    let kinds = if crate::loot_redesign::current(run) {
+        // The Ichor well is the only reward allowed to add an amulet.
+        if already_has_bow { &["ring"][..] } else { &["weapon","ring"][..] }
+    } else if already_has_bow {
         &revision50::JEWELRY_KINDS[..]
     } else { &revision50::KINDS[..] };
     let mut item = revision50::create_with_item_rules(pick(kinds, rng), rng, id, revision,crate::amulet_rules::current(run),crate::ring_rules::current(run))?;
@@ -332,7 +370,7 @@ pub fn make_godbeast_permanent_for_run(
 /// The well always uses the named amulet pool at its maximum tier. Keep the
 /// old group draw's stream position even though Mercuria no longer uses it.
 pub(crate) fn make_mercuria_reward(run: &mut Run, depth: u32, rng: &mut GenerationRng) -> Result<Item, String> {
-    if !crate::mercuria_rules::current(run) {
+    if !crate::mercuria_rules::current(run) && !crate::loot_redesign::current(run) {
         return make_godbeast_permanent_for_run(run, depth, rng);
     }
     let _ = rng.random();
@@ -414,3 +452,66 @@ mod revision50_tests;
 #[cfg(test)]
 #[path = "equipment_generation_revision51_tests.rs"]
 mod revision51_tests;
+
+#[cfg(test)]
+mod loot_redesign_generation_tests {
+    use super::*;
+
+    fn check_floor(items:&[Item],floor:u32) {
+        for effect in ["power","magick"] {
+            let potions:Vec<_>=items.iter().filter(|i|i.effect.as_ref().is_some_and(|e|e==effect)).collect();
+            assert!((1..=2).contains(&potions.len()),"floor {floor}: {effect}");
+            assert!(potions.iter().all(|i|i.kind=="potion" && i.identified.value_or(false)
+                && !i.diluted.value_or(false)));
+        }
+        let amulets:Vec<_>=items.iter().filter(|i|i.kind=="amulet").collect();
+        assert_eq!(amulets.len(),usize::from(floor<=10),"floor {floor}");
+        assert!(amulets.iter().all(|i|i.amulet_tier.value_or(0.)==1. &&
+            revision50::CURRENT_AMULETS.contains(&i.effect.as_ref().unwrap().as_str())));
+    }
+
+    #[test]
+    fn live_rolls_use_display_floors_and_draw_amulets_with_replacement() {
+        let mut r=crate::startup::create_avatar_run("0-5-11:loot-redesign-schedule").unwrap();
+        assert!(crate::loot_redesign::current(&r));
+        let mut effects=std::collections::HashSet::new();
+        let mut repeat=false;
+        for floor in 1..=20 {
+            let depth=crate::fast_mode::content_depth(floor);
+            let items=generate_floor_loot_for_run(&mut r,depth,&mut GenerationRng::new(depth),&[],7).unwrap();
+            check_floor(&items,floor);
+            if let Some(i)=items.iter().find(|i|i.kind=="amulet") {
+                repeat |= !effects.insert(i.effect.as_ref().unwrap().clone());
+            }
+        }
+        assert!(repeat && effects.len()>1);
+    }
+
+    #[test]
+    fn only_ichor_reward_can_add_an_amulet() {
+        let mut r=crate::startup::create_avatar_run("0-5-11:loot-redesign-rewards").unwrap();
+        let mut rng=GenerationRng::new(1234);
+        for _ in 0..40 {
+            let item=make_godbeast_permanent_for_run(&mut r,24,&mut rng).unwrap();
+            assert!(matches!(item.kind.as_str(),"ring"|"weapon"));
+        }
+        let reward=make_mercuria_reward(&mut r,24,&mut rng).unwrap();
+        assert_eq!(reward.kind,"amulet");
+        assert_eq!(reward.amulet_tier.value_or(0.),9.);
+    }
+
+    #[test]
+    #[ignore = "full twenty-floor generation census"]
+    fn all_twenty_floors_place_the_exact_scheduled_loot() {
+        let mut r=crate::startup::create_avatar_run("0-5-11:loot-redesign-census").unwrap();
+        crate::startup::ensure_floors(&mut r,40).unwrap();
+        assert_eq!(r.floors.len(),20);
+        for f in &r.floors {
+            let items:Vec<_>=r.ground.get(&f.depth.to_string()).unwrap().iter().map(|g|g.item.clone()).collect();
+            check_floor(&items,crate::fast_mode::display_depth(&r,f.depth) as u32);
+            assert!(r.actors_at(f.depth).iter().all(|a|
+                a.monster_state.as_ref().and_then(|m|m.carried_items.as_ref())
+                    .is_none_or(|v|v.iter().all(|i| i.kind!="amulet"))));
+        }
+    }
+}

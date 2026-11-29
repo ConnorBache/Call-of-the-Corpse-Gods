@@ -149,7 +149,7 @@ pub fn validate_value(v: &Value) -> Result<()> {
     if let Some(phase)=v.get("fastActionPhase").filter(|v|!v.is_null()) {
         req(revision>=52. && one(phase,&["haste","normal"]) && v["phase"]=="normal", "Fast action phase")?;
     }
-    req(revision_ability_fields(v, revision), "revision-specific ability, reserve or trail")?;
+    req(revision_ability_fields(v, revision, if revision==52. && v["compressedDepths"]==true && v["lootRedesignBirth"]==true {crate::revision52_amulet_tiers::UPGRADE_MAX_TIER} else {crate::revision52_amulet_tiers::MAX_TIER}), "revision-specific ability, reserve or trail")?;
     req(
         optional(v, "veridianSapHarvested", Value::is_boolean),
         "Veridian sap flag",
@@ -467,7 +467,7 @@ fn actor_state(a: &Value, revision: f64) -> Result<()> {
 fn item(i: &Value, quantity: bool, revision: f64) -> Result<()> {
     catalog_item(i, revision)?;
     req(optional(i,"amuletTier",|v|revision==52. && i["kind"]=="amulet" && integer(v)
-        && num(v).is_some_and(|n|(1. ..=9.).contains(&n))
+        && num(v).is_some_and(|n|(1. ..=f64::from(crate::revision52_amulet_tiers::UPGRADE_MAX_TIER)).contains(&n))
         && i["effect"].as_str().is_some_and(|e|["lightning","firebolt","acid","iceblast","floods","poison","roots","blinking","beckoning","discord","obstruction","teleportation"].contains(&e))),"R52 amulet tier")?;
     req(optional(i, "amuletState", |state| i["kind"] == "amulet"
         && state.is_object() && state.as_object().unwrap().keys().all(|k|["instance_id","energy","ready_at_half_tick"].contains(&k.as_str()))
@@ -1117,7 +1117,7 @@ mod creature_identity_admission_tests {
 /// S=Value nodes, G=grant/reserve IDs, A=72 catalog rows, L=ID bytes, K=max
 /// additional grants on one item (prefix duplicate checks). No serialization.
 /// Covers nested carried items/pilots/planes without treating arbitrary text as IDs.
-fn revision_ability_fields(v: &Value, revision: f64) -> bool {
+fn revision_ability_fields(v: &Value, revision: f64, amulet_limit:u8) -> bool {
     /// O(ID bytes), exact identifier tests only.
     fn admitted(id: &str, revision: f64) -> bool {
         (id != crate::progression::WEAVE_ID || revision >= 41.0)
@@ -1161,13 +1161,13 @@ fn revision_ability_fields(v: &Value, revision: f64) -> bool {
                 ledger.len()==1 && nonnegative(&value["damageCarry"]) && num(&value["damageCarry"]).is_some_and(|n| n < 20.0))) { return false; }
             if (key == "amuletState" || key == "amuletLedger") && revision < 50.0 { return false; }
             if key == "amuletTier" && !(revision==52. && v["kind"]=="amulet" && integer(value)
-                && num(value).is_some_and(|n|(1. ..=9.).contains(&n))) {return false;}
+                && num(value).is_some_and(|n|(1. ..=f64::from(amulet_limit)).contains(&n))) {return false;}
             if key == "conditions" {
                 if value.as_object().is_some_and(|conditions| conditions.iter().any(|(k,v)|
                     crate::balance52::condition_key(k) && (revision != 52.
                         || !v.as_f64().is_some_and(|n|crate::balance52::valid_condition(k,n))))) {return false;}
                 if value.as_object().is_some_and(|conditions|conditions.iter().any(|(k,v)|
-                    !v.as_f64().is_some_and(|n|crate::revision52_amulet_tiers::valid_condition(k,n,revision)))) {return false;}
+                    !v.as_f64().is_some_and(|n|crate::revision52_amulet_tiers::valid_condition_with_limit(k,n,revision,amulet_limit)))) {return false;}
                 if revision==52. && value.as_object().is_some_and(|conditions|conditions.iter().any(|(k,v)|
                     crate::revision52_enemy_followups::condition_key(k)
                         && !v.as_f64().is_some_and(|n|crate::revision52_enemy_followups::valid_condition(k,n)))) {return false;}
@@ -1175,9 +1175,9 @@ fn revision_ability_fields(v: &Value, revision: f64) -> bool {
                     ["acquired:","unequipped:","remembered:"].iter().any(|prefix| k.strip_prefix(prefix).is_some_and(|id|!admitted(id,revision)))
                 })) { return false; }
             }
-            revision_ability_fields(value,revision)
+            revision_ability_fields(value,revision,amulet_limit)
         }),
-        Value::Array(values) => values.iter().all(|x|revision_ability_fields(x,revision)),
+        Value::Array(values) => values.iter().all(|x|revision_ability_fields(x,revision,amulet_limit)),
         _ => true,
     }
 }

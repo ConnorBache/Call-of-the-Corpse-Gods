@@ -98,6 +98,7 @@ pub fn restore(r:&mut Run)->Result<bool,String>{
     next.execute_rules_from=r.execute_rules_from.clone();
     next.combat_pack_rules_from=r.combat_pack_rules_from.clone();
     next.soul_stone_from=r.soul_stone_from.clone();
+    next.loot_redesign_birth=r.loot_redesign_birth.clone();
     next.beckoning_rules_from=r.beckoning_rules_from.clone();
     next.riptide_rally_from=r.riptide_rally_from.clone();
     next.star_power_from=r.star_power_from.clone();

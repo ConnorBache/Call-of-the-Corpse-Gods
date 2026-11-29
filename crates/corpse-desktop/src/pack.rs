@@ -1626,9 +1626,14 @@ fn item_actions(run: &Run, item: &Item) -> Vec<Button> {
         push(
             label,
             ButtonAction::Command(Command::Use { id: item.id }),
-            (item.kind == "tool" && !corpse_core::phantasmii_generation::is_dagger(item)
-                && item.effect.as_ref().is_none_or(|e| e != "tree-tap"))
-                .then(|| "This tool has no supported use.".into()),
+            if crate::loot_choice_ui::supported(run,item)
+                && item.effect.as_ref().is_some_and(|e|e=="magick") && crate::loot_choice_ui::no_target(run) {
+                Some(crate::loot_choice_ui::NO_TARGET.into())
+            } else {
+                (item.kind == "tool" && !corpse_core::phantasmii_generation::is_dagger(item)
+                    && item.effect.as_ref().is_none_or(|e| e != "tree-tap"))
+                    .then(|| "This tool has no supported use.".into())
+            },
             String::new(),
         );
     } else if equipment::equippable(item) && run.simulation_revision.value_or(29.) < 50. {
@@ -1695,7 +1700,7 @@ fn item_actions(run: &Run, item: &Item) -> Vec<Button> {
         String::new(),
     );
     if (!corpse_core::borge::is_shard(item) || corpse_core::borge::weapon_enabled(run))
-        && !corpse_core::revision50_potions::retired(run,item) {
+        && !corpse_core::revision50_potions::retired(run,item) && !crate::loot_choice_ui::supported(run,item) {
     push(
         "Throw",
         ButtonAction::Target(PackTarget::Throw(item.id)),
@@ -1970,19 +1975,18 @@ fn describe_item_with_offense(run: &Run, i: &Item, offense: f64) -> String {
         let stats = if corpse_core::fast_mode::enabled(run) {
             bonuses(rewards.bonus.as_ref(), None)
         } else { stats };
+        let stat_line=if corpse_core::loot_redesign::current(run){String::new()} else if stats.is_empty(){
+            "No permanent stat increase\n".into()
+        }else{format!("{stats}\n")};
         let mut text = format!(
-            "{}{} <heart>\n{}\n{} blessings · {} energy",
+            "{}{} <heart>\n{}{} blessings · {} energy",
             displayed_name(run, i),
             if i.quantity.value_or(1.) > 1. {
                 format!(" ×{}", i.quantity.value_or(1.))
             } else {
                 String::new()
             },
-            if stats.is_empty() {
-                "No permanent stat increase"
-            } else {
-                &stats
-            },
+            stat_line,
             rewards.blessings,
             i.energy.value_or(0.)
         );
@@ -1992,7 +1996,7 @@ fn describe_item_with_offense(run: &Run, i: &Item, offense: f64) -> String {
                 text.push_str(" You can throw it onto the altar to leave the shard there.");
             }
         }
-        if run
+        if !corpse_core::loot_redesign::current(run) && run
             .player
             .abilities
             .iter()
@@ -2165,6 +2169,9 @@ fn titlecase(s: &str) -> String {
 /// Short supply-panel labels. Inspecting an unknown potion never reveals its effect.
 fn supply_note(run:&Run,item:&Item)->String {
     if item.kind=="heart" {
+        if corpse_core::loot_redesign::current(run) {
+            return format!("{} energy",item.energy.value_or(0.));
+        }
         let stat=if corpse_core::fast_mode::enabled(run) {
             bonuses(inventory::effective_heart_rewards(run,item).bonus.as_ref(),None)
         }else{bonuses(item.bonus.as_ref(),item.base_bonus.as_ref())};
@@ -2180,6 +2187,8 @@ fn supply_note(run:&Run,item:&Item)->String {
     let effect=item.effect.as_ref().map_or("",String::as_str).to_ascii_lowercase();
     let amount=if item.diluted.value_or(false){25}else{50};
     match effect.as_str() {
+        "power" if corpse_core::loot_redesign::current(run)=>"Permanently increases a stat of your choice.",
+        "magick" if corpse_core::loot_redesign::current(run)=>"Raises an amulet of your choice by one tier.",
         "healing"=>return format!("Contains liquid which heals {amount} HP."),
         "energy"=>return format!("Contains liquid which restores {amount} energy."),
         "incineration"=>"Bursts into flames upon opening.",
@@ -2203,6 +2212,9 @@ fn supply_note(run:&Run,item:&Item)->String {
 }
 
 fn describe_potion(run: &Run, i: &Item) -> String {
+    if crate::loot_choice_ui::supported(run,i) {
+        return format!("{}\nDrink to choose. {}",displayed_name(run,i),supply_note(run,i));
+    }
     if corpse_core::revision50_potions::retired(run,i) { return inventory::potion_description(run,i); }
     if corpse_core::revision50::enabled(run) {
         return format!("{}\nDrink to affect yourself, or throw to apply at the impact point.", inventory::potion_description(run, i));

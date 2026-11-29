@@ -62,7 +62,12 @@ pub fn world_turn(r: &mut Run) -> Result<(), EngineError> {
     let targets: Vec<f64> = std::iter::once(&r.player).chain(r.actors_at(r.depth))
         .filter(|a|!a.dead.value_or(false) && a.hp > 0. && crate::dreamwalking::physical(r,a)
             && sees(r,&source,a.x,a.y)).map(|a|a.id).collect();
-    for g in r.ground_at_mut(r.depth) { if exposed.contains(&g.item.id.to_bits()) { bless(&mut g.item); } }
+    let loot_redesign = crate::loot_redesign::current(r);
+    for g in r.ground_at_mut(r.depth) {
+        if exposed.contains(&g.item.id.to_bits()) && bless(&mut g.item) && loot_redesign {
+            g.item.effect = "Blessed by an Epidite: twice this heart's ordinary blessing and energy rewards. A heart can be blessed only once.".to_string().into();
+        }
+    }
     let blessed:Vec<_>=r.ground.get(&r.depth.to_string()).into_iter().flat_map(|g|g.iter()).filter(|g|exposed.contains(&g.item.id.to_bits())).map(|g|crate::events::EventPoint{x:g.x,y:g.y}).collect();
     if r.player.x >= 0. && crate::vision::visible(r,e.x as usize,e.y as usize) {
         engine::log(r,"The Epidite flashes with bright, cleansing light.","environment");

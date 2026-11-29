@@ -10,7 +10,7 @@ pub struct HeartRewards {
 pub fn effective_heart_rewards(run: &Run, item: &Item) -> HeartRewards {
     let fast = item.kind == "heart" && crate::fast_mode::enabled(run);
     let multiplier = if fast && !run.compressed_depths.value_or(false) { 2. } else { 1. };
-    let bonus = item.bonus.as_ref().map(|b| {
+    let bonus = item.bonus.as_ref().filter(|_| !(item.kind == "heart" && crate::loot_redesign::current(run))).map(|b| {
         let scale = |f: &Field<f64>| match f {
             Field::Value(n) if fast => Field::Value(2. * crate::combat::integer_stat(*n)),
             other => other.clone(),

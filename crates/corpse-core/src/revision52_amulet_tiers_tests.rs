@@ -341,3 +341,72 @@ fn historical_r52_policy_keeps_retired_acid_and_floods_usable() {
         assert_eq!(r.inventory[0].amulet_state.as_ref().unwrap().energy,0.);
     }
 }
+
+fn magick_mode(r: &mut Run) {
+    r.fast_mode=true.into();
+    r.compressed_depths=true.into();
+    r.loot_redesign_birth=true.into();
+}
+
+#[test]
+fn magick_upgrade_moves_every_live_amulet_to_100_without_refilling_it() {
+    let mut r=room();
+    magick_mode(&mut r);
+    for kind in ["lightning","firebolt","iceblast","poison","roots","blinking",
+        "beckoning","teleportation","discord","obstruction"] {
+        r.inventory.clear();
+        let mut item=amulet(kind,1,901.);
+        item.amulet_state.as_mut().unwrap().energy=4.;
+        let before=item.amulet_state.clone();
+        r.inventory.push(item);
+        for n in 2..=UPGRADE_MAX_TIER {
+            let initial=profile(&r,&r.inventory[0]).unwrap();
+            assert_eq!(upgrade(&mut r,901.).unwrap(),Some(n),"{kind}");
+            let new=profile(&r,&r.inventory[0]).unwrap();
+            let magnitude=|p:Profile|p.direct_damage+p.periodic_damage+p.range.unwrap_or(0.)+p.duration.unwrap_or(0.);
+            assert!(magnitude(new)>magnitude(initial),"{kind} {n}");
+            assert_eq!(r.inventory[0].amulet_state,before);
+            assert_eq!(r.inventory[0].id,901.);
+        }
+        assert_eq!(upgrade(&mut r,901.).unwrap(),None);
+        assert!(validate_run(&r).is_ok());
+    }
+    r.inventory=vec![amulet("acid",1,901.)];
+    assert_eq!(upgrade(&mut r,901.).unwrap(),None);
+}
+
+#[test]
+fn tier_100_poison_and_discord_pass_typed_and_raw_validation() {
+    let mut r=room();
+    magick_mode(&mut r);
+    r.inventory.push(amulet("poison",1,901.));
+    for _ in 1..UPGRADE_MAX_TIER { assert!(upgrade(&mut r,901.).unwrap().is_some()); }
+    enemy(&mut r,100.,14.,10.);
+    cast(&mut r,901.,14.,10.);
+    let expected=damage_at_tier(UPGRADE_MAX_TIER)[5];
+    assert_eq!(engine::condition(engine::actor(&r,100.).unwrap(),effects::POISON_DAMAGE),expected);
+    let a=engine::actor_mut_trusted(&mut r,100.).unwrap();
+    a.conditions.insert(control::DISCORD.into(),105.);
+    assert!(validate_run(&r).is_ok());
+    let v=serde_json::to_value(&r).unwrap();
+    assert_eq!(v["inventory"][0]["amuletTier"].as_f64(),Some(100.));
+    let snapshot=crate::temporal::Snapshot::capture(&r);
+    let restored=crate::temporal::Snapshot::from_value(snapshot.value().unwrap()).unwrap();
+    assert_eq!(restored.state.inventory,r.inventory);
+    r.loot_redesign_birth=Field::Missing;
+    assert!(validate_run(&r).is_err());
+}
+
+#[test]
+fn a_tier_two_beckon_refreshes_and_consumes_two_enemy_actions() {
+    let mut r=room();
+    magick_mode(&mut r);
+    r.inventory.push(amulet("beckoning",1,901.));
+    assert_eq!(upgrade(&mut r,901.).unwrap(),Some(2));
+    enemy(&mut r,100.,14.,10.);
+    cast(&mut r,901.,14.,10.);
+    assert!(crate::beckoning_skip::consume(&mut r,100.));
+    assert!(crate::beckoning_skip::consume(&mut r,100.));
+    assert!(!crate::beckoning_skip::consume(&mut r,100.));
+    assert!(validate_run(&r).is_ok());
+}

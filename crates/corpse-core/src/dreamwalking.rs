@@ -147,7 +147,8 @@ pub fn blocker(r:&Run,c:&Command)->Option<&'static str> {
         Command::Descend|Command::Ascend=>Some(STAIRS_MESSAGE),
         Command::Throw{id,..} if crate::borge::weapon_enabled(r)
             && r.inventory.iter().any(|i|i.id==*id && crate::borge::is_shard(i))=>None,
-        Command::Use{..}|Command::UseAt{..}|Command::Throw{..}|Command::Craft{..}=>Some("You cannot use consumable items while Dreamwalking."),
+        Command::Use{..}|Command::UseAt{..}|Command::DrinkPower{..}|Command::DrinkMagick{..}
+            |Command::Throw{..}|Command::Craft{..}=>Some("You cannot use consumable items while Dreamwalking."),
         Command::Drop{..}|Command::Interact{..}|Command::Rally{..}|Command::Ally{..}=>Some("You cannot interact with the waking world while Dreamwalking."),
         _=>None,
     }

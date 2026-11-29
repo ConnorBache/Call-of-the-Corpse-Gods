@@ -52,6 +52,7 @@ mod avatar_menu;
 mod menu_visit;
 #[cfg(test)] mod avatar_menu_tests;
 mod modal_ui;
+mod loot_choice_ui;
 mod observe;
 mod perception_ui;
 mod persistent_ability_overlays;
@@ -625,6 +626,8 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
     let mut help = help_ui::Help::default();
     let mut inventory = false;
     let mut pack_view: Option<pack::PackView> = None;
+    let mut loot_choice:Option<loot_choice_ui::Dialog>=None;
+    let mut loot_engraving:Option<loot_choice_ui::Engraving>=None;
     let mut pending_item: Option<pack::PackTarget> = None;
     let mut context_detail: Option<context_detail::Detail> = None;
     let mut ability_detail: Option<(String,modal_ui::DetailAnchor)> = None;
@@ -870,6 +873,42 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                 }
                 _ => {}
             }
+            // Loot decisions own all in-game input. Only the submitted choice is a turn.
+            if screen==Screen::Game {
+                let now=start.elapsed().as_millis() as f64;
+                if loot_engraving.as_ref().is_some_and(|e|!e.expired(now))
+                    && !matches!(event,Event::Quit{..}|Event::Window{..}) {continue;}
+                if let Some(choice)=loot_choice.as_mut() {
+                    match choice.event(&event,&painter) {
+                        loot_choice_ui::Input::Pass=>{},
+                        loot_choice_ui::Input::Consumed=>{cosmetic_dirty=true;continue;},
+                        loot_choice_ui::Input::Cancel=>{loot_choice=None;dirty=true;continue;},
+                        loot_choice_ui::Input::Confirm(command)=>{
+                            if let (Some(r),Some(pack))=(run.as_mut(),pack_view.as_mut()) {
+                                let engraving=match &command {
+                                    Command::DrinkMagick{amulet,..}=>loot_choice_ui::Engraving::new(&r.run,*amulet,now),
+                                    _=>None,
+                                };
+                                let previous=r.run.inventory.iter().find(|i|matches!(&command,
+                                    Command::DrinkMagick{id,..}|Command::DrinkPower{id,..} if *id==i.id))
+                                    .map(|i|(i.id,corpse_core::inventory::quantity(i)));
+                                let result=dispatch(r,&mut effects,now,&command);
+                                let applied=result.is_ok()&&previous.is_some_and(|(id,n)|
+                                    r.run.inventory.iter().find(|i|i.id==id)
+                                        .map_or(0.,corpse_core::inventory::quantity)<n);
+                                if applied {
+                                    inventory=false;
+                                    if !reduced && settings.store.action_animation_mode==appearance_store::ActionAnimationMode::Normal
+                                        && r.run.status=="playing" {loot_engraving=engraving;}
+                                }
+                                notice=match result {Ok(_)=>String::new(),Err(e)=>e.to_string()};
+                                pack.refresh(&r.run);
+                            }
+                            loot_choice=None;dirty=true;continue;
+                        },
+                    }
+                }
+            } else {loot_choice=None;loot_engraving=None;}
             // Help owns input before aiming, modal shortcuts or command dispatch.
             // A close click/key is consumed, never forwarded to the underlying view.
             let help_available = (screen == Screen::Menu && !pending_start.busy()
@@ -1222,6 +1261,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                         if inventory {
                             if let (Some(v), Some(r)) = (pack_view.as_mut(), run.as_mut()) {
                                 let action = v.key(key, keymod);
+                                if begin_loot_choice(&action, v, &r.run, &mut loot_choice, &mut notice) {dirty=true;continue;}
                                 apply_pack_action(
                                     action,
                                     v,
@@ -1648,6 +1688,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                             painter.frame().map.tuple(),
                         );
                         let action = view.key(key, keymod);
+                        if begin_loot_choice(&action, view, &r.run, &mut loot_choice, &mut notice) {dirty=true;continue;}
                         apply_pack_action(
                             action,
                             view,
@@ -2074,6 +2115,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                                     painter.frame().map.tuple(),
                                 );
                                 let action = view.click(x, y);
+                                if begin_loot_choice(&action, view, &r.run, &mut loot_choice, &mut notice) {dirty=true;continue;}
                                 apply_pack_action(
                                     action,
                                     view,
@@ -2812,7 +2854,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
             travel=None;resting=None;autoexplore.cancel();pending_item=None;pending_ability=None;implant_attacker=None;riptide_target.cancel();keyboard_aim=false;
             inventory=false;inspecting=false;context_detail=None;ability_detail=None;tile_report=None;hazard_prompt=None;history=None;hover_report=None;
         }
-        if !effects.presentation_pending(now) && !effects.gameplay_pause.active() && !effects.gameplay_pause.waiting && !help.active() && screen == Screen::Game && travel.as_ref().is_some_and(|(_, next)| now >= *next) {
+        if loot_choice.is_none() && loot_engraving.is_none() && !effects.presentation_pending(now) && !effects.gameplay_pause.active() && !effects.gameplay_pause.waiting && !help.active() && screen == Screen::Game && travel.as_ref().is_some_and(|(_, next)| now >= *next) {
             if let (Some((mut walk, _)), Some(r)) = (travel.take(), run.as_mut()) {
                 let quiet = walk.exploring();
                 match walk.next_command(&r.run) {
@@ -2837,7 +2879,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
             }
         }
         if health_warning.observe(run.as_ref().filter(|r|screen==Screen::Game&&r.run.status=="playing").map(|r|(r.run.player.hp,r.run.player.max_hp))){dirty=true;tile_plan.invalidate();tile_overlays.invalidate();force_texture_upload=true;}
-        if !effects.presentation_pending(now) && !effects.gameplay_pause.active() && !effects.gameplay_pause.waiting && !help.active() && screen == Screen::Game && !health_warning.active() && resting.as_ref().is_some_and(|rest| now >= rest.next) {
+        if loot_choice.is_none() && loot_engraving.is_none() && !effects.presentation_pending(now) && !effects.gameplay_pause.active() && !effects.gameplay_pause.waiting && !help.active() && screen == Screen::Game && !health_warning.active() && resting.as_ref().is_some_and(|rest| now >= rest.next) {
             if let Some(r) = run.as_mut() {
                 let before = resting.take().unwrap();
                 if r.run.status == "playing" && r.run.offers.is_empty() {
@@ -2883,7 +2925,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
         }
 
         if health_warning.observe(run.as_ref().filter(|r|screen==Screen::Game&&r.run.status=="playing").map(|r|(r.run.player.hp,r.run.player.max_hp))){dirty=true;tile_plan.invalidate();tile_overlays.invalidate();force_texture_upload=true;}
-        if health_warning.active(){travel=None;resting=None;autoexplore.cancel();pending_item=None;pending_ability=None;implant_attacker=None;riptide_target.cancel();keyboard_aim=false;inventory=false;inspecting=false;context_detail=None;ability_detail=None;tile_report=None;hazard_prompt=None;history=None;hover_report=None;}
+        if health_warning.active(){loot_choice=None;loot_engraving=None;travel=None;resting=None;autoexplore.cancel();pending_item=None;pending_ability=None;implant_attacker=None;riptide_target.cancel();keyboard_aim=false;inventory=false;inspecting=false;context_detail=None;ability_detail=None;tile_report=None;hazard_prompt=None;history=None;hover_report=None;}
         let action_reduced=reduced || settings.store.action_animation_mode!=appearance_store::ActionAnimationMode::Normal;
         let action_instant=settings.store.action_animation_mode==appearance_store::ActionAnimationMode::Instant;
         replays.configure_motion(action_reduced,action_instant);
@@ -2925,7 +2967,8 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
             results_fade.as_mut().map(|fade| fade.sample(now))
         } else { None };
         dirty |= results_tint.is_some_and(|(_, alpha)| alpha == 0);
-        let transient = fade_animating || results_tint.is_some() || effects.animate(now) || (screen==Screen::ReplayGame&&replays.animating(now));
+        if loot_engraving.as_ref().is_some_and(|e|e.expired(now)) {loot_engraving=None;dirty=true;}
+        let transient = fade_animating || results_tint.is_some() || effects.animate(now) || loot_engraving.is_some() || (screen==Screen::ReplayGame&&replays.animating(now));
         let frame = if reduced {
             18
         } else {
@@ -3109,9 +3152,10 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                             let ability_detail_view=ability_detail.as_ref().map(|(id,anchor)|(ability_ui::observe_detail(&r.run,id),*anchor));
                             let mut planned_overlay=None;
                             let mut full_pack_state=None;
+                            let show_pack=inventory&&loot_choice.is_none();
                             if tile_enabled{
                                 tile_frame=true;
-                                let pack_state=if inventory{
+                                let pack_state=if show_pack{
                                     let pack=pack_view.get_or_insert_with(||pack::PackView::observe(&r.run));
                                     if dirty{pack.refresh(&r.run);pack.configure(&painter,painter.frame().map.tuple());}
                                     Some(pack.paint_state(&painter))
@@ -3121,6 +3165,8 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                                 }else{None};
                                 let shutter_state=history.as_ref().and_then(|lines|chronicle_overlay::bounds_painter(&painter,&shutter,now,reduced,lines.len()).and_then(|(x,y,w,h)|painter.logical_damage_rect(x,y,w,h)).map(|bounds|tile_overlay::Shutter{bounds,offset:shutter.offset}));
                                 let mut panels=Vec::new();
+                                if let Some(choice)=&loot_choice{let b=choice.bounds(&painter);panels.extend(painter.logical_damage_rect(b.0,b.1,b.2,b.3));}
+                                if loot_engraving.is_some(){let b=loot_choice_ui::Engraving::bounds(&painter);panels.extend(painter.logical_damage_rect(b.0,b.1,b.2,b.3));}
                                 if effects.plane_transition.is_some(){let b=painter.frame().map;panels.extend(painter.logical_damage_rect(b.0,b.1,b.2,b.3));}
                                 if !effects::inventory_marks(&effects.cues,now).is_empty(){panels.extend(painter.hud_damage());if let Some(pack)=pack_view.as_ref(){let b=pack.bounds();panels.extend(painter.logical_damage_rect(b.0,b.1,b.2,b.3));}}
                                 if inspecting{panels.extend(painter.dock_damage_rect(render::CREATURES_DOCK));}
@@ -3131,7 +3177,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                                 if let Some(((x,y,w,h),_))=aim_notice {panels.extend(painter.logical_damage_rect(x,y,w,h));}
                                 if debug_loadout.active(&r.run){panels.extend(painter.sheet_damage_rect(0,51,render::WIDTH as i32,718));}
                                 let next=tile_overlay::Frame{pack:pack_state,hover:hover_state,effects:tile_overlay::effects(&painter,current_view,&effects.cues,now,action_reduced),shutter:shutter_state,
-                                    full_modal:!current_view.offers.is_empty()&&r.run.status=="playing",panels,redraw_panels:dirty||hallucination_changed||effects.redraw_panels(now),choice:choice_selected,inspector:inspecting.then_some((inspected_actor.map(f64::to_bits),creature_offset)),save_error:autosave.error.clone()};
+                                    full_modal:!current_view.offers.is_empty()&&r.run.status=="playing",panels,redraw_panels:dirty||(cosmetic_dirty&&loot_choice.is_some())||hallucination_changed||effects.redraw_panels(now)||loot_engraving.is_some(),choice:choice_selected,inspector:inspecting.then_some((inspected_actor.map(f64::to_bits),creature_offset)),save_error:autosave.error.clone()};
                                 for rect in tile_overlays.changes(&painter,&next){tile_plan.mark_native_rect(rect);}
                                 let keys=tile_overlay::PanelKeys::read(&painter);keys.mark_changes(tile_panels,&painter,current_view,&mut tile_plan);tile_panels=Some(keys);
                                 if tile_notice!=paint_notice{if let Some(rect)=painter.footer_damage(){tile_plan.mark_native_rect(rect);}tile_notice=paint_notice.to_owned();}
@@ -3142,7 +3188,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                                 tile_overlay::finish_dependencies(&mut painter,&mut tile_plan,&next);
                                 tile_plan.paint_base(&mut painter,current_view,paint_notice,if reduced{0.}else{now});
                                 planned_overlay=Some(next);
-                            }else if inventory {
+                            }else if show_pack {
                                 let pack=pack_view.get_or_insert_with(||pack::PackView::observe(&r.run));
                                 if dirty {pack.refresh(&r.run);pack.configure(&painter,painter.frame().map.tuple());}
                                 full_pack_state=Some(pack.paint_state(&painter));
@@ -3156,7 +3202,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                                 now,
                                 action_reduced,
                             );
-                            if inventory {
+                            if show_pack {
                                 let pack=pack_view.get_or_insert_with(||pack::PackView::observe(&r.run));
                                 if let Some(state)=planned_overlay.as_ref().and_then(|s|s.pack.as_ref()).or(full_pack_state.as_ref()){
                                     pack.paint_prepared(&mut painter,state);
@@ -3216,6 +3262,8 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                             }
                             if debug_loadout.active(&r.run) { painter.centered_sheet(|p|debug_loadout.paint(&r.run,p)); }
                             if let Some(lines)=&history{chronicle_overlay::paint(&mut painter,lines,&shutter,now,reduced);}
+                            if let Some(choice)=&loot_choice {choice.paint(&mut painter);}
+                            if let Some(engraving)=&loot_engraving {engraving.paint(&mut painter,now);}
                             }
                             if let Some(next)=planned_overlay{tile_overlays.commit(next);}
                         }
@@ -3637,6 +3685,18 @@ fn set_pack_order(engine: &mut temporal::Engine, desired: Field<Vec<f64>>) -> Re
 
 /// A committed item use closes the Pack even if no turn advanced. Preserve
 /// prior behavior for other turn-taking commands and rejected/cancelled aim.
+fn begin_loot_choice(action:&pack::PackAction,view:&mut pack::PackView,run:&corpse_core::Run,
+    slot:&mut Option<loot_choice_ui::Dialog>,notice:&mut String)->bool {
+    let pack::PackAction::Command(Command::Use{id})=action else{return false;};
+    let Some(choice)=loot_choice_ui::Dialog::begin(run,*id) else{return false;};
+    match choice {
+        Ok(choice)=>{*slot=Some(choice);notice.clear();},
+        Err(reason)=>{*notice=reason.into();},
+    }
+    view.refresh(run);
+    true
+}
+
 fn finish_pack_dispatch(open:&mut bool,status:&str,result:Result<corpse_core::engine::DispatchOutcome,corpse_core::engine::EngineError>)->String {
     *open=status=="playing" && !result.as_ref().is_ok_and(|out|out.took_turn||out.used_item);
     result.map(|_|String::new()).unwrap_or_else(|e|e.to_string())

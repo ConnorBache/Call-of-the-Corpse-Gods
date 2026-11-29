@@ -471,6 +471,7 @@ fn validate_supported_for(r: &Run, pending_falls: &[f64]) -> Result<(), EngineEr
                     "forcedMove",
                     "monsterPhoenixRolls",
                     "beckoningSkipOwner",
+                    crate::beckoning_skip::REMAINING,
                     "dontScream",
                     "lastScreamUntil",
                     "lastScreamOwner",
@@ -557,6 +558,8 @@ pub fn dispatch(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineError
             | Command::Ally { .. }
             | Command::Use { .. }
             | Command::UseAt { .. }
+            | Command::DrinkPower { .. }
+            | Command::DrinkMagick { .. }
             | Command::Drop { .. }
             | Command::Equip { .. }
             | Command::Unequip { .. }
@@ -684,6 +687,10 @@ fn dispatch_inner(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineErr
     }
     if matches!(c, Command::Ability { .. }) && crate::abilities::ability_negated(r, &r.player) {
         log(r, crate::abilities::NEGATED_MESSAGE, "player");
+        return finish(r, false);
+    }
+    if let Some(message) = crate::loot_redesign::blocker(r, c) {
+        log(r, message, "player");
         return finish(r, false);
     }
     if let Some(message) = crate::equipment::change_blocker(r, c) {
@@ -894,7 +901,7 @@ fn dispatch_inner(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineErr
         Command::Craft { heart, item, craft } => crate::crafting::craft(r, *heart, *item, craft)?,
         _ => crate::inventory::command(r, c)?.unwrap_or(false),
     })})?;
-    let used_item=took && matches!(c, Command::Use{..}|Command::UseAt{..}|Command::Throw{..}|Command::Shoot{..});
+    let used_item=took && matches!(c, Command::Use{..}|Command::UseAt{..}|Command::Throw{..}|Command::Shoot{..}|Command::DrinkPower{..}|Command::DrinkMagick{..});
     if took && r.simulation_revision.value_or(29.)>=52. {
         let fast_first_move = fast_continuation.is_none() && player_moved && !player_move_was_attack
             && ai::fast_movement_enabled(&phase_before,&phase_before.player)
@@ -3475,6 +3482,7 @@ fn death_core_with_source(
     }
     if !a.heartless.value_or(false) {
         let mut item = crate::inventory::heart_for_revision(&a, r.next_id, r.simulation_revision.value_or(29.))?;
+        crate::loot_redesign::heart_payload(r, &mut item);
         crate::borge::mark_heart(r, &a, &mut item);
         let heart_id = item.id;
         r.next_id += 1.0;

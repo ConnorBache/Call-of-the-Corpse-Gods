@@ -151,7 +151,7 @@ pub fn plan_item_activation(r:&Run,id:f64,spec:Option<&AmuletSpec>)->Result<Acti
     let item=r.inventory.iter().find(|i|i.id==id).ok_or(AdmissionError::MissingItem)?;
     if item.kind!="amulet" {return Err(AdmissionError::NotAmulet);}
     let revision=r.simulation_revision.value_or(29.);
-    if !valid_item_state(item,revision) || !crate::revision52_amulet_tiers::valid_item(item,r.simulation_revision.value_or(29.)){return Err(AdmissionError::InvalidState);}
+    if !valid_item_state(item,revision) || !crate::revision52_amulet_tiers::valid_item_with_limit(item,revision,crate::revision52_amulet_tiers::limit(r)){return Err(AdmissionError::InvalidState);}
     let state=item.amulet_state.as_ref().copied().unwrap_or(new_state(item,revision)?);
     if spec.is_some_and(|s| !matches!(s.capacity, 10. | BASE_ENERGY)) {return Err(AdmissionError::InvalidSpec);}
     let spec=spec.copied().map(|mut s| {s.capacity=crate::revision52_reserves::capacity(revision);s});
