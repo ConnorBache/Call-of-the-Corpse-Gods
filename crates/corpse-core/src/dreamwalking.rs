@@ -166,6 +166,7 @@ pub fn ensure_layer(r:&mut Run) {
     f.fungal_roots=Field::Missing;f.roots=Field::Missing;f.razorleaves=Field::Missing;
     f.blood=Field::Missing;f.water_blood=Field::Missing;f.kelpie_blood_sources=Field::Missing;
     f.remembered_hazards=Field::Missing;
+    f.apollyon_landmark=Field::Missing;
     r.dreamwalking.get_or_insert_with(State::default).floors.push(std::sync::Arc::new(f));
 }
 pub fn context_dream(r:&Run)->bool {enabled(r)&&r.dreamwalking.as_ref().is_some_and(|s|s.context_dream)}

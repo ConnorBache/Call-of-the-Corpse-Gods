@@ -497,7 +497,7 @@ fn compressed_finale_travel_uses_twentieth_floor_without_extra_floor() {
 }
 #[test]
 fn compressed_new_game_replays_seed_with_same_route_and_rewards() {
-    let initial=crate::startup::create_avatar_run("0-1-2:compressed-start-regression").unwrap();
+    let initial=crate::startup::create_avatar_run_previous_cycle("0-1-2:compressed-start-regression").unwrap();
     assert!(fast::compressed(&initial));assert!(fast::enabled(&initial));
     assert_eq!(initial.floors.len(),2);assert_eq!(initial.floors[1].depth,3.);
     let mut expected=temporal::Engine::new(initial).unwrap();expected.dispatch(&Command::Wait).unwrap();
@@ -517,4 +517,52 @@ fn compressed_generation_reaches_all_bosses_and_depth40_finale() {
         assert!(f.godbeast,"boss {boss}");
     }
     assert!(!r.floors.iter().any(|f|f.depth==39.));
+}
+
+#[test]
+fn apollyon_physical_depths_are_sequential_and_old_route_remains_distinct() {
+    let mut r=room(&[1,2],true);
+    r.compressed_depths=true.into();
+    r.apollyon_route_birth=true.into();
+    for floor in 1..=40 {
+        let depth=f64::from(floor);
+        assert_eq!(fast::content_depth_for_run(&r,floor),floor);
+        assert_eq!(fast::display_depth(&r,depth),depth);
+        assert_eq!(fast::above(&r,depth),depth-1.);
+        assert_eq!(fast::below(&r,depth),depth+1.);
+        assert_eq!(fast::arrival_target(&r,floor),(floor+1).min(40));
+        assert!(fast::playable(&r,depth));
+    }
+    assert_eq!(fast::maximum_display_depth(&r),40);
+    assert!(!fast::playable(&r,41.));
+    r.apollyon_route_birth=Field::Missing;
+    assert_eq!(fast::content_depth_for_run(&r,20),40);
+    assert_eq!(fast::maximum_display_depth(&r),20);
+    assert!(!fast::playable(&r,2.));
+}
+
+#[test]
+fn apollyon_uses_five_distinct_seeded_godbeast_bag_slots() {
+    assert_eq!((1..=40).filter_map(|d|fast::apollyon_boss_depth(d).map(|bag|(d,bag)))
+        .collect::<Vec<_>>(),[(5,5),(10,10),(15,15),(25,20),(35,25)]);
+}
+
+#[test]
+#[ignore = "full forty-floor generation census"]
+fn apollyon_generates_the_authored_milestones() {
+    let seed="0-1-2:apollyon-forty-floor-route";
+    let plan=crate::generation::domain_plan_revision(crate::rng::seed_hash(seed),52.);
+    let mut r=crate::startup::create_avatar_run(seed).unwrap();
+    assert!(crate::apollyon::current(&r));
+    crate::startup::ensure_floors(&mut r,40).unwrap();
+    assert_eq!(r.floors.iter().map(|f|f.depth as u32).collect::<Vec<_>>(),(1..=40).collect::<Vec<_>>());
+    assert_eq!(r.floors.iter().filter(|f|f.godbeast).map(|f|f.depth as u32).collect::<Vec<_>>(),[5,10,15,25,35]);
+    for (i,depth) in [5,10,15,25,35].into_iter().enumerate() {
+        let f=&r.floors[depth-1];
+        assert_eq!(f.godbeast_event.as_ref().unwrap().kind,plan[i].godbeast_kind);
+    }
+    assert_eq!(r.actors_at(20.).iter().filter(|a|crate::finale::is_boss(a)).count(),1);
+    assert_eq!(r.actors_at(40.).iter().filter(|a|crate::finale::is_boss(a)).count(),0);
+    let raw=storage::serialize(&r).unwrap();
+    assert!(crate::apollyon::current(&storage::deserialize(&raw).unwrap()));
 }

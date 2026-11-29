@@ -1388,7 +1388,7 @@ fn descent_cells_with_void(f: &Floor, x: f64, y: f64, diluted: bool, allow_void:
             } else {
                 Some(f.tiles[*at].as_str())
             };
-            !fixed.contains(at)
+            !fixed.contains(at) && !crate::apollyon_features::reserved_cell(f,*at)
                 && tile.is_some_and(|t| ["floor", "grass", "water", "shallow-water", "speed-up"].contains(&t))
         })
         .collect()

@@ -29,6 +29,7 @@ pub struct PackHud {
     pub rings: Vec<String>,
     pub shards: u32,
     pub ring_capacity: Option<u32>,
+    pub pearl_in_rings: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -64,6 +65,10 @@ pub fn is_quick_item(run: &Run, i: &Item) -> bool {
 }
 
 /// O(I+B) time and O(I) detached labels for I inventory entries and B abilities.
+pub fn in_rings(run: &Run, item: &Item) -> bool {
+    (item.kind == "ring" && corpse_core::revision50_inventory::active(run,item))
+        || (corpse_core::apollyon::current(run) && corpse_core::apollyon::is_pearl(item))
+}
 pub fn observe(run: &Run) -> PackHud {
     let mut out = PackHud::default();
     // Older replays have one shared capacity, not separate heart and potion limits.
@@ -79,7 +84,10 @@ pub fn observe(run: &Run) -> PackHud {
         match i.kind.as_str() {
             "heart" => out.hearts = out.hearts.saturating_add(n),
             "potion" => out.potions = out.potions.saturating_add(n),
-            "ring" if corpse_core::revision50_inventory::active(run,i) => out.rings.push(crate::pack::ground_name(run,i)),
+            _ if in_rings(run,i) => {
+                out.rings.push(crate::pack::ground_name(run,i));
+                out.pearl_in_rings |= corpse_core::apollyon::is_pearl(i);
+            }
             _ if corpse_core::phantasmii_generation::is_shard(i) => out.shards = out.shards.saturating_add(n),
             _ => {}
         }
@@ -403,7 +411,7 @@ pub fn paint_footer(p:&mut Painter,v:&View,t:Tracks,notice:&str) {
         p.text(&shards,z.0+8,z.1+32,10,[194,161,236]);
         let z=t.rings;
         if !pack.rings.is_empty() {
-            let count=supply_label(pack.rings.len() as u32,pack.ring_capacity);
+            let count=supply_label((pack.rings.len() as u32).saturating_sub(pack.pearl_in_rings as u32),pack.ring_capacity);
             p.text(&format!("{count} rings"),z.0+8,z.1+5,11,INK);
             paint_ring_boxes(p,z,&pack.rings);
         }
@@ -558,6 +566,27 @@ mod tests {
         r
     }
 
+    #[test]
+    fn pearl_has_a_rings_box_and_only_read_only_context() {
+        let mut r=sample();
+        r.simulation_revision=52.0.into();
+        r.apollyon_route_birth=true.into();
+        let pearl=corpse_core::apollyon::make_pearl(91.);
+        r.inventory.push(pearl.clone());
+        assert!(in_rings(&r,&pearl));
+        let observed=observe(&r);
+        assert!(observed.pearl_in_rings);
+        assert_eq!(observed.rings,[corpse_core::apollyon::PEARL_NAME]);
+        let painter=Painter::new();
+        let ring=ring_boxes(&painter,painter.hud_tracks().rings,&observed.rings);
+        let bounds=ring[0].0;
+        assert_eq!(ring_at(&painter,&observed,bounds.0+2,bounds.1+2),Some(0));
+        let detail=crate::context_detail::Detail::carried(&r,&pearl,true);
+        let crate::context_detail::Detail::Text{title,copy,actions,..}=detail else { panic!("Missing Pearl detail"); };
+        assert_eq!(title,corpse_core::apollyon::PEARL_NAME);
+        assert!(copy.contains("0.3%"));
+        assert!(actions.is_none());
+    }
     #[test]
     fn mockup_item_rail_actions_use_canonical_commands() {
         use corpse_core::Command;

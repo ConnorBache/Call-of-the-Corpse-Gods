@@ -408,6 +408,15 @@ fn spawn_floor_inner(r: &mut Run, depth: u32) -> Result<(), String> {
         place_generated(r, &mut f, &mut ground, item, at)?;
         f.phantasmii_shard_seeded = true.into();
     }
+    if crate::apollyon::current(r) && matches!(depth,30|40) {
+        let occupied = actors.iter().map(|a|a.y as usize*w+a.x as usize)
+            .chain(ground.iter().map(|g|g.y as usize*w+g.x as usize)).collect();
+        if let Some((x,y))=crate::apollyon_features::place(r,&mut f,&occupied)? {
+            let item=crate::apollyon::make_pearl(r.next_id);
+            r.next_id+=1.;
+            ground.push(GroundItem{x,y,item,..Default::default()});
+        }
+    }
     f.dirty = false;
     f.last_tick = 0.0;
     r.floors[fi] = Arc::new(f);
@@ -571,6 +580,8 @@ pub(crate) fn new_run_shell_revision_policy(seed: &str, mode: &str, dev: bool, r
         soul_stone_from: crate::Field::Missing,
         loot_redesign_birth: crate::Field::Missing,
         encounter_cycle_birth: crate::Field::Missing,
+        apollyon_route_birth: crate::Field::Missing,
+        apollyon_ending: crate::Field::Missing,
         execute_rules_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
         beckoning_rules_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
         riptide_rally_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
@@ -662,6 +673,8 @@ fn retryable_generation_error(error: &str) -> bool {
             "No reachable dry cell for a Shard of the Phantasmii",
             "Insufficient reachable cells for required dream population",
             "Administrator floor has no safe reachable boss position",
+            "No safe reachable cell for the Portal to Apollyon",
+            "No safe reachable pair for the Pearl altar and effigy",
             "Nest reserved creature cell occupied",
             "Nest honey cell occupied",
             "Floor-one entrance conflicts with an authored fixture",
@@ -800,19 +813,27 @@ fn finish_new_run(mut r: Run, revision: f64) -> Result<Run, String> {
     crate::engine::remember(&mut r);
     Ok(r)
 }
-/// Current playable startup is Avatar-only with twenty displayed floors.
+/// Current playable startup is Avatar-only with forty displayed floors.
 /// Authored content coordinates remain internal; route and rewards are explicit.
 /// Historical replays must use their explicit revision/mode constructor instead.
 pub fn create_avatar_run(seed: &str) -> Result<Run, String> {
-    let mut r = create_avatar_run_replay_policies(seed, &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &crate::Field::Value(crate::avatar_starters::LIVE_POLICY), &true.into(), &true.into())?;
+    create_avatar_run_live_route(seed,&true.into())
+}
+#[cfg(test)]
+pub(crate) fn create_avatar_run_previous_cycle(seed:&str)->Result<Run,String> {
+    create_avatar_run_live_route(seed,&crate::Field::Missing)
+}
+fn create_avatar_run_live_route(seed: &str, apollyon_birth:&crate::Field<bool>) -> Result<Run, String> {
+    let mut r = create_avatar_run_replay_policies(seed, &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &crate::Field::Value(crate::avatar_starters::LIVE_POLICY), &true.into(), &true.into(), apollyon_birth)?;
     crate::combat_pack_rules::admit(&mut r)?;
     r.soul_stone_from = 0usize.into();
     Ok(r)
 }
-pub(crate) fn create_avatar_run_replay_policies(seed: &str, policy: &crate::Field<usize>, potion_policy: &crate::Field<usize>, retirement_policy: &crate::Field<usize>, ring_policy: &crate::Field<usize>, gas_policy: &crate::Field<usize>, future_policy: &crate::Field<usize>, phantasmii_policy: &crate::Field<usize>, dream_shards_policy: &crate::Field<usize>, starter_policy: &crate::Field<u8>, loot_birth: &crate::Field<bool>, encounter_birth: &crate::Field<bool>) -> Result<Run, String> {
+pub(crate) fn create_avatar_run_replay_policies(seed: &str, policy: &crate::Field<usize>, potion_policy: &crate::Field<usize>, retirement_policy: &crate::Field<usize>, ring_policy: &crate::Field<usize>, gas_policy: &crate::Field<usize>, future_policy: &crate::Field<usize>, phantasmii_policy: &crate::Field<usize>, dream_shards_policy: &crate::Field<usize>, starter_policy: &crate::Field<u8>, loot_birth: &crate::Field<bool>, encounter_birth: &crate::Field<bool>, apollyon_birth: &crate::Field<bool>) -> Result<Run, String> {
     let mut r = new_run_shell_revision_policy(seed, "Avatar", false, 52., starter_policy)?;
     r.loot_redesign_birth = loot_birth.clone();
     r.encounter_cycle_birth = encounter_birth.clone();
+    r.apollyon_route_birth = apollyon_birth.clone();
     crate::amulet_rules::apply_replay_policy(&mut r, policy, 0);
     crate::potion_rules::apply_replay_policy(&mut r, potion_policy, 0);
     crate::potion_rules::apply_retirement_policy(&mut r, retirement_policy, 0);
@@ -894,7 +915,12 @@ pub fn ensure_floors(r: &mut Run, to: u32) -> Result<(), String> {
         if revision < 52. { return Err("Fast mode requires revision52".into()); }
         let compressed = crate::fast_mode::compressed(r);
         let encounter_cycle = crate::encounter_cycle::current(r);
+        let apollyon_route = crate::apollyon::current(r);
         return ensure_floors_attempts(r, to, COMPLETE_FLOOR_ATTEMPT_LIMIT, &|depth, seed, actual_up, attempt| {
+            if apollyon_route {
+                return crate::generation::generate_apollyon_floor_from_attempt(depth, seed, actual_up, revision,
+                    attempt * crate::generation::GENERATION_CANDIDATE_LIMIT);
+            }
             if encounter_cycle {
                 return crate::generation::generate_cycle_floor_from_attempt(depth, seed, actual_up, revision,
                     attempt * crate::generation::GENERATION_CANDIDATE_LIMIT);

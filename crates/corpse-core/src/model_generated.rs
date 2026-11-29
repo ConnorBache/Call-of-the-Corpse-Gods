@@ -1205,6 +1205,8 @@ pub struct EnvironmentalState {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Floor {
+    #[serde(rename = "apollyonLandmark", default, skip_serializing_if = "Field::is_missing")]
+    pub apollyon_landmark: Field<crate::apollyon_features::Landmark>,
     #[serde(rename = "stoneSeals", default, skip_serializing_if = "Field::is_missing")]
     pub stone_seals: Field<Vec<crate::stone_seal_rules::Seal>>,
     #[serde(rename = "phantasmiiShardSeeded", default, skip_serializing_if = "Field::is_missing")]
@@ -1784,6 +1786,10 @@ pub struct Run {
     pub loot_redesign_birth: Field<bool>,
     #[serde(rename = "encounterCycleBirth", default, skip_serializing_if = "Field::is_missing")]
     pub encounter_cycle_birth: Field<bool>,
+    #[serde(rename = "apollyonRouteBirth", default, skip_serializing_if = "Field::is_missing")]
+    pub apollyon_route_birth: Field<bool>,
+    #[serde(rename = "apollyonEnding", default, skip_serializing_if = "Field::is_missing")]
+    pub apollyon_ending: Field<crate::apollyon::Ending>,
     #[serde(rename = "beckoningRulesFrom", default, skip_serializing_if = "Field::is_missing")]
     pub beckoning_rules_from: Field<usize>,
     #[serde(rename = "riptideRallyFrom", default, skip_serializing_if = "Field::is_missing")]

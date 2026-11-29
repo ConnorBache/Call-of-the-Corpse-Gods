@@ -96,11 +96,10 @@ pub fn summarize_run(run: &Run) -> RunSummary {
         depth: crate::fast_mode::display_depth(run,death.map_or(run.depth, |d| d.depth)),
         tick: death.map_or(run.tick, |d| d.tick),
         death_reason: if run.status == "dead" {
-            Some(
-                death
-                    .map_or("Cause not recorded", |d| d.reason.as_str())
-                    .into(),
-            )
+            let reason = death.map_or("Cause not recorded", |d| d.reason.as_str());
+            Some(if crate::apollyon::has_pearl(run) {
+                format!("{reason} · Died with the pearl")
+            } else { reason.into() })
         } else {
             None
         },

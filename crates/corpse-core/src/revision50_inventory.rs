@@ -1,5 +1,5 @@
 //! Revision 50 carrying categories. Identity kinds are never rewritten.
-//! Every carried ring/amulet is active and counted; only trinket stacks are unlimited.
+//! Every carried ring/amulet is active and counted; the Pearl is a separate quest item.
 use crate::{Item, Run};
 
 pub fn enabled(r: &Run) -> bool { r.simulation_revision.value_or(29.0) >= 50.0 }
@@ -19,6 +19,7 @@ pub fn category(i: &Item) -> Option<Category> {
         "ring" => Some(Category::Ring), "amulet" => Some(Category::Amulet),
         "potion" => Some(Category::Potion), "heart" => Some(Category::Heart),
         "trinket" | "tool" => Some(Category::Trinket),
+        _ if crate::apollyon::is_pearl(i) => Some(Category::Ring),
         _ if crate::projectiles::is_bow(i) || crate::inventory::is_arrow(i)
             || crate::borge::is_shard(i) || crate::phantasmii_generation::is_shard(i)
             || crate::royal_honey::is_honey(i) => Some(Category::Trinket),
@@ -78,7 +79,7 @@ pub fn capacity_for_abilities(abilities: &[String]) -> Capacity {
     }
 }
 pub fn classified(i: &Item) -> bool { category(i).is_some() }
-pub fn unlimited(i: &Item) -> bool { category(i) == Some(Category::Trinket) }
+pub fn unlimited(i: &Item) -> bool { category(i) == Some(Category::Trinket) || crate::apollyon::is_pearl(i) }
 pub fn units(i: &Item) -> f64 {
     if category(i) == Some(Category::Trinket) { 1.0 }
     else { crate::inventory::quantity(i) }
@@ -92,6 +93,7 @@ impl Usage {
     fn of(items: &[Item]) -> Self {
         let mut used = Self::default();
         for i in items {
+            if crate::apollyon::is_pearl(i) { continue; }
             let n = units(i);
             match category(i) {
                 Some(Category::Ring) => used.rings += n,
@@ -141,6 +143,26 @@ mod tests {
         r.simulation_revision = 50.0.into(); r
     }
     fn item(kind: &str, n: f64) -> Item { Item { kind: kind.into(), quantity: n.into(), ..Default::default() } }
+    #[test]
+    fn pearl_does_not_take_a_ring_slot_and_cannot_be_removed() {
+        let mut r = run();
+        r.simulation_revision = 52.0.into();
+        r.apollyon_route_birth = true.into();
+        r.inventory = (1..=5).map(|id| Item {
+            id: id as f64, ..item("ring", 1.)
+        }).collect();
+        let pearl=crate::apollyon::make_pearl(99.);
+        assert_eq!(category(&pearl),Some(Category::Ring));
+        assert_eq!(space_for(&r,&pearl),1.);
+        r.inventory.push(pearl);
+        assert_eq!(space_for(&r,&item("ring",1.)),0.);
+        assert_eq!(limited_occupancy(&r),5.);
+        assert!(finite_categories_fit(&r.inventory,&r.player.abilities));
+        for cmd in [crate::Command::Drop { id:99. }, crate::Command::Throw { id:99., x:0., y:0. }] {
+            assert_eq!(crate::inventory::command(&mut r,&cmd).unwrap(),Some(false));
+            assert!(crate::apollyon::has_pearl(&r));
+        }
+    }
     #[test]
     fn base_and_combined_capacity() {
         let mut r=run(); assert_eq!(capacity(&r).total(),20.0);

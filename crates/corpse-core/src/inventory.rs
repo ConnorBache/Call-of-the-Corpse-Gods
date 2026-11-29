@@ -112,9 +112,13 @@ pub fn collect_underfoot(r: &mut Run, capacity: f64) -> Result<usize, EngineErro
     let mut remaining = vec![];
     let mut collected = 0;
     let mut collected_shards = false;
+    let mut collected_pearl = false;
     let mut collected_hearts = std::collections::HashSet::new();
     for mut e in ground {
         let shard = crate::phantasmii_generation::is_shard(&e.item);
+        let pearl = crate::apollyon::is_pearl(&e.item);
+        if pearl && (!crate::apollyon::current(r) || crate::apollyon::has_pearl(r)
+            || crate::dreamwalking::active(r)) { remaining.push(e); continue; }
         if !crate::dreamwalking::item_in_plane(r,&e.item) { remaining.push(e); continue; }
         if !crate::portals::same_position(r,&r.player,e.x,e.y) {
             e.auto_pickup_blocked = Field::Missing;
@@ -177,6 +181,7 @@ pub fn collect_underfoot(r: &mut Run, capacity: f64) -> Result<usize, EngineErro
         }
         collected += taken as usize;
         collected_shards |= shard;
+        collected_pearl |= pearl;
         log(
             r,
             format!(
@@ -191,6 +196,7 @@ pub fn collect_underfoot(r: &mut Run, capacity: f64) -> Result<usize, EngineErro
         );
     }
     *r.ground_at_mut(r.depth) = remaining;
+    if collected_pearl { crate::apollyon::take_pearl(r)?; }
     crate::corpses::record_heart_pickups(r, &collected_hearts);
     if collected_shards {
         crate::dreamwalking::shards_collected(r);
@@ -247,7 +253,8 @@ pub fn command(r: &mut Run, c: &Command) -> Result<Option<bool>, EngineError> {
         && (item.kind == "heart" || (item.kind == "potion" && !crate::combat_pack_rules::current(r)))
         && r.player.abilities.iter().any(|a| a == "isheilah-tools-of-the-trade");
     let display_name = crate::revision50_item_knowledge::display_name(r, &item);
-    if crate::phantasmii_generation::is_shard(&item) { return Ok(Some(false)); }
+    if (crate::apollyon::is_pearl(&item) && matches!(c, Command::Use { .. }))
+        || crate::phantasmii_generation::is_shard(&item) { return Ok(Some(false)); }
     if crate::phantasmii_generation::is_dagger(&item) && matches!(c, Command::Use { .. }) {
         return crate::dreamwalking::apply_dagger(r, id).map(Some);
     }
@@ -549,6 +556,7 @@ pub fn float_carried_item(r: &mut Run) -> Result<bool, String> {
     }
     let carried_jewelry_active = crate::revision50::enabled(r);
     let eligible = |i: &Item| {
+        if crate::apollyon::is_pearl(i) { return false; }
         if carried_jewelry_active && crate::revision50_inventory::worn(i) { return false; }
         !equipment::equippable(i)
             || i.equipped.as_ref().is_none()

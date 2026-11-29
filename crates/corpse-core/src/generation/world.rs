@@ -107,6 +107,22 @@ pub(crate) fn generate_cycle_floor_from_attempt(
         actual_up, revision, first_attempt, boss_depth)
 }
 
+/// The extended route rolls the same Godbeast bag, at its displayed
+/// milestones, against the full native terrain and difficulty sequence.
+pub(crate) fn generate_apollyon_floor_from_attempt(
+    depth:u32, seed:u32, actual_up:Option<Point>, revision:f64, first_attempt:u32,
+)->Result<Floor,String> {
+    if revision!=52. || !(1..=40).contains(&depth)
+        || first_attempt>224 || first_attempt%GENERATION_CANDIDATE_LIMIT!=0 {
+        return Err("Unsupported Apollyon route floor configuration".into());
+    }
+    let plan=domain_plan_revision(seed,revision);
+    let domain=&plan[(depth as usize-1)/5].domain;
+    let boss=crate::fast_mode::apollyon_boss_depth(depth);
+    generate_floor_revision_window(depth,seed,domain,boss.is_some(),79,actual_up,
+        revision,first_attempt,boss)
+}
+
 pub fn generate_floor(
     depth: u32,
     seed: u32,

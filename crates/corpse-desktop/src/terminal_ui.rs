@@ -24,20 +24,35 @@ fn result_reason(s: &RunSummary) -> &str {
 pub fn paint(p: &mut Painter, s: &RunSummary, offset: usize, notice: &str) {
     p.clear([5, 4, 12]);
     if s.fast_mode { p.text("Fast mode", 710, 105, 16, GOLD); }
-    p.text(
-        headline(s),
-        180,
-        145,
-        34,
-        INK,
-    );
-    let reason = result_reason(s);
-    for (i, line) in crate::manual::wrap(&format!("Depth {:.0}, {reason}", s.depth), 86)
-        .iter()
-        .take(3)
-        .enumerate()
-    {
-        p.text(line, 180, 205 + i as i32 * 23, 17, MUTED);
+    let title = headline(s);
+    let apollyon = matches!(s.ending.as_deref(),
+        Some(corpse_core::apollyon::ESCAPE_MESSAGE | corpse_core::apollyon::HOME_MESSAGE));
+    if apollyon {
+        let width = 920.;
+        let size = 34;
+        let role = crate::typography_ui::Role::Primary;
+        let mut line = String::new();
+        let mut y = 133;
+        for word in title.split_whitespace() {
+            let next = if line.is_empty() { word.to_owned() } else { format!("{line} {word}") };
+            if !line.is_empty() && p.measure_text_role(role, &next, size) > width {
+                p.text(&line, 180, y, size, INK);
+                y += 42;
+                line = word.to_owned();
+            } else { line = next; }
+        }
+        p.text(&line, 180, y, size, INK);
+        p.text(&format!("Depth {:.0}", s.depth), 180, y + 52, 17, MUTED);
+    } else {
+        p.text(title, 180, 145, 34, INK);
+        let reason = result_reason(s);
+        for (i, line) in crate::manual::wrap(&format!("Depth {:.0}, {reason}", s.depth), 86)
+            .iter()
+            .take(3)
+            .enumerate()
+        {
+            p.text(line, 180, 205 + i as i32 * 23, 17, MUTED);
+        }
     }
     p.text("Hearts eaten", 180, 295, 24, GOLD);
     p.text("Blessings received", 710, 295, 24, GOLD);

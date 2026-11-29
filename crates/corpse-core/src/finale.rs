@@ -84,6 +84,7 @@ pub(crate) fn apply_replay_policy(r: &mut Run, from: &Field<usize>, cursor: usiz
 
 pub fn is_boss(a: &Actor) -> bool { a.creature_kind.as_ref().is_some_and(|k| k == BOSS_KIND) }
 pub fn ending(r: &Run) -> Option<&'static str> {
+    if crate::apollyon::current(r) {return crate::apollyon::ending(r);}
     (r.status == "won" && r.collapse.as_ref().is_some_and(|c| c.escaped)).then_some(WIN_MESSAGE)
 }
 pub fn collapsed(r: &Run, depth: f64, at: usize) -> bool {
@@ -130,11 +131,15 @@ fn initial_hazard(f: &Floor, i: usize) -> bool {
 /// A deterministic farthest reachable safe floor cell avoids stairs, arrival, actors and loot.
 /// This is separate from all ordinary horde choices and does not consume either RNG stream.
 pub(crate) fn populate(r: &mut Run, f: &mut Floor, actors: &mut Vec<Actor>, ground: &[crate::GroundItem]) -> Result<(), String> {
-    if !enabled(r) || f.depth != 40. { return Ok(()); }
-    // The old bottomless-pit victory is not part of the new boss-and-ascent objective.
-    let bottomless = crate::travel::bottomless_chasms(r, f.depth);
-    for tile in &mut f.tiles { if tile == "pit" || (bottomless && tile == "down") { *tile = "floor".into(); } }
-    if r.collapse.as_ref().is_some() || actors.iter().any(is_boss) { return Ok(()); }
+    if !enabled(r) { return Ok(()); }
+    let journey=crate::apollyon::current(r);
+    if f.depth == 40. {
+        // The terminal floor is not a legacy bottomless-pit victory on either route.
+        let bottomless = journey || crate::travel::bottomless_chasms(r, f.depth);
+        for tile in &mut f.tiles { if tile == "pit" || (bottomless && tile == "down") { *tile = "floor".into(); } }
+    }
+    if f.depth != if journey {20.}else{40.} || (!journey && r.collapse.as_ref().is_some())
+        || actors.iter().any(is_boss) { return Ok(()); }
     let up = stair(f, "up").ok_or("Administrator floor has no arrival stair")?;
     let w = f.width();
     let mut blocked: HashSet<usize> = actors.iter().filter_map(|a| at(f, a)).collect();
@@ -167,6 +172,10 @@ pub fn actual_death(r: &mut Run, a: &Actor) -> Result<bool, String> {
         return Ok(false);
     }
     r.actors_at_mut(r.depth).retain(|b| b.id != a.id);
+    if crate::apollyon::current(r) {
+        crate::engine::log(r,"The Flesh Administrator dies.","environment");
+        return Ok(true);
+    }
     if r.collapse.as_ref().is_some() { return Ok(true); }
     let f = r.floor().ok_or("Administrator death floor missing")?;
     let origin = at(f, a).ok_or("Administrator death cell invalid")?;
@@ -179,6 +188,21 @@ pub fn actual_death(r: &mut Run, a: &Actor) -> Result<bool, String> {
     settle_floor(r, depth)?;
     for reached in newly_reached { settle_floor(r, reached)?; }
     Ok(true)
+}
+
+/// The altar can be occupied while its distinct effigy begins collapsing.
+/// The existing stair/hellfire propagation remains the ascent hazard.
+pub(crate) fn begin_pearl_collapse(r:&mut Run, origin:usize, pearl_id:f64) -> Result<(),String> {
+    if r.collapse.as_ref().is_some() {return Err("The flesh is already collapsing".into());}
+    let depth=r.depth as u32;
+    r.collapse=Arc::new(Collapse{boss_id:pearl_id,started_tick:r.tick,next_pulse_tick:r.tick+2.,
+        escaped:false,waves:vec![]}).into();
+    seed(r,depth,origin,true)?;
+    let reached=propagate_stairs(r)?;
+    crate::engine::log(r,"You take the Pearl of the Flesh. The flesh begins to collapse!","environment");
+    settle_floor(r,depth)?;
+    for d in reached {settle_floor(r,d)?;}
+    Ok(())
 }
 
 pub fn announce_start(r: &mut Run) {
@@ -443,6 +467,11 @@ pub fn try_escape(r: &mut Run) -> bool {
     if !enabled(r) || r.status != "playing" || r.depth != 1. || r.collapse.as_ref().is_none() { return false; }
     let Some(f) = r.floor() else { return false; };
     if at(f,&r.player) != crate::entrance::cell(f) { return false; }
+    if crate::apollyon::current(r) {
+        if !crate::apollyon::has_pearl(r) || crate::dreamwalking::active(r) {return false;}
+        crate::apollyon::win(r,crate::apollyon::Ending::PearlRecovered);
+        return true;
+    }
     crate::mutation_journal::make_mut(r.collapse.as_mut().unwrap()).escaped = true;
     r.status = "won".into();
     crate::engine::log(r,WIN_MESSAGE,"player");
@@ -453,7 +482,7 @@ pub fn validate(r: &Run) -> Result<(), String> {
     validate_policy(r)?;
     let bosses: Vec<_> = r.actors.values().flat_map(|v| v.iter()).filter(|a| is_boss(a)).collect();
     if bosses.len() > 1 || (!bosses.is_empty() && !enabled(r))
-        || (r.collapse.as_ref().is_some() && !bosses.is_empty()) {
+        || (!crate::apollyon::current(r) && r.collapse.as_ref().is_some() && !bosses.is_empty()) {
         return Err("Invalid Administrator identity or defeat state".into());
     }
     let Some(c) = r.collapse.as_ref() else { return if r.collapse.is_missing() { Ok(()) } else { Err("Invalid collapse state".into()) }; };

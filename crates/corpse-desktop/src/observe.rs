@@ -503,6 +503,7 @@ fn observe_palette(run: &Run, profile: &crate::appearance_profile::Profile, fles
         crate::portal_ui::terrain(run, &observation, &mut terrain);
         crate::non_euclidean_ui::terrain(run, &observation, &mut terrain);
         crate::cogworks_ui::terrain(run, &observation, &mut terrain);
+        crate::apollyon_ui::terrain(run, &observation, &mut terrain);
         // One indexed lookup per already observed terrain cell; no trail/world scan.
         for cell in &mut terrain {
             cell.timeweave = timeweave_ui::direction(run, width, height, cell.x, cell.y, cell.current, cell.direct);
@@ -669,6 +670,9 @@ fn observe_palette(run: &Run, profile: &crate::appearance_profile::Profile, fles
             );
             cells.push(Cell {
                 ground_item_id: Some(item.id.to_bits()),
+                underlays: if corpse_core::apollyon::is_pearl(item) {
+                    vec![("╤".into(), [214, 167, 155], if remembered { 0.48 } else { 1. })]
+                } else { Vec::new() },
                 dream_entity: corpse_core::dreamwalking::dream_item(run, item),
                 x: i % width,
                 y: i / width,

@@ -86,6 +86,8 @@ fn clone_anchor_state(run:&Run)->Run {
             soul_stone_from: Default::default(),
             loot_redesign_birth: run.loot_redesign_birth.clone(),
             encounter_cycle_birth: run.encounter_cycle_birth.clone(),
+            apollyon_route_birth: run.apollyon_route_birth.clone(),
+            apollyon_ending: run.apollyon_ending.clone(),
             beckoning_rules_from: Default::default(),
             riptide_rally_from: Default::default(),
             star_power_from: Default::default(),

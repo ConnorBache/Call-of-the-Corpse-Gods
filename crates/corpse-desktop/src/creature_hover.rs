@@ -70,7 +70,7 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
     let is = |s| corpse_core::revision52_enemy_followups::species(a, s);
     let mut rows = Vec::new();
 
-    if corpse_core::finale::is_boss(a) {
+    if corpse_core::finale::is_boss(a) && !corpse_core::apollyon::current(r) {
         rows.push("Killing her starts the collapse.".into());
     }
     if corpse_core::ahvamitt::is_actor(a) {

@@ -39,6 +39,7 @@ fn record(seed: &str, mode: &str) -> ReplayRecord {
         soul_stone_from: Field::Missing,
         loot_redesign_birth: Field::Missing,
         encounter_cycle_birth: Field::Missing,
+        apollyon_route_birth: Field::Missing,
         combat_pack_rules_from: Field::Missing,
         river_on_stone_from: Field::Missing,
         potion_retirements_from: Field::Missing,

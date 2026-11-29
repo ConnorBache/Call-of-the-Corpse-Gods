@@ -443,8 +443,11 @@ pub fn change_blocker(r: &Run, c: &Command) -> Option<String> {
 /// Whole-stack removal is used by debug stash; ordinary drop/throw removes one.
 pub fn removal_blocker(r: &Run, id: f64, whole_stack: bool) -> Option<String> {
     if !crate::revision50_inventory::enabled(r) { return None; }
+    let index = r.inventory.iter().position(|i| i.id == id)?;
+    if crate::apollyon::is_pearl(&r.inventory[index]) {
+        return Some("The Pearl of the Flesh cannot be dropped or thrown.".into());
+    }
     let mut items = r.inventory.clone();
-    let index = items.iter().position(|i| i.id == id)?;
     if !whole_stack && crate::inventory::quantity(&items[index]) > 1.0 {
         items[index].quantity = (crate::inventory::quantity(&items[index]) - 1.0).into();
     } else { items.remove(index); }

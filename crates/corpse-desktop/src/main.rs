@@ -58,6 +58,7 @@ mod perception_ui;
 mod persistent_ability_overlays;
 mod pack;
 mod portal_ui;
+mod apollyon_ui;
 mod non_euclidean_ui;
 mod sub_biomes_ui;
 mod profiles;
@@ -1856,7 +1857,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                             continue;
                         }
                         if let Some(i)=game_hud::ring_at(&painter,&view.pack_hud,x,y) {
-                            if let Some(item)=r.run.inventory.iter().filter(|i|i.kind=="ring"&&corpse_core::revision50_inventory::active(&r.run,i)).nth(i){
+                            if let Some(item)=r.run.inventory.iter().filter(|i|game_hud::in_rings(&r.run,i)).nth(i){
                                 context_detail=Some(context_detail::Detail::carried(&r.run,item,true));dirty=true;
                             }
                             continue;
@@ -3026,7 +3027,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                 },
                 Screen::Manual => {
                     let manual_run=if previous==Screen::ReplayGame {replays.session.as_ref().map(|s|&s.engine.run)} else {run.as_ref().map(|e|&e.run)};
-                    manual.set_compressed_depths(manual_run.map_or(true,|r|r.compressed_depths.value_or(false)));
+                    manual.set_compressed_depths(manual_run.is_some_and(|r| corpse_core::fast_mode::maximum_display_depth(r)==20));
                     manual.set_death_gas(!matches!(previous, Screen::Game | Screen::ReplayGame)
                         || manual_run.is_none_or(corpse_core::death_gas_rules::current));
                     manual.set_simulation_revision(manual_simulation_revision(previous,

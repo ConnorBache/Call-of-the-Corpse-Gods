@@ -477,7 +477,7 @@ mod loot_redesign_generation_tests {
         let mut effects=std::collections::HashSet::new();
         let mut repeat=false;
         for floor in 1..=20 {
-            let depth=crate::fast_mode::content_depth(floor);
+            let depth=crate::fast_mode::content_depth_for_run(&r,floor);
             let items=generate_floor_loot_for_run(&mut r,depth,&mut GenerationRng::new(depth),&[],7).unwrap();
             check_floor(&items,floor);
             if let Some(i)=items.iter().find(|i|i.kind=="amulet") {
@@ -501,11 +501,11 @@ mod loot_redesign_generation_tests {
     }
 
     #[test]
-    #[ignore = "full twenty-floor generation census"]
-    fn all_twenty_floors_place_the_exact_scheduled_loot() {
+    #[ignore = "full forty-floor generation census"]
+    fn apollyon_all_forty_floors_place_the_exact_scheduled_loot() {
         let mut r=crate::startup::create_avatar_run("0-5-11:loot-redesign-census").unwrap();
         crate::startup::ensure_floors(&mut r,40).unwrap();
-        assert_eq!(r.floors.len(),20);
+        assert_eq!(r.floors.len(),40);
         for f in &r.floors {
             let items:Vec<_>=r.ground.get(&f.depth.to_string()).unwrap().iter().map(|g|g.item.clone()).collect();
             check_floor(&items,crate::fast_mode::display_depth(&r,f.depth) as u32);

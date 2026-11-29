@@ -1015,6 +1015,7 @@ const SNAPSHOT_OPTIONAL_ROOTS: &[&str] = &[
     "phase",
     "fastActionPhase",
     "fastMode",
+    "apollyonEnding",
     "damageSinceLastTurn",
     "damageSinceLastTurnMaxHp",
     "resourceHistory",
@@ -1039,6 +1040,7 @@ fn snapshot_overwrite_patches(before: &Snapshot, _after: &Snapshot) -> Result<Ve
         !(**k == "timeweave" && retains_revert_history(&before.state))
         && !(**k == "fastActionPhase" && before.state.simulation_revision.value_or(29.) < 52.)
         && !(**k == "fastMode" && before.state.simulation_revision.value_or(29.) < 52.)
+        && !(**k == "apollyonEnding" && !crate::apollyon::current(&before.state))
         && !(**k == "compositeBowGenerated" && before.state.simulation_revision.value_or(29.) < 51.)
         && !object.contains_key(**k))
         .map(|k| Patch::remove(vec![json!(k)])).collect();

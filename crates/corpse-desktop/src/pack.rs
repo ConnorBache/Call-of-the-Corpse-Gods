@@ -1587,6 +1587,7 @@ pub fn quick_item_action(run:&Run,id:f64)->PackAction {
     PackAction::Notice("This item has no available action.".into())
 }
 fn item_actions(run: &Run, item: &Item) -> Vec<Button> {
+    if corpse_core::apollyon::is_pearl(item) { return Vec::new(); }
     let mut buttons = vec![];
     let mut push = |label: &str, action: ButtonAction, blocker: Option<String>, tip: String| {
         buttons.push(Button {
@@ -1925,6 +1926,9 @@ pub(crate) fn describe_item(run: &Run, i: &Item) -> String {
     describe_item_with_offense(run, i, offense)
 }
 fn describe_item_with_offense(run: &Run, i: &Item, offense: f64) -> String {
+    if corpse_core::apollyon::is_pearl(i) {
+        return "Regenerates 0.3% of maximum energy per turn. Cannot be dropped or thrown.".into();
+    }
     if run.simulation_revision.value_or(29.) >= 52. && projectiles::is_bow(i) {
         return format!("Apply to fire an arrow at a visible target. {} arrows available.", arrow_count(run));
     }
@@ -3324,6 +3328,7 @@ fn category_headers(run: &Run) -> Vec<String> {
     let mut used = [0.; 6];
     let mut unsupported = false;
     for item in &run.inventory {
+        if corpse_core::apollyon::is_pearl(item) { continue; }
         let section = item_section(50., item);
         unsupported |= section == 5;
         used[section] += if section == 0 { 1. } else { inventory::quantity(item) };

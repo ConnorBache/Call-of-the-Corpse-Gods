@@ -70,6 +70,15 @@ pub fn audible_banshee(r: &Run, a: &Actor) -> bool {
         })
 }
 pub fn world_turn(r: &mut Run) -> Result<(), String> {
+    // This runs once per world turn, not once per player action during Haste.
+    if r.status == "playing" && r.player.hp > 0. && !r.player.dead.value_or(false)
+        && crate::apollyon::has_pearl(r) {
+        let max = crate::combat::effective_stats(r, &r.player).max_energy;
+        if r.player.energy < max {
+            r.player.energy = (r.player.energy + max * 0.003).min(max);
+            crate::half_here::sync(r);
+        }
+    }
     let ids: Vec<_> = r.actors_at(r.depth).iter().map(|a| a.id).collect();
     for id in ids {
         let tick = r.tick;
@@ -216,4 +225,34 @@ pub(crate) fn settle_nonpositive_health(r: &mut Run) -> Result<(), crate::engine
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod pearl_energy_tests {
+    #[test]
+    fn regen_is_fractional_capped_and_preserves_existing_overflow() {
+        let mut r: crate::Run = serde_json::from_str(
+            include_str!("../../../fixtures/avatar-room-v1.json")
+        ).unwrap();
+        r.simulation_revision = 52.0.into();
+        r.apollyon_route_birth = true.into();
+        r.player.energy = 0.;
+        let max = crate::combat::effective_stats(&r, &r.player).max_energy;
+        assert!(max > 0.);
+        super::world_turn(&mut r).unwrap();
+        assert_eq!(r.player.energy, 0.);
+        r.inventory.push(crate::apollyon::make_pearl(99.));
+        super::world_turn(&mut r).unwrap();
+        assert_eq!(r.player.energy, max * 0.003);
+        r.player.energy = max * 0.999;
+        super::world_turn(&mut r).unwrap();
+        assert_eq!(r.player.energy, max);
+        r.player.energy = max + 1.;
+        super::world_turn(&mut r).unwrap();
+        assert_eq!(r.player.energy, max + 1.);
+        r.status = "dead".into();
+        r.player.energy = 0.;
+        super::world_turn(&mut r).unwrap();
+        assert_eq!(r.player.energy, 0.);
+    }
 }

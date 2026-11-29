@@ -2546,6 +2546,7 @@ impl Painter {
                         cell.fg = original.fg;
                     }
                     crate::cogworks_ui::restore_marker(cell, original);
+                    crate::apollyon_ui::restore_marker(cell, original);
                 }
                 let mut material = vec![[0, 0, 0]; v.width * v.height];
                 for c in &cells {
@@ -2682,6 +2683,9 @@ impl Painter {
             }
             if let Some(direction) = cell.timeweave {
                 self.timeweave_arrow_ink(x, y, cw, ch, direction, crate::illumination_ui::paint_color([54,211,193],cell.display_light));
+            }
+            if cell.label == corpse_core::apollyon_features::PORTAL_TITLE && !v.dreamwalking {
+                crate::apollyon_ui::portal_ink(self,x,y,cw,ch,cell.current);
             }
             let mut ink = cell_fg;
             for animation in &cell.animations {

@@ -18,7 +18,7 @@ fn distances(f:&Floor,start:usize)->Vec<usize> {
     while let Some(i)=q.pop_front() { for j in neighbors(f,i) { if dist[j]==usize::MAX {dist[j]=dist[i]+1;q.push_back(j);} } }
     dist
 }
-fn guard_depth(r:&Run,depth:f64)->u32 { if crate::fast_mode::compressed(r) {
+fn guard_depth(r:&Run,depth:f64)->u32 { if crate::fast_mode::compressed(r) && !crate::apollyon::current(r) {
         crate::fast_mode::content_depth(((depth/2.).ceil() as u32+2).min(20))
     } else {(depth as u32+2).min(40)} }
 /// O(K*V + V log V + V*C*M) with cached per-species fuel scans (M<=5);

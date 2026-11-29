@@ -1670,7 +1670,7 @@ fn drift_ground_items(r: &mut Run) -> Result<(), String> {
     }
     for index in 0..count {
         let entry = &r.ground[&depth.to_string()][index];
-        if crate::phantasmii_generation::is_shard(&entry.item) || crate::dreamwalking::dream_ground_item(&entry.item) {continue;}
+        if crate::apollyon::is_pearl(&entry.item) || crate::phantasmii_generation::is_shard(&entry.item) || crate::dreamwalking::dream_ground_item(&entry.item) {continue;}
         let cell = entry.y as usize * width + entry.x as usize;
         let f = r.floor().unwrap();
         let ichor = |f: &Floor, i: usize| {

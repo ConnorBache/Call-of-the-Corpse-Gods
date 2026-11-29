@@ -343,7 +343,7 @@ fn encounter_cycle_godbeast_schedule_uses_first_three_bag_slots() {
 fn encounter_cycle_godbeasts_spawn_only_on_display_milestones() {
     let seed = "0-1-2:fast-boss-production-287";
     let plan = generation::domain_plan_revision(crate::rng::seed_hash(seed), 52.);
-    let mut r = startup::create_avatar_run(seed).unwrap();
+    let mut r = startup::create_avatar_run_previous_cycle(seed).unwrap();
     assert!(crate::encounter_cycle::current(&r));
     startup::ensure_floors(&mut r, 40).unwrap();
     assert_eq!(r.floors.len(), 20);

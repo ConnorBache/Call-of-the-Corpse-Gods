@@ -1641,6 +1641,19 @@ fn observe_tile_inner(r: &Run, x: usize, y: usize, terrain: Option<&vision::Terr
         None => { owned = vision::observe_terrain(r); let Some(o) = owned.as_ref() else { return unknown(); }; o }
     };
     let o = &observation.cells[y * f.width() + x];
+    if let Some(landmark) = crate::apollyon_ui::known(f,o) {
+        use crate::apollyon_ui::Kind;
+        let description = match landmark {
+            Kind::Portal => corpse_core::apollyon_features::PORTAL_DESCRIPTION,
+            Kind::Effigy => "An effigy of the Flesh.",
+            Kind::Altar if o.current && observed_ground_at(r,observation,x,y).iter().any(|g|
+                corpse_core::apollyon::is_pearl(&g.item))
+                => "The Pearl of the Flesh sits on this altar.",
+            Kind::Altar => "A stone altar stands in front of the effigy.",
+        };
+        return Report { title: landmark.name().into(), scene: description.into(),
+            lines: vec![description.into()], ..Report::default() };
+    }
     let inspect_terrain = !o.dream_plane;
     let feature_hover = inspect_terrain.then(|| observed_feature_card(r, o, f.width())).flatten();
     let portal_name = inspect_terrain.then(|| crate::portal_ui::known_name(r, o)).flatten();

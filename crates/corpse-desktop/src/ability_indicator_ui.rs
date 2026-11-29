@@ -55,11 +55,11 @@ pub fn paint(p:&mut Painter,value:CustomIndicator,x:i32,y:i32,width:i32) {
             p.border(x,y,30,21,[255,219,113]);
             centered(p,&count.to_string(),x,y+3,30,12,[30,23,13]);
         }
-        CustomIndicator::FutureFloors{used}=>{
-            // Fixed 20-floor tracker: bounded O(20) work, no simulation changes.
-            let cell=width/10;
-            for floor in 1..=20 {
-                let col=(floor-1)%10;let row=(floor-1)/10;
+        CustomIndicator::FutureFloors{used,maximum}=>{
+            let columns=if maximum>20 && width>=240 {20} else {10};
+            let cell=width/columns;
+            for floor in 1..=maximum as i32 {
+                let col=(floor-1)%columns;let row=(floor-1)/columns;
                 let bx=x+col*cell;let by=y+row*15;
                 centered(p,&floor.to_string(),bx,by,cell,8,INK);
                 if used&(1 << (floor-1))!=0 {
@@ -117,11 +117,13 @@ pub fn paint_compact(p:&mut Painter,value:CustomIndicator,r:crate::modal_ui::Rec
         CustomIndicator::Reactions(n)=>(n.to_string(),[77,65,33],[255,219,113]),
         CustomIndicator::Rescue(ready)|CustomIndicator::Future(ready)=>(if ready{"Ready"}else{"Spent"}.into(),[40,64,105],[126,171,255]),
         CustomIndicator::RagelightCost(bits)=>(ragelight_label(bits),RAGELIGHT_FILL,RAGELIGHT_OUTLINE),
-        CustomIndicator::FutureFloors{used}=>{
-            // Keep all 20 floor states, using ten dots per row.
-            for n in 0..20 {
+        CustomIndicator::FutureFloors{used,maximum}=>{
+            // Two rows for either route, including the last twenty Apollyon floors.
+            let columns=(maximum as i32+1)/2;
+            let dot=(w/columns-1).clamp(1,3);
+            for n in 0..maximum as i32 {
                 let ink=if used&(1<<n)==0{[160,121,231]}else{[66,49,85]};
-                p.rect(x+n%10*(w/10),y+2+n/10*6,3,3,ink);
+                p.rect(x+(n%columns)*w/columns,y+2+n/columns*6,dot,3,ink);
             }
             return;
         },
@@ -289,6 +291,19 @@ mod floor_future_tests {
     use super::*;
     use corpse_core::{Run,future_floor};
     #[test]
+    fn future_tracker_keeps_the_fortieth_floor() {
+        let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        r.simulation_revision=52.0.into();
+        r.fast_mode=true.into();
+        r.compressed_depths=true.into();
+        r.future_floor_rules_from=0usize.into();
+        r.apollyon_route_birth=true.into();
+        r.future_floor=Some(future_floor::State{depth:r.depth,anchor:None,used_floors:vec![1.,40.]});
+        let row=crate::ability_ui::observe(&r,future_floor::ID);
+        assert_eq!(row.indicator,Some(CustomIndicator::FutureFloors{used:1|(1<<39),maximum:40}));
+    }
+
+    #[test]
     fn floor_future_native_tracker_screenshots() {
         let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
         r.simulation_revision=52.0.into();r.future_floor_rules_from=0usize.into();r.fast_mode=true.into();r.compressed_depths=true.into();
@@ -298,7 +313,7 @@ mod floor_future_tests {
         let before=r.clone();let row=crate::ability_ui::observe(&r,future_floor::ID);
         assert!(row.active);assert_eq!(row.reserve,None);assert!(row.cost.is_empty());
         assert_eq!(row.description,crate::ability_ui::FUTURE_FLOOR_DESCRIPTION);
-        assert_eq!(row.indicator,Some(CustomIndicator::FutureFloors{used:(1<<2)|(1<<5)|(1<<7)}));
+        assert_eq!(row.indicator,Some(CustomIndicator::FutureFloors{used:(1<<2)|(1<<5)|(1<<7),maximum:20}));
         assert_eq!(r,before);
         for (width,height) in [(1920,1080),(1280,800),(960,1200)] {
             for spent in [false,true] {

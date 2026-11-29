@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 
 pub const SLOTS: usize = 9;
-const REWARD: &str = "encounterCycleHeartBlessings";
+pub(crate) const REWARD: &str = "encounterCycleHeartBlessings";
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Role { Minion, Miniboss }
@@ -217,6 +217,7 @@ mod tests {
     fn encounter_cycle_full_roster_census() {
         let mut r=crate::startup::create_avatar_run("0-5-11:encounter-cycle-census").unwrap();
         crate::startup::ensure_floors(&mut r,40).unwrap();
+        assert_eq!(r.floors.len(),40);
         for f in &r.floors {
             let floor=crate::fast_mode::display_depth(&r,f.depth) as u32;
             assert_eq!(f.encounters.as_ref().unwrap().iter().filter(|e|

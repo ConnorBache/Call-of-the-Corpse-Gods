@@ -472,6 +472,7 @@ fn validate_supported_for(r: &Run, pending_falls: &[f64]) -> Result<(), EngineEr
                     "monsterPhoenixRolls",
                     "beckoningSkipOwner",
                     crate::beckoning_skip::REMAINING,
+                    crate::encounter_cycle::REWARD,
                     "dontScream",
                     "lastScreamUntil",
                     "lastScreamOwner",
@@ -842,6 +843,7 @@ fn dispatch_inner(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineErr
     let took = crate::dreamwalking::with_actor(r,r.player.id,|r| -> Result<bool,EngineError> {Ok(match c {
         Command::Interact { x, y } => {
             if crate::portals::point_chebyshev(r,&r.player,*x,*y) <= 1.0 {
+                if crate::apollyon::portal_at(r,*x,*y) {return Ok(crate::apollyon::enter(r));}
                 crate::borge::interact(r, *x, *y)?
                     || crate::godbeast_interactions::pull_lever(r, *x, *y).map_err(EngineError)?
             } else {
@@ -868,6 +870,7 @@ fn dispatch_inner(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineErr
             true
         }
         Command::Descend => {
+            if crate::apollyon::portal_at(r,r.player.x,r.player.y) {return Ok(crate::apollyon::enter(r));}
             let f = r.floor().unwrap();
             let tile = f.tiles[r.player.y as usize * f.width() + r.player.x as usize].clone();
             match tile.as_str() {
@@ -1484,6 +1487,10 @@ pub(crate) fn finish_actor_arrival(
     crate::divine_environment::leave_black_pit(r, id, old);
     crate::revision50_grappler::finish(r,grapple)?;
     if id == r.player.id {
+        if crate::apollyon::portal_at(r,r.player.x,r.player.y) {
+            crate::apollyon::enter(r);
+            return Ok(());
+        }
         let f = r.floor().unwrap();
         let entered = f.tiles[r.player.y as usize * f.width() + r.player.x as usize].clone();
         if entered == "chasm" && !flying_in(r, &r.player) {
