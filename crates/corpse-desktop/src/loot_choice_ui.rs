@@ -27,7 +27,7 @@ impl Dialog {
         let item=run.inventory.iter().find(|i|i.id==id&&supported(run,i))?;
         let (title,subtitle,rows)=if item.effect.as_ref().is_some_and(|s|s=="power") {
             ("Potion of Power","Choose a permanent stat boost.",
-                loot_redesign::POWER_CHOICES.iter().map(|&(key,label,amount)|Choice{
+                loot_redesign::power_choices(run).map(|(key,label,amount)|Choice{
                     command:Command::DrinkPower{id,stat:key.into()},label:label.into(),value:format!("+{amount}"),
                 }).collect::<Vec<_>>())
         }else{
@@ -238,6 +238,8 @@ mod tests {
         let mut notice=String::new();
         assert!(crate::begin_loot_choice(&pack::PackAction::Command(Command::Use{id}),&mut view,&r,&mut dialog,&mut notice));
         let mut dialog=dialog.unwrap();
+        assert_eq!(dialog.rows.iter().map(|row|row.value.as_str()).collect::<Vec<_>>(),
+            ["+24","+18","+24","+126","+9","+120","+120"]);
         dialog.paint(&mut p);
         assert!(matches!(dialog.event(&key(Keycode::Escape),&p),Input::Cancel));
         assert_eq!(before,r.tick);
@@ -247,7 +249,7 @@ mod tests {
         let accuracy=r.player.stats.accuracy;
         assert_eq!(selection,Command::DrinkPower{id,stat:"accuracy".into()});
         assert!(corpse_core::engine::dispatch(&mut r,&selection).unwrap().used_item);
-        assert_eq!(r.player.stats.accuracy,accuracy+6.);
+        assert_eq!(r.player.stats.accuracy,accuracy+18.);
         assert!(!r.inventory.iter().any(|i|i.id==id));
     }
     #[test]

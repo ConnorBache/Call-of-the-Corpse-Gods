@@ -6,7 +6,7 @@ pub const MAGICK: &str = "magick";
 /// Four early +1 hearts formerly granted +8 effective points in Fast mode.
 /// +6 Accuracy is +40% expected hits below the cap; +8 Damage is +42.3%
 /// pre-armor starting melee damage (18.9 baseline).
-pub const POWER_CHOICES: &[(&str, &str, f64)] = &[
+const BASE_POWER_CHOICES: &[(&str, &str, f64)] = &[
     ("offense", "Damage", 8.),
     ("accuracy", "Accuracy", 6.),
     ("dodge", "Dodge", 8.),
@@ -18,9 +18,18 @@ pub const POWER_CHOICES: &[(&str, &str, f64)] = &[
 pub fn current(r: &Run) -> bool {
     r.simulation_revision.value_or(29.) >= 52. && r.loot_redesign_birth == Field::Value(true)
 }
+/// Use the same amounts for preview and dispatch. Existing runs retain their birth balance.
+pub fn power_choices(r: &Run) -> impl Iterator<Item = (&'static str, &'static str, f64)> {
+    let multiplier = if r.strong_power_potions_birth == Field::Value(true) { 3. } else { 1. };
+    BASE_POWER_CHOICES.iter().map(move |&(key, label, base)| (key, label, base * multiplier))
+}
 pub(crate) fn validate(r: &Run) -> Result<(), String> {
     if !r.loot_redesign_birth.is_missing() && (!current(r) || !crate::fast_mode::compressed(r)) {
         return Err("Invalid loot redesign birth policy".into());
+    }
+    if !r.strong_power_potions_birth.is_missing()
+        && !(current(r) && r.strong_power_potions_birth == Field::Value(true)) {
+        return Err("Invalid strong Power potion birth policy".into());
     }
     Ok(())
 }
@@ -40,7 +49,7 @@ pub(crate) fn blocker(r: &Run, c: &Command) -> Option<&'static str> {
     match c {
         Command::DrinkPower { id, stat } => {
             (!current(r) || potion_index(r, *id, POWER).is_none()
-                || !POWER_CHOICES.iter().any(|(key, _, _)| *key == stat))
+                || !power_choices(r).any(|(key, _, _)| key == stat))
                 .then_some("Choose a stat for a carried Potion of Power.")
         }
         Command::DrinkMagick { id, amulet } => {
@@ -60,7 +69,7 @@ pub(crate) fn drink(r: &mut Run, c: &Command) -> Result<Option<bool>, EngineErro
     match c {
         Command::DrinkPower { id, stat } => {
             let index = potion_index(r, *id, POWER).expect("admitted Power potion");
-            let &(key, label, gain) = POWER_CHOICES.iter().find(|(key, _, _)| *key == stat)
+            let (key, label, gain) = power_choices(r).find(|(key, _, _)| *key == stat)
                 .expect("admitted Power stat");
             crate::combat::add_stat(&mut r.player.stats, key, gain);
             crate::inventory::take_one(r, index);
@@ -108,8 +117,9 @@ mod tests {
         id
     }
     #[test]
-    fn loot_redesign_power_requires_a_choice_and_damage_accuracy_match_baseline() {
+    fn loot_redesign_legacy_power_requires_a_choice_and_keeps_baseline_amounts() {
         let mut r = run();
+        r.strong_power_potions_birth = Field::Missing;
         let id = potion(&mut r, POWER);
         let (tick, rng) = (r.tick,r.rng);
         for c in [Command::Use{id}, Command::Throw{id,x:r.player.x,y:r.player.y},
@@ -131,6 +141,26 @@ mod tests {
         let a = crate::combat::hit_chance_for_run(&r,accuracy,15.,0.);
         let b = crate::combat::hit_chance_for_run(&r,accuracy+6.,15.,0.);
         assert!((new_damage/damage-b/a).abs()<0.03);
+    }
+    #[test]
+    fn loot_redesign_power_triples_every_stat_in_new_runs() {
+        let r = run();
+        assert_eq!(r.strong_power_potions_birth, Field::Value(true));
+        for (key, label, gain) in [
+            ("offense", "Damage", 24.), ("accuracy", "Accuracy", 18.),
+            ("dodge", "Dodge", 24.), ("maxHp", "Max HP", 126.),
+            ("dr", "Damage Reduction", 9.), ("perception", "Perception", 120.),
+            ("maxEnergy", "Max Energy", 120.),
+        ] {
+            let mut r = r.clone();
+            let id = potion(&mut r, POWER);
+            let mut expected = r.player.stats.clone();
+            crate::combat::add_stat(&mut expected, key, gain);
+            let out = crate::engine::dispatch(&mut r,&Command::DrinkPower{id,stat:key.into()}).unwrap();
+            assert!(out.took_turn && out.used_item);
+            assert_eq!(r.player.stats, expected, "{key}");
+            assert!(r.log.iter().any(|s|s == &format!("You drink a Potion of Power. +{gain:.0} {label}.")));
+        }
     }
     #[test]
     fn loot_redesign_hearts_only_grant_blessings_and_energy() {
@@ -172,9 +202,16 @@ mod tests {
     #[test]
     fn loot_redesign_seed_record_regenerates_scheduled_loot() {
         let r = crate::startup::create_avatar_run("0-5-11:loot-redesign-seed-record").unwrap();
-        let record = crate::replay::ReplayRecord::from_run(&r);
-        let replay = crate::replay::ReplaySession::create(record,false).unwrap();
-        assert!(current(&replay.engine.run));
-        assert_eq!(r.ground,replay.engine.run.ground);
+        for birth in [true.into(), Field::Missing] {
+            let mut r = r.clone();
+            r.strong_power_potions_birth = birth.clone();
+            let record = crate::replay::ReplayRecord::from_run(&r);
+            let replay = crate::replay::ReplaySession::create(record,false).unwrap();
+            assert!(current(&replay.engine.run));
+            assert_eq!(replay.engine.run.strong_power_potions_birth,birth);
+            let restored = crate::storage::deserialize(&crate::storage::serialize(&r).unwrap()).unwrap();
+            assert_eq!(restored.strong_power_potions_birth,birth);
+            assert_eq!(r.ground,replay.engine.run.ground);
+        }
     }
 }
