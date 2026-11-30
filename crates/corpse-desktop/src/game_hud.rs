@@ -230,6 +230,10 @@ pub fn panel(p:&mut Painter, r:Rect) {
     p.rect(r.0,r.1,r.2,r.3,[14,13,22]);
     p.border(r.0,r.1,r.2,r.3,[70,63,81]);
 }
+pub fn paint_hover_focus(p:&mut Painter,r:Rect) {
+    p.rect(r.0,r.1,r.2,r.3,[39,44,61]);
+    p.border(r.0,r.1,r.2,r.3,[174,158,107]);
+}
 pub fn paint_nav(p:&mut Painter,t:Tracks) {
     if !p.intersects_damage(t.nav.0,t.nav.1,t.nav.2,t.nav.3){return}
     panel(p,t.nav);
@@ -455,8 +459,13 @@ fn ring_boxes(p:&Painter,r:Rect,names:&[String])->Vec<(Rect,usize,String,u16)> {
     boxes
 }
 fn paint_ring_boxes(p:&mut Painter,r:Rect,names:&[String]) {
-    for (Rect(x,y,w,h),_,label,size) in ring_boxes(p,r,names) {
-        p.border(x,y,w,h,[115,98,78]);
+    for (bounds,index,label,size) in ring_boxes(p,r,names) {
+        let Rect(x,y,w,h)=bounds;
+        if p.ring_hover==Some(index) {
+            paint_hover_focus(p,bounds);
+        } else {
+            p.border(x,y,w,h,[115,98,78]);
+        }
         p.text(&label,x+4,y+(h-size as i32)/2,size,[220,199,145]);
     }
 }
@@ -526,6 +535,7 @@ pub fn paint_item_rail(p:&mut Painter,v:&View,t:Tracks,size:u16) {
     for (i,a) in v.pack_hud.items.iter().skip(offset).take(t.item_rows()).enumerate(){
         let row=slots.row(i);
         let y=row.1;
+        if p.item_hover==Some(i) {paint_hover_focus(p,row);}
         let Rect(x,my,w,h)=right_slot(row);
         let name=fitted_name(p,role,&a.label,&tier_suffix(a.tier),width,size);
         p.text(&name,r.0+7,y+(row.3-size as i32)/2,size,INK);
@@ -564,6 +574,50 @@ mod tests {
         r.inventory.push(corpse_core::revision50_amulet_effects::make_amulet_for_revision(
             corpse_core::revision50_amulet_effects::Effect::Firebolt,id,52.).unwrap());
         r
+    }
+
+    #[test]
+    fn item_hover_matches_ability_focus_and_repaints_when_cleared() {
+        let r=sample();
+        let view=crate::observe::observe(&r);
+        let mut p=Painter::new();
+        let mut full=Painter::new();
+        for painter in [&mut p,&mut full] {
+            painter.resize(1280,720);
+            painter.set_responsive_canvas(true);
+        }
+        let item=p.hud_tracks().item_geometry().row(0);
+        let ring=ring_boxes(&p,p.hud_tracks().rings,&["Flight Ring".into()])[0].0;
+        let mut view=view;
+        view.pack_hud.rings.push("Flight Ring".into());
+        let mut plan=crate::render::tile_damage::TilePlanner::default();
+        plan.replace_view(None,&view,&p);
+        let mut keys=None;
+        for (point, item_selected, ring_selected) in [
+            (None,None,None),
+            (Some((item.0+6,item.1+2)),Some(0),None),
+            (Some((ring.0+6,ring.1+2)),None,Some(0)),
+            (None,None,None),
+        ] {
+            for painter in [&mut p,&mut full] {
+                crate::refresh_panel_hover(painter,&view,point,true);
+                assert_eq!((painter.item_hover,painter.ring_hover),(item_selected,ring_selected));
+            }
+            let next=crate::tile_overlay::PanelKeys::read(&p);
+            next.mark_changes(keys,&p,&view,&mut plan);
+            keys=Some(next);
+            plan.finish_damage(&mut p);
+            plan.paint_base(&mut p,&view,"",0.);
+            p.tile_clip_enabled=false;
+            plan.clear_frame();
+            full.game_at(&view,"",false,0.);
+            assert_eq!(p.pixels,full.pixels,"item hover must repaint on entry and exit");
+            for (bounds,selected) in [(item,item_selected.is_some()),(ring,ring_selected.is_some())] {
+                let pixel=p.logical_damage_rect(bounds.0+2,bounds.1,1,1).unwrap();
+                let at=(pixel.y*p.width+pixel.x)*4;
+                assert_eq!(p.pixels[at..at+3]==[174,158,107],selected,"ability hover border");
+            }
+        }
     }
 
     #[test]

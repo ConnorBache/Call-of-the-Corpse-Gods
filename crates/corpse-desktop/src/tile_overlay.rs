@@ -68,14 +68,15 @@ pub fn hover(p:&Painter,report:&crate::inspection_ui::Report)->Option<Hover>{
 }
 /// Bounded panel keys are presentation state, not a cloned world Scene.
 #[derive(Clone,Copy,PartialEq,Eq)]
-pub struct PanelKeys{toolbar:Option<usize>,bestiary:bool,enemy:Option<u64>,ground:Option<(usize,usize)>,ability:Option<usize>,chronicle:bool,enemy_offset:usize,item_offset:usize}
+pub struct PanelKeys{toolbar:Option<usize>,bestiary:bool,enemy:Option<u64>,ground:Option<(usize,usize)>,ability:Option<usize>,item:Option<usize>,ring:Option<usize>,chronicle:bool,enemy_offset:usize,item_offset:usize}
 impl PanelKeys{
- pub fn read(p:&Painter)->Self{Self{toolbar:p.toolbar_focus,bestiary:p.bestiary_unread,enemy:p.enemy_hover,ground:p.ground_hover,ability:p.ability_hover,chronicle:p.chronicle_hover,enemy_offset:p.enemy_list_offset,item_offset:p.item_rail_offset}}
+ pub fn read(p:&Painter)->Self{Self{toolbar:p.toolbar_focus,bestiary:p.bestiary_unread,enemy:p.enemy_hover,ground:p.ground_hover,ability:p.ability_hover,item:p.item_hover,ring:p.ring_hover,chronicle:p.chronicle_hover,enemy_offset:p.enemy_list_offset,item_offset:p.item_rail_offset}}
  pub fn mark_changes(self,old:Option<Self>,p:&Painter,v:&View,plan:&mut crate::render::tile_damage::TilePlanner){
   let Some(old)=old else{plan.mark_native_rect(Rect::new(0,0,p.width,p.height));return;};let left=p.hud_left();let h=crate::render::chronicle_height(&p.profile);
   let mut mark=|x,y,w,hh|{if let Some(r)=p.logical_damage_rect(x,y,w,hh){plan.mark_native_rect(r);}};
   if self.toolbar!=old.toolbar||self.bestiary!=old.bestiary{let t=p.hud_tracks();for r in [t.nav,t.hearts,t.potions]{mark(r.0,r.1,r.2,r.3);}}
-  if self.item_offset!=old.item_offset{let r=p.hud_tracks().items;mark(r.0,r.1,r.2,r.3);}
+  if self.item_offset!=old.item_offset||self.item!=old.item{let r=p.hud_tracks().items;mark(r.0,r.1,r.2,r.3);}
+  if self.ring!=old.ring{let r=p.hud_tracks().rings;mark(r.0,r.1,r.2,r.3);}
   if self.ground!=old.ground||self.enemy!=old.enemy||self.enemy_offset!=old.enemy_offset{let entities=p.frame().map.2;mark(entities,0,left-entities,p.logical_height());}
   if self.ability!=old.ability{mark(left,0,p.logical_width()-left,p.logical_height());}
   if self.chronicle!=old.chronicle{mark(0,0,left,h+20);}

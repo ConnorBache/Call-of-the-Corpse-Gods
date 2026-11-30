@@ -643,6 +643,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
     let mut pending_hover_raw: Option<Option<(i32,i32)>> = None;
     let mut hover_path: Vec<(usize, usize)> = Vec::new();
     let mut hover_report: Option<inspection_ui::Report> = None;
+    let mut avatar_inspection = None;
     let mut resting: Option<wait_ui::Rest> = None;
     let mut hazard_prompt: Option<(Command, String)> = None;
     let mut condition_meters = statuses_ui::ConditionMeters::default();
@@ -3103,6 +3104,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                                 refresh_panel_hover(&mut painter,&view,point,r.run.offers.is_empty()&&r.run.status=="playing"
                                     &&!(inventory||inspecting||context_detail.is_some()||history.is_some()||ability_detail.is_some()||hazard_prompt.is_some()||tile_report.is_some()));
                                 hover_report=None;hover_path.clear();
+                                avatar_inspection = None;
                                 if let Some((x, y)) = hover_tile {
                                     hover_report = Some(hover_tile_report(&r.run,x,y,pending_item.as_ref(),view.terrain_snapshot.as_deref()));
                                     hover_path = if pending_item.is_none()
@@ -3171,7 +3173,12 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                                     row.kind==render::enemy_list::GroundKind::Corpse && (row.x,row.y)==point)))
                                 .flatten().and_then(|row|context_detail::corpse_timing(&r.run,row));
                             let paint_notice=corpse_timing.as_deref()
-                                .unwrap_or_else(||inspection_ui::footer_text(&notice,hover_report.as_ref()));
+                                .unwrap_or_else(|| {
+                                    let report = footer_inspection(&r.run, hover_tile, hover_report.as_ref(),
+                                        &mut avatar_inspection, current_view.terrain_snapshot.as_deref(),
+                                        next_hallucination_phase);
+                                    inspection_ui::footer_text(&notice, report)
+                                });
                             let aim_notice = (pending_ability.is_some() && r.run.status == "playing" && !notice.is_empty())
                                 .then(|| (ability_aim_banner(&painter), notice.as_str()));
                             let ability_detail_view=ability_detail.as_ref().map(|(id,anchor)|(ability_ui::observe_detail(&r.run,id),*anchor));
@@ -4255,6 +4262,44 @@ fn hover_tile_report(run:&corpse_core::Run,x:usize,y:usize,target:Option<&pack::
   (_,None)=>inspection_ui::observe_tile(run,x,y),
  }
 }
+/// Off-map pointer uses the same observed tile copy as directly hovering the Avatar.
+fn footer_inspection<'a>(run: &corpse_core::Run, hover_tile: Option<(usize, usize)>,
+    hovered: Option<&'a inspection_ui::Report>, avatar: &'a mut Option<inspection_ui::Report>,
+    terrain: Option<&corpse_core::vision::TerrainObservation>, hallucination_phase: usize,
+) -> Option<&'a inspection_ui::Report> {
+    if hover_tile.is_some() { return hovered; }
+    if run.status != "playing" { return None; }
+    let report = avatar.get_or_insert_with(|| hover_tile_report(run,
+        run.player.x as usize, run.player.y as usize, None, terrain));
+    inspection_ui::apply_hallucination(report, hallucination_phase);
+    Some(report)
+}
+
+#[cfg(test)]
+#[test]
+fn inspector_footer_falls_back_to_the_avatar_without_replacing_map_hover() {
+    let mut r = non_euclidean_ui::tests::scene();
+    r.status = "playing".into();
+    r.player.stats.perception = 100.;
+    let (x,y) = (r.player.x as usize,r.player.y as usize);
+    let f = r.floor_mut().unwrap();
+    let at = y * f.width() + x;
+    f.tiles[at] = "floor".into();
+    f.substrates = vec!["tiled".into(); f.tiles.len()].into();
+    let view = observe::observe(&r);
+    let terrain = view.terrain_snapshot.as_deref();
+    let mut fallback = None;
+    let before = serde_json::to_vec(&r).unwrap();
+    let direct = hover_tile_report(&r,x,y,None,terrain);
+    let idle = footer_inspection(&r,None,None,&mut fallback,terrain,0).unwrap();
+    assert_eq!(idle.scene, direct.scene);
+    assert!(idle.scene.starts_with("Your vessel stands on the stone tiles."), "{}", idle.scene);
+    let unseen = inspection_ui::Report::default();
+    assert_eq!(footer_inspection(&r,Some((0,0)),Some(&unseen),&mut fallback,terrain,0).unwrap().scene,"");
+    assert!(footer_inspection(&r,Some((0,0)),None,&mut fallback,terrain,0).is_none());
+    assert_eq!(serde_json::to_vec(&r).unwrap(),before);
+}
+
 #[cfg(test)] mod hover_reuse_bench;
 
 /// Cheap queued-event admission: O(F) floor lookup, no terrain/actor observation.
@@ -4400,8 +4445,8 @@ mod native_drawable_contract_tests {
 /// O(C+A+T²) for observed-only hit resolution and existing card text layout.
 /// Reused after mouse input, world replacement and resizing, without world reads.
 fn refresh_panel_hover(p:&mut Painter,v:&render::View,point:Option<(i32,i32)>,allowed:bool)->bool{
-    let old=(p.enemy_hover,p.ground_hover,p.ability_hover,p.enemy_list_offset);
-    let (enemy,ground,ability)=point.filter(|_|allowed).map_or((None,None,None),|(x,y)|{
+    let old=(p.enemy_hover,p.ground_hover,p.ability_hover,p.item_hover,p.ring_hover,p.enemy_list_offset);
+    let (enemy,ground,ability,item,ring)=point.filter(|_|allowed).map_or((None,None,None,None,None),|(x,y)|{
         let(cw,ch,ox,oy)=p.map_layout(v.width,v.height);
         let layout=render::enemy_list::Layout::resolve_frame(&p.profile,ox,p.frame());
         let content=layout.content_view(p,v);
@@ -4417,10 +4462,15 @@ fn refresh_panel_hover(p:&mut Painter,v:&render::View,point:Option<(i32,i32)>,al
         let reveal=from_map.and_then(|id|v.creatures.iter().position(|a|a.id.to_bits()==id).map(|i|i+v.ground_entities.len()))
             .or_else(||map_ground.map(|i|render::enemy_list::Content::row_for_ground(v,i)));
         if let Some(index)=reveal{p.enemy_list_offset=content.reveal(index,p.enemy_list_offset);}
-        (enemy,ground,p.ability_inspect_at(v.abilities.len(),x,y))
+        let tracks=p.hud_tracks();
+        let offset=p.item_rail_offset.min(v.pack_hud.items.len().saturating_sub(tracks.item_rows()));
+        let item=tracks.item_at(x,y,offset,v.pack_hud.items.len()).map(|i|i-offset);
+        let ring=game_hud::ring_at(p,&v.pack_hud,x,y);
+        (enemy,ground,p.ability_inspect_at(v.abilities.len(),x,y),item,ring)
     });
     p.enemy_hover=enemy;p.ground_hover=ground;p.ability_hover=ability;
-    old!=(p.enemy_hover,p.ground_hover,p.ability_hover,p.enemy_list_offset)
+    p.item_hover=item;p.ring_hover=ring;
+    old!=(p.enemy_hover,p.ground_hover,p.ability_hover,p.item_hover,p.ring_hover,p.enemy_list_offset)
 }
 #[cfg(test)]
 mod refreshed_hover_tests {

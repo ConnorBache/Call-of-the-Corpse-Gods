@@ -357,6 +357,8 @@ pub struct Painter {
     pub enemy_hover: Option<u64>,
     pub ground_hover: Option<(usize,usize)>,
     pub ability_hover: Option<usize>,
+    pub item_hover: Option<usize>,
+    pub ring_hover: Option<usize>,
     pub chronicle_hover: bool,
     pub prose_contrast_outline: bool,
     /// Temporary call-scoped backing rectangle, never retained scene metadata.
@@ -413,6 +415,8 @@ impl Painter {
             enemy_hover: None,
             ground_hover: None,
             ability_hover: None,
+            item_hover: None,
+            ring_hover: None,
             chronicle_hover: false,
             prose_contrast_outline: false,
             pack_map_occlusion: None,
@@ -2859,8 +2863,7 @@ impl Painter {
             let chosen=self.ability_hover==Some(i);
             let selecting=v.selected_ability.as_deref()==Some(a.id.as_str());
             if chosen {
-                self.rect(r.0+4,y,r.2-8,row,[39,44,61]);
-                self.border(r.0+4,y,r.2-8,row,[174,158,107]);
+                crate::game_hud::paint_hover_focus(self,bounds);
             }
             let cogworks=a.id=="kative-cogworks";
             let ragelight=matches!(a.indicator,Some(crate::ability_ui::CustomIndicator::RagelightCost(_)));
