@@ -9,6 +9,7 @@ const ACTION_WIDTH: i32 = 150;
 const ACTION_BOTTOM: i32 = 144;
 const BELOW_SPACE: i32 = 54;
 const BELOW_WIDTH: i32 = 92;
+const CLOSE_TITLE_SPACE: i32 = 26;
 
 #[derive(Clone, Copy)]
 pub enum ItemActions { Ring(f64), Amulet(f64) }
@@ -18,6 +19,10 @@ impl ItemActions {
 }
 struct TextLayout { bounds: Rect, body_width: i32, top: i32, line: i32, visible: usize, rows: Vec<String> }
 impl TextLayout {
+    fn close(&self) -> Rect {
+        let Rect(x,y,w,_) = self.bounds;
+        Rect(x+w-38,y+8,30,28)
+    }
     fn actions(&self, actions: ItemActions) -> [(Rect,&'static str);2] {
         let Rect(x,y,w,_) = self.bounds;
         if actions.below() {
@@ -29,13 +34,13 @@ impl TextLayout {
         [(Rect(left,y+62,ACTION_WIDTH,37),"Drop"),(Rect(left,y+107,ACTION_WIDTH,37),"Throw")]
     }
 }
-fn layout(p: &Painter, title: &str, copy: &str, actions: Option<ItemActions>) -> TextLayout {
+fn layout(p: &Painter, title: &str, copy: &str, actions: Option<ItemActions>, closable: bool) -> TextLayout {
     let copy = copy.strip_prefix(title).and_then(|s| s.strip_prefix('\n')).unwrap_or(copy);
     let below = actions.is_some_and(ItemActions::below);
     let side = actions.is_some() && !below;
     let actions_space = if side { ACTION_WIDTH + 18 } else { 0 };
     let natural_width = (p.widest_text_line(Role::Tooltips, copy, 15) + actions_space)
-        .max(p.widest_text_line(Role::Headings, title, 23));
+        .max(p.widest_text_line(Role::Headings, title, 23) + if closable { CLOSE_TITLE_SPACE } else { 0 });
     let width = (natural_width + PAD * 2).max(if side { 352 } else if below { BELOW_WIDTH*2+10+2*PAD } else { 132 }).min(SHEET.2);
     let body_width = (width - 2*PAD - actions_space).max(1);
     let rows = p.compact_text_rows(Role::Tooltips, copy, body_width, 15);
@@ -66,11 +71,11 @@ pub fn corpse_timing(run: &Run, row: &crate::render::enemy_list::GroundEntity) -
 }
 pub enum Detail {
     Enemy(inspection_ui::Report),
-    Text { title:String, copy:String, actions:Option<ItemActions>, scroll:usize },
+    Text { title:String, copy:String, actions:Option<ItemActions>, scroll:usize, closable:bool },
 }
 impl Detail {
     pub fn text(title:String,copy:String,actions:Option<ItemActions>)->Self {
-        Self::Text{title,copy,actions,scroll:0}
+        Self::Text{title,copy,actions,scroll:0,closable:false}
     }
     pub fn carried(run:&Run,item:&corpse_core::Item,actions:bool)->Self {
         let item_actions = if actions {
@@ -80,7 +85,8 @@ impl Detail {
                 _ => None,
             }
         } else { None };
-        Self::text(pack::ground_name(run,item),pack::describe_item(run,item),item_actions)
+        Self::Text { title:pack::ground_name(run,item),copy:pack::describe_item(run,item),
+            actions:item_actions,scroll:0,closable:item.kind=="ring"||crate::game_hud::in_rings(run,item) }
     }
     pub fn ground(run:&Run,row:&crate::render::enemy_list::GroundEntity)->Option<Self> {
         if row.kind==crate::render::enemy_list::GroundKind::Corpse {
@@ -103,11 +109,15 @@ impl Detail {
         report.creature.as_ref().is_some_and(|c|c.hover_available).then_some(Self::Enemy(report))
     }
     pub fn bounds(&self,p:&Painter)->Rect {
-        match self { Self::Text{title,copy,actions,..} => layout(p,title,copy,*actions).bounds, Self::Enemy(_) => SHEET }
+        match self { Self::Text{title,copy,actions,closable,..} => layout(p,title,copy,*actions,*closable).bounds, Self::Enemy(_) => SHEET }
     }
     pub fn click(&self,p:&Painter,x:i32,y:i32)->pack::PackAction {
-        let Self::Text{title,copy,actions:Some(actions),..}=self else{return pack::PackAction::None;};
-        let [(drop,_),(throw,_)]=layout(p,title,copy,Some(*actions)).actions(*actions);
+        let Self::Text{title,copy,actions,closable,..}=self else{return pack::PackAction::None;};
+        if !*closable && actions.is_none() {return pack::PackAction::None;}
+        let l=layout(p,title,copy,*actions,*closable);
+        if *closable && l.close().contains(x,y) { return pack::PackAction::Close; }
+        let Some(actions)=actions else{return pack::PackAction::None;};
+        let [(drop,_),(throw,_)]=l.actions(*actions);
         if drop.contains(x,y){pack::PackAction::Command(Command::Drop{id:actions.id()})}
         else if throw.contains(x,y){pack::PackAction::Target(pack::PackTarget::Throw(actions.id()))}
         else{pack::PackAction::None}
@@ -132,13 +142,18 @@ impl Detail {
     pub fn paint(&self,p:&mut Painter,anchor:DetailAnchor) {
         match self {
             Self::Enemy(report)=>inspection_ui::paint_pinned_hover(report,p,anchor),
-            Self::Text{title,copy,actions,scroll} => {
-                let l = layout(p,title,copy,*actions);
+            Self::Text{title,copy,actions,scroll,closable} => {
+                let l = layout(p,title,copy,*actions,*closable);
                 p.anchored_sheet(l.bounds,anchor,|p|{
                     let Rect(x,y,w,h)=l.bounds;
                     p.rect(x,y,w,h,[20,17,29]);p.border(x,y,w,h,[111,88,131]);
-                    let head = p.fit_text_role(Role::Headings,title,w-2*PAD,23);
+                    let close_space = if *closable { CLOSE_TITLE_SPACE } else { 0 };
+                    let head = p.fit_text_role(Role::Headings,title,w-2*PAD-close_space,23);
                     p.text_role(Role::Headings,&head,x+PAD,y+18,23,GOLD);
+                    if *closable {
+                        let close=l.close();
+                        p.text("×",close.0+7,close.1,22,p.profile.rgb("ui.colors.primary"));
+                    }
                     let clip=p.clip;
                     p.clip=Some((x+PAD,y+l.top,l.body_width,l.visible as i32*l.line));
                     let first=(*scroll).min(l.rows.len().saturating_sub(l.visible));
@@ -195,10 +210,39 @@ mod tests {
         let carried=Detail::carried(&r,&ring,true);
         let Detail::Text{title,copy,..}=&carried else { panic!("not a ring"); };
         let actions=ItemActions::Ring(ring.id);
-        let [(drop,_),(throw,_)]=layout(&p,title,copy,Some(actions)).actions(actions);
+        let [(drop,_),(throw,_)]=layout(&p,title,copy,Some(actions),true).actions(actions);
         assert_eq!(detail.click(&p,drop.0+2,drop.1+2),pack::PackAction::None);
         assert_eq!(carried.click(&p,drop.0+2,drop.1+2),pack::PackAction::Command(Command::Drop{id:ring.id}));
         assert_eq!(carried.click(&p,throw.0+2,throw.1+2),pack::PackAction::Target(pack::PackTarget::Throw(ring.id)));
+    }
+    #[test]
+    fn ring_detail_close_button_uses_docked_hit_geometry() {
+        let r=corpse_core::startup::create_avatar_run("02-03-09:right-click-ring-close").unwrap();
+        let ring=corpse_core::Item{id:90_004.,name:"Ring of Flight".into(),kind:"ring".into(),
+            glyph:"=".into(),effect:"flight".to_owned().into(),..Default::default()};
+        let mut p=Painter::new();
+        let window=(1280_u32,720_u32);
+        p.resize(window.0 as usize,window.1 as usize);
+        p.set_responsive_canvas(true);
+        for allow_actions in [true,false] {
+            let detail=Detail::carried(&r,&ring,allow_actions);
+            let Detail::Text{title,copy,actions,closable,..}=&detail else{panic!("not a ring");};
+            assert!(*closable);
+            let l=layout(&p,title,copy,*actions,*closable);
+            let close=l.close();
+            let native=p.anchored_sheet(l.bounds,DetailAnchor::Dock,|p|
+                p.logical_damage_rect(close.0,close.1,close.2,close.3).unwrap());
+            let (x,y)=p.logical_point_for_detail(detail.bounds(&p),DetailAnchor::Dock,
+                (native.x+native.w/2) as i32,(native.y+native.h/2) as i32,window);
+            assert!(close.contains(x,y));
+            assert_eq!(detail.click(&p,x,y),pack::PackAction::Close);
+            assert_eq!(detail.click(&p,close.0-1,y),pack::PackAction::None);
+            if let Some(actions)=actions {
+                let [(drop,_),(throw,_)]=l.actions(*actions);
+                assert_eq!(detail.click(&p,drop.0+2,drop.1+2),pack::PackAction::Command(Command::Drop{id:ring.id}));
+                assert_eq!(detail.click(&p,throw.0+2,throw.1+2),pack::PackAction::Target(pack::PackTarget::Throw(ring.id)));
+            }
+        }
     }
     #[test]
     fn carried_amulet_actions_sit_below_copy_and_use_its_id() {
@@ -210,13 +254,13 @@ mod tests {
         let Detail::Text{title,copy,actions:Some(actions),..}=&detail else { panic!("not a carried amulet"); };
         assert!(copy.contains("igniting"));
         for text in [copy.clone(),copy.repeat(30)] {
-            let l=layout(&p,title,&text,Some(*actions));
+            let l=layout(&p,title,&text,Some(*actions),false);
             let [(drop,_),(throw,_)]=l.actions(*actions);
             assert!(drop.1>=l.bounds.1+l.top+l.visible.min(l.rows.len()) as i32*l.line);
             assert!(throw.1+throw.3 < l.bounds.1+l.bounds.3-24);
             assert!(throw.0>drop.0+drop.2);
         }
-        let [(drop,_),(throw,_)]=layout(&p,title,copy,Some(*actions)).actions(*actions);
+        let [(drop,_),(throw,_)]=layout(&p,title,copy,Some(*actions),false).actions(*actions);
         assert_eq!(detail.click(&p,drop.0+2,drop.1+2),pack::PackAction::Command(Command::Drop{id:item.id}));
         assert_eq!(detail.click(&p,throw.0+2,throw.1+2),pack::PackAction::Target(pack::PackTarget::Throw(item.id)));
         assert_eq!(Detail::carried(&r,&item,false).click(&p,drop.0+2,drop.1+2),pack::PackAction::None);

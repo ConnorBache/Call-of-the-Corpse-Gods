@@ -2088,6 +2088,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                             if let Some(detail)=context_detail.as_ref(){
                                 let (sx,sy)=sheet_pointer.unwrap();
                                 match detail.click(&painter,sx,sy) {
+                                    pack::PackAction::Close=>{context_detail=None;dirty=true;}
                                     pack::PackAction::Command(command)=>{
                                         context_detail=None;
                                         notice=match dispatch(r,&mut effects,start.elapsed().as_millis() as f64,&command){
