@@ -1,0 +1,48 @@
+name: Verify R52 Unspeak and Power potions
+on:
+  push:
+    branches: [release-publishing/r52-followup]
+    paths: [.github/workflows/verify-r52-unspeak-power.yml]
+permissions:
+  contents: read
+jobs:
+  core:
+    if: github.repository == 'ConnorBache/Call-of-the-Corpse-Gods'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 980ff9e8f3127cc71cd237124267bf0eaa4d6b48
+          persist-credentials: false
+      - run: rustup toolchain install 1.99.1 --profile minimal
+      - name: Verify cooldown suppression and potion effects
+        run: |
+          test "$(git rev-parse HEAD)" = 980ff9e8f3127cc71cd237124267bf0eaa4d6b48
+          cargo +1.99.1 test --locked -p corpse-core --lib unspeak_cooldowns
+          cargo +1.99.1 test --locked -p corpse-core --lib loot_redesign
+          cargo +1.99.1 test --locked -p corpse-core --lib apollyon_new_route_and_seed_replay
+  desktop:
+    if: github.repository == 'ConnorBache/Call-of-the-Corpse-Gods'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      SDL_VIDEODRIVER: offscreen
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 980ff9e8f3127cc71cd237124267bf0eaa4d6b48
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libsdl2-dev
+          rustup toolchain install 1.99.1 --profile minimal
+      - name: Open the Power picker and apply the selected stat
+        run: |
+          test "$(git rev-parse HEAD)" = 980ff9e8f3127cc71cd237124267bf0eaa4d6b48
+          cargo +1.99.1 test --locked -p corpse-desktop --bin corpse-desktop loot_choice_ui
