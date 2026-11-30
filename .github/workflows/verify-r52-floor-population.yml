@@ -17,13 +17,13 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 79a56ddb7471a6cef8d24e2f9e0dd2ef025bada9
+          ref: 89731b3936f439fe1d940c26429277a59126b9c8
           persist-credentials: false
       - name: Set up pinned Rust toolchain
         run: rustup toolchain install 1.99.1 --profile minimal
       - name: Verify opening populations and replay compatibility
         run: |
-          test "$(git rev-parse HEAD)" = 79a56ddb7471a6cef8d24e2f9e0dd2ef025bada9
+          test "$(git rev-parse HEAD)" = 89731b3936f439fe1d940c26429277a59126b9c8
           cargo +1.99.1 test --locked -p corpse-core --lib encounter_cycle
           cargo +1.99.1 test --locked -p corpse-core --test replay_seed
           cargo +1.99.1 test --locked -p corpse-core --lib apollyon
