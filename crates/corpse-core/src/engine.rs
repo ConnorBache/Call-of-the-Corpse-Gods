@@ -2329,12 +2329,16 @@ fn turn(r: &mut Run) -> Result<(), EngineError> {
     }
     if r.player.active.iter().any(|s| s == "dawel-unspeak") {
         let target = condition(&r.player, "unspeakTarget");
+        let cooldowns_only = actor(r, target)
+            .is_some_and(|a| crate::abilities::unspeak_blocks_cooldowns(r, a));
         if let Some(a) = r
             .actors_slice_mut(r.depth)
             .iter_mut()
              .find(|a| a.id == target && !a.dead.value_or(false))
         {
-            a.conditions.insert("silenced".into(), 1.0);
+            if !cooldowns_only {
+                a.conditions.insert("silenced".into(), 1.0);
+            }
         }
     }
     crate::divine_environment::apply_riptide(r).map_err(EngineError)?;

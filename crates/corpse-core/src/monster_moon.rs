@@ -29,10 +29,11 @@ pub fn special_action(
     let possible=crate::projectiles::possible_shot_range(r,&a,&b,f64::INFINITY);
     let ray_range=possible.unwrap_or(f64::INFINITY);
     let tuned = has("moon-laser") && tuned_moonbeam(r, &a);
+    let unspeaking = crate::abilities::unspeak_blocks_cooldowns(r, &a);
     let beam_range = if tuned { f64::INFINITY } else { 16. };
     let permitted = crate::monster_horn::permitted(r, &a, &b);
     let clear = |_r: &Run| possible.is_some();
-    if has("moon-laser") && condition(&a, "laserCharge") != 0.0 {
+    if has("moon-laser") && condition(&a, "laserCharge") != 0.0 && !(tuned && unspeaking) {
         if !clear(r) {
             return Ok(false);
         }
@@ -60,7 +61,7 @@ pub fn special_action(
         crate::monster_horn::report(r, &a, &b, "releases its charged moonbeam.");
         return Ok(true);
     }
-    if allow_approach_blink && has("blink") && range > 3.0 && condition(&a, "beastCooldown") == 0.0
+    if allow_approach_blink && !unspeaking && has("blink") && range > 3.0 && condition(&a, "beastCooldown") == 0.0
     {
         let f = r.floor().unwrap();
         let mut choices = Vec::new();
@@ -102,7 +103,7 @@ pub fn special_action(
     if has("moon-laser")
         && range > std::f64::consts::SQRT_2
         && ray_range <= beam_range
-        && (!tuned || r.tick >= condition(&a, MOONBEAM_READY))
+        && (!tuned || (!unspeaking && r.tick >= condition(&a, MOONBEAM_READY)))
         && permitted
         && clear(r)
         && crate::monster_horn::spell_spend(r, id, 20.0)

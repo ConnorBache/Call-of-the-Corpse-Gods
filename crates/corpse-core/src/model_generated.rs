@@ -1788,6 +1788,8 @@ pub struct Run {
     pub encounter_cycle_birth: Field<bool>,
     #[serde(rename = "encounterDensityBirth", default, skip_serializing_if = "Field::is_missing")]
     pub encounter_density_birth: Field<bool>,
+    #[serde(rename = "unspeakCooldownsBirth", default, skip_serializing_if = "Field::is_missing")]
+    pub unspeak_cooldowns_birth: Field<bool>,
     #[serde(rename = "apollyonRouteBirth", default, skip_serializing_if = "Field::is_missing")]
     pub apollyon_route_birth: Field<bool>,
     #[serde(rename = "enemyEnergyV1", default, skip_serializing_if = "Field::is_missing")]

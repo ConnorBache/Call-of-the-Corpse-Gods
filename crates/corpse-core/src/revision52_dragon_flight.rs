@@ -172,7 +172,8 @@ fn turn_inner(r: &mut Run, id: f64, target: Option<f64>, movement_only: bool, la
     let Some(at) = r.floor().and_then(|f|crate::portals::cell(f,a.x,a.y)) else { return Ok(false); };
     if !active {
         let timed = flight_cooldown_enabled(r);
-        if timed && r.tick < condition(&a, FLIGHT_READY) { return Ok(false); }
+        if timed && (r.tick < condition(&a, FLIGHT_READY)
+            || crate::abilities::unspeak_blocks_cooldowns(r, &a)) { return Ok(false); }
         if movement_only || !matches!(a.state.as_str(),"hunting"|"ally") || goal.is_none()
             || engine::flying_in(r,&a) || condition(&a,"slowed")>0. || !crate::enemy_energy::affordable(r, &a, FLIGHT_COST)
             || crate::abilities::energy_activation_silenced(r,&a) { return Ok(false); }

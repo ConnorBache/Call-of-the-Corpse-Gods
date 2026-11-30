@@ -141,6 +141,7 @@ pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
     let b = actor(r, target).ok_or("Spell target missing")?.clone();
     let bloodmancer = has(&a, "bloodmancy");
     if (!bloodmancer && !has(&a, "witch"))
+        || crate::abilities::unspeak_blocks_cooldowns(r, &a)
         || a.dead.value_or(false)
         || a.hp <= 0.0
         || b.dead.value_or(false)
@@ -276,6 +277,7 @@ pub fn heal_others(r: &mut Run, id: f64) -> Result<bool, String> {
     let a = actor(r, id).ok_or("Dryad missing")?.clone();
     let cooldown=f64::from(dryad_heal_cooldown(r));
     if r.tick < condition(&a, "monsterHealReadyAt")
+        || crate::abilities::unspeak_blocks_cooldowns(r, &a)
         || (crate::dreamwalking::enabled(r) && crate::dreamwalking::is_body(&a))
     {
         return Ok(false);

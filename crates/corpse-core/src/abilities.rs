@@ -1164,6 +1164,22 @@ fn valid_point(f: &Floor, x: f64, y: f64) -> bool {
         && x < f.width() as f64
         && y < f.height() as f64
 }
+/// New no-Energy campaigns suppress scheduled enemy casts, not the target's
+/// general ability activation. Earlier campaigns keep the original Silence rule.
+pub fn unspeak_cooldowns_enabled(r: &Run) -> bool {
+    crate::enemy_energy::enabled(r) && r.unspeak_cooldowns_birth == Field::Value(true)
+}
+
+/// Read the maintained link directly so cancellation and reacquisition also
+/// work between world ticks. This does not touch a cooldown or consume an action.
+pub fn unspeak_blocks_cooldowns(r: &Run, target: &Actor) -> bool {
+    unspeak_cooldowns_enabled(r) && crate::enemy_energy::has_no_pool(r, target)
+        && !r.player.dead.value_or(false) && r.player.hp > 0.0
+        && r.player.conditions.get("unspeakTarget") == Some(&target.id)
+        && r.player.active.iter().any(|id| id == "dawel-unspeak")
+        && crate::dreamwalking::same_plane(r, &r.player, target)
+}
+
 pub const NEGATED_MESSAGE: &str = "You can't use abilities while Negated.";
 /// Current-rule Negated reuses the existing maintained silence and aura,
 /// including the authoritative same-plane and line-of-sight checks.

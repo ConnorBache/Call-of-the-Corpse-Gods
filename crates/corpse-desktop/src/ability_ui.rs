@@ -100,6 +100,9 @@ pub const RAGELIGHT_DESCRIPTION:&str="Whenever you would die, if you can pay the
 const LEGACY_RAGELIGHT_DESCRIPTION:&str="When active, whenever you would die, instead be reduced to 1 HP and spend X energy and double the cost. X starts at 0 and goes to 1 on first use, and when you level up, reduce the cost back to 0.";
 pub const FUTURE_FLOOR_DESCRIPTION:&str="Whenever you activate this ability or die, you are reset to when you last entered the floor. This can only be used once per floor.";
 pub fn display_description<'a>(run: &Run, id: &str, original: &'a str) -> &'a str {
+    if id == "dawel-unspeak" && corpse_core::abilities::unspeak_cooldowns_enabled(run) {
+        return "Select an enemy. While active, it cannot use abilities with cooldowns. Upkeep is based on the target.";
+    }
     if corpse_core::combat_pack_rules::current(run) {
         match id {
             "kative-bottomless-pack" => return "Increase your amulet carrying capacity by 2.",

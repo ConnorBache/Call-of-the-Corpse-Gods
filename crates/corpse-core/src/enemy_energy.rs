@@ -102,4 +102,88 @@ mod tests {
             assert!(r.actors_at(r.depth).iter().all(|a| a.energy == 0. && a.stats.max_energy == 0.));
         }
     }
+    fn unspeak_test_room() -> Run {
+        let mut r = crate::startup::create_avatar_run("0-5-11:enemy-energy-unspeak").unwrap();
+        assert!(crate::abilities::unspeak_cooldowns_enabled(&r));
+        r.tick = 100.;
+        r.player.x = 14.; r.player.y = 10.;
+        r.player.hp = 1_000.; r.player.max_hp = 1_000.;
+        r.player.active.clear();
+        r.player.conditions.clear();
+        r.offers.clear();
+        let f = r.floor_mut().unwrap();
+        f.tiles.fill("floor".into()); f.lights.fill(100.);
+        f.environment = Field::Missing;
+        f.portals = Field::Missing;
+        f.non_euclidean = Field::Missing;
+        f.doors = Field::Missing;
+        r
+    }
+
+    fn unspeak_test_enemy(r: &mut Run, kind: &str) -> f64 {
+        let id = r.next_id;
+        r.next_id += 1.;
+        let mut a = crate::population::create_actor_revision(kind, id, 10., 10., false, 52.).unwrap();
+        a.state = "hunting".into();
+        crate::enemy_traits::apply_pale_birth_rules(r, &mut a);
+        initialize(r, &mut a);
+        *r.actors_at_mut(r.depth) = vec![a];
+        r.player.active.push("dawel-unspeak".into());
+        r.player.conditions.insert("unspeakTarget".into(), id);
+        assert!(crate::abilities::unspeak_blocks_cooldowns(r, actor(r,id).unwrap()));
+        assert!(!crate::abilities::energy_activation_silenced(r, actor(r,id).unwrap()));
+        id
+    }
+
+    #[test]
+    fn unspeak_cooldowns_blocks_timed_casts_without_spending_or_restarting_timers() {
+        let baseline = unspeak_test_room();
+        for kind in ["witch", "saidribee-queen", "pale:Birther", "dragon", "valta"] {
+            let mut r = baseline.clone();
+            let id = unspeak_test_enemy(&mut r, kind);
+            let target = r.player.id;
+            if kind == "valta" {
+                actor_mut_trusted(&mut r,id).unwrap().conditions.insert("laserCharge".into(),1.);
+            }
+            let cast = |r: &mut Run| match kind {
+                "witch" => crate::witch::summon(r, id, target).unwrap(),
+                "saidribee-queen" => crate::saidribee_queen::summon(r, id, target).unwrap(),
+                "pale:Birther" => crate::ai::automatic_birth_twins(r, id).unwrap(),
+                "dragon" => crate::monster_inventor::breathe_fire(r, id, target).unwrap(),
+                "valta" => crate::monster_moon::special_action(r, id, target, false).unwrap(),
+                _ => unreachable!(),
+            };
+            let before = serde_json::to_vec(&r).unwrap();
+            assert!(!cast(&mut r), "{kind}");
+            assert_eq!(serde_json::to_vec(&r).unwrap(), before, "{kind}");
+            r.player.active.clear();
+            assert!(cast(&mut r), "{kind} casts immediately when released");
+        }
+        let mut r = baseline;
+        let id = unspeak_test_enemy(&mut r, "banshee");
+        let entry = r.tick - 30.;
+        r.floor_mut().unwrap().monster_entry_tick = entry.into();
+        crate::lifecycle::world_turn(&mut r).unwrap();
+        assert_eq!(condition(actor(&r,id).unwrap(),"monsterBansheeLastShriek"),0.);
+        r.player.active.clear();
+        crate::lifecycle::world_turn(&mut r).unwrap();
+        assert_eq!(condition(actor(&r,id).unwrap(),"monsterBansheeLastShriek"),r.tick);
+    }
+
+    #[test]
+    fn unspeak_cooldowns_leaves_distant_spit_and_legacy_rules_intact() {
+        let mut r = unspeak_test_room();
+        let id = unspeak_test_enemy(&mut r, "pale:Greater Spitter");
+        let target = r.player.id;
+        let mut legacy = r.clone();
+        legacy.unspeak_cooldowns_birth = Field::Missing;
+        assert!(!crate::abilities::unspeak_cooldowns_enabled(&legacy));
+        assert!(!crate::abilities::unspeak_blocks_cooldowns(&legacy, actor(&legacy,id).unwrap()));
+        assert!(crate::ai::enemy_action_options(&mut r, id, target, false).unwrap());
+        assert_eq!(condition(actor(&r,id).unwrap(),"rangedRecovery"),1.);
+        assert_eq!(condition(actor(&r,id).unwrap(),crate::enemy_traits::GAS_SHOT_READY),0.);
+        assert!(crate::ai::enemy_action_options(&mut legacy, id, target, false).unwrap());
+        assert!(condition(actor(&legacy,id).unwrap(),crate::enemy_traits::GAS_SHOT_READY) > legacy.tick);
+    }
+
 }

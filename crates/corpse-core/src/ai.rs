@@ -182,6 +182,7 @@ pub fn should_wake_ally(r: &Run, a: &Actor) -> bool {
         return true;
     }
     a.abilities.iter().any(|s| s == "enemy:beast:dryad")
+        && !crate::abilities::unspeak_blocks_cooldowns(r, a)
         && crate::enemy_energy::affordable(r, a, 5.)
         && r.tick >= condition(a, "monsterHealReadyAt")
         && std::iter::once(&r.player)
@@ -278,10 +279,11 @@ pub fn enemy_action_options(
     {
         return Ok(true);
     }
+    let unspeaking = crate::abilities::unspeak_blocks_cooldowns(r, &a);
     let exhalation_cooldown = crate::enemy_traits::forceful_exhalation_cooldown(r, &a);
     let exhalation_ready = crate::enemy_traits::FORCEFUL_EXHALATION_READY;
     if a.abilities.iter().any(|id| id == "enemy:pale:breath-boost")
-        && (exhalation_cooldown.is_none() || r.tick >= condition(&a, exhalation_ready))
+        && (exhalation_cooldown.is_none() || (!unspeaking && r.tick >= condition(&a, exhalation_ready)))
         && enemy_spend(r, id, 10.0)
     {
         let i = a.y as usize * r.floor().unwrap().width() + a.x as usize;
@@ -323,6 +325,7 @@ pub fn enemy_action_options(
     }
     let scream_radius = crate::screamer_rules::RADIUS;
     if a.abilities.iter().any(|id| id == "enemy:pale:scream")
+        && !unspeaking
         && !crate::screamer_schedule::blocked(r, &a)
         && crate::screamer_rules::can_reach_player(r, &a)
         && enemy_spend(r, id, 15.0) {
@@ -428,7 +431,7 @@ pub fn enemy_action_options(
         use crate::enemy_traits::{GAS_SHOT_READY, GREATER_GAS_SHOT_COOLDOWN, timed_gas_shot};
         let timed = timed_gas_shot(r, &a);
         if !crate::enemy_traits::suppress_spitter_gas_shot(r, &a)
-            && (!timed || (range <= 12. && r.tick >= condition(&a, GAS_SHOT_READY)))
+            && (!timed || (!unspeaking && range <= 12. && r.tick >= condition(&a, GAS_SHOT_READY)))
             && a.abilities.iter().any(|id| id == "enemy:pale:gas-shot")
             && enemy_spend(r, id, 10.0)
         {
@@ -467,6 +470,7 @@ pub(crate) fn automatic_birth_twins(r: &mut crate::Run, id: f64) -> Result<bool,
         || a.dead.value_or(false) || a.hp <= 0. || !crate::enemy_energy::affordable(r, a, 30.)
         || crate::dreamwalking::inert(r, a) || crate::half_here::is_clone(a)
         || r.tick < condition(a, "monsterSummonReadyAt")
+        || crate::abilities::unspeak_blocks_cooldowns(r, a)
     {
         return Ok(false);
     }

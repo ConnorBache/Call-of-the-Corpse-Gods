@@ -331,7 +331,8 @@ fn breathe_fire_inner(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
         (dx.hypot(dy),dx,dy)
     };
     let heading_length = dx.hypot(dy);
-    if r.tick < condition(&source, "monsterFireReadyAt") || length > 6.0 || length == 0.0 {
+    if r.tick < condition(&source, "monsterFireReadyAt") || length > 6.0 || length == 0.0
+        || crate::abilities::unspeak_blocks_cooldowns(r, &source) {
         return Ok(false);
     }
     let w = r.floor().unwrap().width();

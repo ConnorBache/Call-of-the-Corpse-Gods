@@ -98,6 +98,7 @@ pub fn world_turn(r: &mut Run) -> Result<(), String> {
         if tick <= started
             || (tick - started) % 30. != 0.
             || a.conditions.get("monsterBansheeLastShriek") == Some(&tick)
+            || crate::abilities::unspeak_blocks_cooldowns(r, a)
             || a.dead.value_or(false)
             || a.hp <= 0.
             || r.player.dead.value_or(false)

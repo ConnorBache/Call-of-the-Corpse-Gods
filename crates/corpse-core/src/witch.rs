@@ -22,7 +22,8 @@ pub fn summon(r:&mut Run,id:f64,target:f64)->Result<bool,String> {
     if r.simulation_revision.value_or(29.)<33. { return Ok(false); }
     let a=actor(r,id).ok_or("Witch missing")?.clone();
     let b=actor(r,target).ok_or("Witch target missing")?.clone();
-    if !a.abilities.iter().any(|s|s=="enemy:beast:witch")
+    if crate::abilities::unspeak_blocks_cooldowns(r, &a)
+        || !a.abilities.iter().any(|s|s=="enemy:beast:witch")
         || r.tick<condition(&a,"monsterSummonReadyAt") || !crate::enemy_energy::affordable(r, &a, 10.)
         || !crate::monster_horn::permitted(r,&a,&b) { return Ok(false); }
     let f=r.floor().ok_or("Summoning floor missing")?;

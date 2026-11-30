@@ -202,7 +202,8 @@ pub fn water_jet(r: &mut Run, id: f64, target: f64) -> Result<bool, String> {
     let range = distance(r, &a, &b);
     let timed = timed_water_jet(r, &a);
     if !has(&a, "water-jet")
-        || (timed && r.tick < condition(&a, WATER_JET_READY))
+        || (timed && (r.tick < condition(&a, WATER_JET_READY)
+            || crate::abilities::unspeak_blocks_cooldowns(r, &a)))
         || range <= std::f64::consts::SQRT_2
         || range > 6.0
         || !crate::monster_horn::permitted(r, &a, &b)

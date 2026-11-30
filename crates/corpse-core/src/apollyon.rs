@@ -151,6 +151,8 @@ mod tests {
         assert!(crate::revision52_dragon_flight::flight_cooldown_enabled(&replay.engine.run));
         assert!(crate::saidribee_queen::heartless_summons_enabled(&replay.engine.run));
         assert!(crate::enemy_energy::enabled(&replay.engine.run));
+        assert_eq!(replay.engine.run.unspeak_cooldowns_birth, crate::Field::Value(true));
+        old_record.unspeak_cooldowns_birth = crate::Field::Missing;
         old_record.no_enemy_energy_birth = crate::Field::Missing;
         let previous_replay = crate::replay::ReplaySession::create(old_record.clone(), false).unwrap();
         assert!(crate::saidribee_queen::heartless_summons_enabled(&previous_replay.engine.run));

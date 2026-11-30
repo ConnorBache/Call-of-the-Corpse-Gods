@@ -102,6 +102,7 @@ pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
     if !a.abilities.iter().any(|s| s == "enemy:beast:ruin-pulse")
         || crate::portals::actor_distance(r, &a, &b) > 3.0
         || ruin_cooldown_remaining(r, &a) != 0.0
+        || crate::abilities::unspeak_blocks_cooldowns(r, &a)
         || !crate::monster_horn::spell_spend(r, id, 20.0)
     {
         return Ok(false);

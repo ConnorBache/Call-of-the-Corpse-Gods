@@ -253,6 +253,9 @@ pub fn validate(run: &Run) -> Result<()> {
     if !run.heartless_summons_birth.is_missing() && !crate::saidribee_queen::heartless_summons_enabled(run) {
         return Err(StorageError("Invalid heartless summons birth policy".into()));
     }
+    if !run.unspeak_cooldowns_birth.is_missing() && !crate::abilities::unspeak_cooldowns_enabled(run) {
+        return Err(StorageError("Invalid Unspeak cooldowns birth policy".into()));
+    }
     if !run.no_enemy_energy_birth.is_missing() && !crate::enemy_energy::enabled(run) {
         return Err(StorageError("Invalid enemy energy removal birth policy".into()));
     }

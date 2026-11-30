@@ -201,10 +201,11 @@ pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
     let b = actor(r, target).ok_or("Horn target missing")?.clone();
     let range = distance(r, &a, &b);
     let allowed = permitted(r, &a, &b);
+    let unspeaking = crate::abilities::unspeak_blocks_cooldowns(r, &a);
     let timed_beckon = timed_beckon(r, &a);
     let beckon_ready = if timed_beckon { r.tick >= condition(&a, BECKON_READY) }
         else { condition(&a, "beastCooldown") == 0.0 };
-    if has(&a, "beckon") && range > 4.0 && beckon_ready && allowed {
+    if has(&a, "beckon") && range > 4.0 && beckon_ready && allowed && !unspeaking {
         let mut choices = Vec::new();
         let f = r.floor().unwrap();
         for y in (a.y as i32 - 2).max(1)..=(a.y as i32 + 2).min(f.height() as i32 - 2) {
@@ -276,6 +277,7 @@ pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
         && range <= 5.0
         && condition(&a, "raisedWallExpires") == 0.0
         && stone_seal_ready
+        && !unspeaking
         && allowed
     {
         let mut choices = Vec::new();
@@ -331,7 +333,7 @@ pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
     let tuned = tuned_hornlight(r, &a);
     let hornlight_range = if tuned { f64::INFINITY } else { 10. };
     if has(&a, "horn-bolt") && range > std::f64::consts::SQRT_2 && range <= hornlight_range && allowed
-        && (!tuned || (r.tick >= condition(&a, HORNLIGHT_READY) && crate::vision::line_of_sight(r, &a, &b))) {
+        && (!tuned || (!unspeaking && r.tick >= condition(&a, HORNLIGHT_READY) && crate::vision::line_of_sight(r, &a, &b))) {
         let possible=crate::projectiles::possible_shot_range(r,&a,&b,hornlight_range);
         if let Some(range)=possible.filter(|_|spell_spend(r,id,8.)) {
             report_cast(r,&a,&b,"Hornlight");

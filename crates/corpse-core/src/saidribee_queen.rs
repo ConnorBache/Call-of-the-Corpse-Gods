@@ -21,7 +21,8 @@ pub fn summon(r: &mut Run, id: f64, target: f64) -> Result<bool, String> {
     let a = actor(r,id).ok_or("Queen missing")?.clone();
     let b = actor(r,target).ok_or("Queen target missing")?.clone();
     let cost = summon_cost(r);
-    if !a.abilities.iter().any(|s|s==TRAIT) || a.dead.value_or(false) || a.hp <= 0.0
+    if crate::abilities::unspeak_blocks_cooldowns(r, &a)
+        || !a.abilities.iter().any(|s|s==TRAIT) || a.dead.value_or(false) || a.hp <= 0.0
         || condition(&a,"paralyzed") > 0.0 || crate::ai::sleeping(&a)
         || r.tick < condition(&a,"monsterSummonReadyAt") || a.energy < cost
         || !crate::monster_horn::permitted(r,&a,&b) { return Ok(false); }
