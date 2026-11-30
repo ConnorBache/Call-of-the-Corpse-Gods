@@ -1,0 +1,31 @@
+name: Verify R52 floor population
+on:
+  push:
+    branches: [release-publishing/r52-followup]
+    paths: [.github/workflows/verify-r52-floor-population.yml]
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.repository == 'ConnorBache/Call-of-the-Corpse-Gods'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    env:
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_PROFILE_TEST_OPT_LEVEL: '1'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 79a56ddb7471a6cef8d24e2f9e0dd2ef025bada9
+          persist-credentials: false
+      - name: Set up pinned Rust toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - name: Verify opening populations and replay compatibility
+        run: |
+          test "$(git rev-parse HEAD)" = 79a56ddb7471a6cef8d24e2f9e0dd2ef025bada9
+          cargo +1.99.1 test --locked -p corpse-core --lib encounter_cycle
+          cargo +1.99.1 test --locked -p corpse-core --test replay_seed
+          cargo +1.99.1 test --locked -p corpse-core --lib apollyon
+      - name: Count individual monsters across all 40 floors
+        run: cargo +1.99.1 test --locked -p corpse-core --lib encounter_cycle_full_roster_census -- --ignored --nocapture
