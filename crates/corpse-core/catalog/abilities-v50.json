@@ -241,8 +241,8 @@
     "id": "numo-mind-slave",
     "godId": 3,
     "name": "Mind Slave",
-    "description": "Spend 100 energy. Target enemy with 20% health or less becomes a perfect ally.",
-    "effectSummary": "Spend 100 energy. Target enemy with 20% health or less becomes a perfect ally.",
+    "description": "Spend 100 energy. Target enemy with 20% health or less becomes an ally.",
+    "effectSummary": "Spend 100 energy. Target enemy with 20% health or less becomes an ally.",
     "flags": [
       "target"
     ],
@@ -690,8 +690,8 @@
     "id": "kative-mini-me",
     "godId": 10,
     "name": "Mini-Me",
-    "description": "Activate for 30 energy to create a copy with your current stats, but no abilities. This version of you is a perfect ally. Deactivating kills this creature.",
-    "effectSummary": "Activate for 30 energy to create a copy with your current stats, but no abilities. This version of you is a perfect ally. Deactivating kills this creature.",
+    "description": "Activate for 30 energy to create a copy with your current stats, but no abilities. This version of you is an ally. Deactivating kills this creature.",
+    "effectSummary": "Activate for 30 energy to create a copy with your current stats, but no abilities. This version of you is an ally. Deactivating kills this creature.",
     "flags": [
       "toggle"
     ],

@@ -352,8 +352,6 @@ fn actor_cell_presented(profile:&crate::appearance_profile::Profile,run:&Run,a:&
         String::new()
     } else if half {
         "h".into()
-    } else if a.state == "ally" {
-        a.order.value_or("a".into())
     } else {
         String::new()
     };
@@ -419,7 +417,7 @@ fn actor_cell_presented(profile:&crate::appearance_profile::Profile,run:&Run,a:&
         pulse_speed: entity.speed,
         fire_flicker: entity.fire_flicker && !dead && !telepathic && !player,
         actor_id: Some(a.id),
-        controllable_ally: !dead && a.state == "ally" && a.perfect.value_or(false)
+        controllable_ally: !dead && a.state == "ally" && corpse_core::abilities::legacy_perfect_ally(run, a)
             && corpse_core::dreamwalking::same_plane(run, &run.player, a),
         fg,
         bg,
@@ -1101,6 +1099,19 @@ mod tests {
         assert_eq!(creature.glyph, "(≬)");
         assert!(c.heartless);
         assert!(c.superscript.is_empty());
+    }
+    #[test]
+    fn normal_allies_have_no_order_annotations() {
+        let mut run = Run::default();
+        run.simulation_revision = 52.0.into();
+        run.normal_allies_birth = true.into();
+        for order in [Field::Missing, Field::Value("a".into()), Field::Value("p".into())] {
+            let ally = Actor { name: "Mini-Me".into(), state: "ally".into(),
+                perfect: true.into(), order, ..Default::default() };
+            let cell = actor_cell(&run, &ally, 79, &[], false);
+            assert!(cell.superscript.is_empty() && cell.subscript.is_empty());
+            assert!(!cell.controllable_ally);
+        }
     }
     #[test]
     fn wendigo_map_label_omits_growth_level() {

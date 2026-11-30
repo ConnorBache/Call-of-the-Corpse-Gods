@@ -172,7 +172,7 @@ pub fn should_wake_ally(r: &Run, a: &Actor) -> bool {
     {
         return true;
     }
-    if a.perfect.value_or(false) && a.order.as_ref().is_some_and(|s| s == "p") {
+    if crate::abilities::legacy_perfect_ally(r, a) && a.order.as_ref().is_some_and(|s| s == "p") {
         return r.rally.as_ref().is_some_and(|p| p.x != a.x || p.y != a.y);
     }
     if !r.player.dead.value_or(false)
@@ -227,7 +227,7 @@ pub fn enemy_action_options(
         || condition(&a, "paralyzed") > 0.0
         || sleeping(&a)
         || (!discord && (a.state == "wandering" || a.state == "neutral"
-            || (a.perfect.value_or(false) && a.order.as_ref().is_some_and(|s| s == "p"))))
+            || (crate::abilities::legacy_perfect_ally(r, &a) && a.order.as_ref().is_some_and(|s| s == "p"))))
         || id == target
         || !crate::revision50_control_amulets::hostile(r,&a,&b)
         || (condition(&b, "invisible") > 0.0 && condition(&a, "telepathic") <= 0.0)

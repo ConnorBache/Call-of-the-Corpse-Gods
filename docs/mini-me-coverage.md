@@ -39,7 +39,7 @@ inventory, reserve map, blood, reactions, nightmares, target links or temporal
 anchors are inherited. No recursion or activated-power control policy is needed.
 Only the Mini-Me identity marker, creation-plane marker and Greatsword attack
 metadata are initialized. Presentation uses the player's glyph/color and the
-Mini-Me name. The summon remains a perfect ally using existing orders and AI.
+Mini-Me name. In current runs, the summon uses ordinary ally AI, with no special orders or added vision. Previously started saves and replays retain their original AI.
 Its attack baseline is 45 + 2 × its frozen effective Offense, with no offhand.
 
 Placement checks use the fresh stats-only actor. In particular, the player's

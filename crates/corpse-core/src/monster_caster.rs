@@ -29,7 +29,7 @@ fn controls(r: &Run, a: &Actor) -> bool {
         && !["sleeping", "neutral"].contains(&a.state.as_str())
         && condition(a, "paralyzed") <= 0.0
         && !(a.state == "ally"
-            && a.perfect.value_or(false)
+            && crate::abilities::legacy_perfect_ally(r, a)
             && a.order.as_ref().is_some_and(|s| s == "p"))
         && !crate::monster_inventor::is_mech(a)
         && !["minotaur", "sphinx", "inventor"]
@@ -117,7 +117,7 @@ pub fn turn(r: &mut Run, id: f64, b: Option<f64>, movement_only: bool) -> Result
         || crate::half_here::is_clone(&a)
         || crate::ai::sleeping(&a)
         || (a.state == "ally"
-            && a.perfect.value_or(false)
+            && crate::abilities::legacy_perfect_ally(r, &a)
             && a.order.as_ref().is_some_and(|s| s == "p"))
     {
         return Ok(false);

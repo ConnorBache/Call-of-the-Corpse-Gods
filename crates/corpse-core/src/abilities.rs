@@ -11,6 +11,19 @@ pub const KNEEL: &str = "anavani-make-kneel";
 pub const SLEEP: &str = "ursa-sudden-sleep";
 pub const ALL_SEEING: &str = "morae-all-seeing-eyes";
 pub const BULWARK: &str = "pelian-bulwark-of-mind";
+
+/// Save/replay birth rule; preserve ally behavior in runs born before the simplification.
+pub fn normal_allies_enabled(r: &Run) -> bool {
+    r.simulation_revision.value_or(29.0) >= 52.0 && r.normal_allies_birth.value_or(false)
+}
+pub fn legacy_perfect_ally(r: &Run, a: &Actor) -> bool {
+    !normal_allies_enabled(r) && a.perfect.value_or(false)
+}
+pub(crate) fn set_allied(rules: bool, a: &mut Actor) {
+    a.state = "ally".into();
+    a.perfect = if rules { Field::Missing } else { true.into() };
+    a.order = if rules { Field::Missing } else { "a".to_string().into() };
+}
 /// Nova is paid for each resolved attack, never for toggling or turn upkeep.
 /// Historical revisions retain their original per-blast funding threshold.
 pub fn nova_attack_cost(revision: f64) -> f64 {
@@ -779,15 +792,14 @@ fn activate_inner(
             if !pay(r, id, if id == "numo-mind-slave" { 100.0 } else { 30.0 }) {
                 return Ok(false);
             }
+            let normal_allies = normal_allies_enabled(r);
             let a = crate::engine::actor_mut_trusted(r, tid).unwrap();
             let became_neutral=id=="morae-sever-fate" && a.state!="neutral";
             crate::ai::wake(a, true);
             if id == "morae-sever-fate" {
                 a.state = "neutral".into();
             } else {
-                a.state = "ally".into();
-                a.perfect = true.into();
-                a.order = "a".to_string().into();
+                set_allied(normal_allies, a);
                 if id == "numo-implant-thought" {
                     a.conditions.insert("temporaryAlly".into(), 5.0);
                 }

@@ -174,3 +174,47 @@ fn fractional_snapshot_exception_does_not_change_ordinary_or_historical_base_rou
     // Other creatures retain their normal rounding and enemy-health conversion.
     assert_eq!(combat::effective_stats(&r, &a).offense, 8.);
 }
+
+#[test]
+fn normal_allies_mini_me_cannot_take_special_orders() {
+    let mut r = room();
+    r.simulation_revision = 52.0.into();
+    r.normal_allies_birth = true.into();
+    let id = r.next_id;
+    assert!(!engine::dispatch(&mut r, &summon()).unwrap().took_turn);
+    let a = engine::actor(&r, id).unwrap();
+    assert_eq!(a.state, "ally");
+    assert!(a.perfect.is_missing() && a.order.is_missing());
+
+    // Even a stale legacy actor bit must not enable commands or supernatural sensing.
+    engine::actor_mut(&mut r, id).unwrap().perfect = true.into();
+    assert!(!abilities::legacy_perfect_ally(&r, engine::actor(&r, id).unwrap()));
+    let tick = r.tick;
+    assert!(!engine::dispatch(&mut r, &Command::Ally { id }).unwrap().took_turn);
+    assert_eq!(r.tick, tick);
+    assert!(engine::actor(&r, id).unwrap().order.is_missing());
+}
+
+#[test]
+fn normal_allies_mind_slave_uses_ordinary_ally_state() {
+    let mut r = room();
+    r.simulation_revision = 52.0.into();
+    r.normal_allies_birth = true.into();
+    let power = "numo-mind-slave";
+    r.player.abilities = vec![power.into()];
+    r.player.energy = 200.0;
+    r.player.stats.max_energy = 200.0;
+    energy::initialize_reserve(&mut r.player, power, 100.0, 100.0).unwrap();
+    let id = r.next_id;
+    let mut a = corpse_core::population::create_actor_revision("rat", id, 11., 10., false, 52.).unwrap();
+    a.state = "hunting".into();
+    a.hp = 1.0;
+    let depth = r.depth;
+    r.actors_at_mut(depth).push(a);
+    r.next_id += 1.;
+    abilities::activate(&mut r, power, &Field::Value(id), &Field::Missing, &Field::Missing).unwrap();
+    let a = engine::actor(&r, id).unwrap();
+    assert_eq!(a.state, "ally");
+    assert!(a.perfect.is_missing() && a.order.is_missing());
+    assert!(!a.conditions.contains_key("temporaryAlly"));
+}

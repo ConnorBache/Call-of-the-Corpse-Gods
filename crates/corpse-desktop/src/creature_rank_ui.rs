@@ -17,7 +17,7 @@ pub fn rank(a: &Actor) -> Option<u8> {
         _ => None,
     }
 }
-/// Rank owns the superscript; existing ally/clone markers move to the subscript.
+/// Rank owns the superscript; the Half Here marker move to the subscript.
 pub fn markers(a: &Actor, revision: f64, dead_or_body: bool, player: bool, old: String) -> (String, String) {
     if revision >= 50. && !dead_or_body && !player {
         if let Some(rank) = rank(a) { return (rank.to_string(), old); }
@@ -43,11 +43,11 @@ mod tests {
         for n in 1..=8 { assert_eq!(rank(&corpse_core::phantasmii_generation::nightmare((n-1)*5+1,1.,1.,1.)),Some(n as u8)); }
     }
     #[test]
-    fn ranks_preserve_orders_and_do_not_mutate_or_reveal_legacy_corpses() {
+    fn ranks_preserve_clone_marks_and_do_not_mutate_or_reveal_legacy_corpses() {
         let a=Actor {creature_kind:"zillennia".to_string().into(),zillennia_quality:"transcendent".to_string().into(),..Default::default()};
         let before=serde_json::to_vec(&a).unwrap();
-        assert_eq!(markers(&a,50.,false,false,"a".into()),("10".into(),"a".into()));
-        assert_eq!(markers(&a,49.,false,false,"a".into()),("a".into(),"".into()));
+        assert_eq!(markers(&a,50.,false,false,"h".into()),("10".into(),"h".into()));
+        assert_eq!(markers(&a,49.,false,false,"h".into()),("h".into(),"".into()));
         assert_eq!(markers(&a,50.,true,false,"".into()),("".into(),"".into()));
         assert_eq!(markers(&a,50.,false,true,"1".into()),("1".into(),"".into()));
         assert_eq!(serde_json::to_vec(&a).unwrap(),before);

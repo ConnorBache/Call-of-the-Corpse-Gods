@@ -89,7 +89,7 @@ fn player_glyph_custom_profile_cannot_replace_identity_but_keeps_styling() {
 }
 
 #[test]
-fn player_glyph_does_not_replace_creature_ally_rank_or_half_here_annotations() {
+fn player_glyph_preserves_creature_rank_and_half_here_but_not_ally_orders() {
     let run = room();
     let backgrounds = vec![[0; 3]; 79 * 29];
     let mut creature = Actor {
@@ -97,11 +97,11 @@ fn player_glyph_does_not_replace_creature_ally_rank_or_half_here_annotations() {
         state: "ally".into(), order: "f".to_string().into(), ..Default::default()
     };
     let cell = actor_cell(&run, &creature, 79, &backgrounds, false);
-    assert_eq!((&*cell.glyph, &*cell.superscript, &*cell.subscript), ("(≬)", "f", ""));
+    assert_eq!((&*cell.glyph, &*cell.superscript, &*cell.subscript), ("(≬)", "", ""));
     creature.creature_kind = "zillennia".to_string().into();
     creature.zillennia_quality = "transcendent".to_string().into();
     let cell = actor_cell(&run, &creature, 79, &backgrounds, false);
-    assert_eq!((&*cell.glyph, &*cell.superscript, &*cell.subscript), ("(≬)", "10", "f"));
+    assert_eq!((&*cell.glyph, &*cell.superscript, &*cell.subscript), ("(≬)", "10", ""));
     creature.creature_kind = Field::Missing;
     creature.glyph = "@".into();
     creature.conditions.insert("halfHereClone".into(), 1.);

@@ -13,7 +13,7 @@ fn sensed_from(r: &Run, origin: &Actor, target: &Actor) -> bool {
     let has = |id: &str| r.player.abilities.iter().any(|s| s == id);
     let active = |id: &str| r.player.active.iter().any(|s| s == id);
     !target.dead.value_or(false)
-        && (target.perfect.value_or(false)
+        && (crate::abilities::legacy_perfect_ally(r, target)
             || condition(origin, "telepathic") > 0.
             || (condition(&r.player, "cameTurns") > 0.
                 && condition(&r.player, "cameTarget") == target.id)

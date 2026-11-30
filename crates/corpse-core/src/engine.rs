@@ -683,6 +683,7 @@ fn dispatch_inner(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineErr
         return finish(r, false);
     }
     if let Command::Ally { id } = c {
+        if crate::abilities::normal_allies_enabled(r) { return finish(r, false); }
         if let Some(a) = r
             .actors_slice_mut(r.depth)
             .iter_mut()
@@ -1746,7 +1747,7 @@ pub(crate) fn fast_followup(r: &mut Run, id: f64, before: &Actor, cache: &mut Pa
     let charge = a.abilities.iter().any(|s|s=="enemy:beast:minotaur");
     if monster_ai_turn_target(r,id,quarry.as_ref().map(|a|a.id),!charge)? { return Ok(()); }
     let a=actor(r,id).unwrap().clone();
-    if a.state=="ally" && a.perfect.value_or(false) && a.order.as_ref().is_some_and(|s|s=="p") {
+    if a.state=="ally" && crate::abilities::legacy_perfect_ally(r, &a) && a.order.as_ref().is_some_and(|s|s=="p") {
         if let Some(p)=r.rally.clone() {pursue(r,id,Point{x:p.x as i32,y:p.y as i32},cache,true)?;}
         return Ok(());
     }
@@ -4138,7 +4139,7 @@ fn ally_turn_inner(r: &mut Run, id: f64, haste: bool, cache: &mut PathCache) -> 
                 && crate::portals::actor_distance(r,&a,b) <= std::f64::consts::SQRT_2
         })
         .map(|b| b.id);
-    if a.perfect.value_or(false) && a.order.as_ref().is_some_and(|s| s == "p") && r.rally.is_some()
+    if crate::abilities::legacy_perfect_ally(r, &a) && a.order.as_ref().is_some_and(|s| s == "p") && r.rally.is_some()
     {
         let p = r.rally.clone().unwrap();
         if a.x != p.x || a.y != p.y {
@@ -4470,7 +4471,7 @@ fn monster_ai_turn_target_inner(
         return Ok(false);
     }
     if (ai::sleeping(&a) || a.state=="neutral"
-        || (a.state=="ally" && a.perfect.value_or(false) && a.order.as_ref().is_some_and(|s|s=="p")))
+        || (a.state=="ally" && crate::abilities::legacy_perfect_ally(r, &a) && a.order.as_ref().is_some_and(|s|s=="p")))
         && crate::revision52_dragon_flight::landing_turn(r,id)? { return Ok(true); }
     if crate::monster_inventor::turn(r, id, target, movement_only).map_err(EngineError)? {
         return Ok(true);
@@ -4481,7 +4482,7 @@ fn monster_ai_turn_target_inner(
     if a.abilities.iter().any(|id| id == "enemy:beast:sphinx") {
         return Ok(crate::monster_sphinx::turn(r, id, target, movement_only));
     }
-    if a.state == "ally" && a.perfect.value_or(false) && a.order.as_ref().is_some_and(|s| s == "p")
+    if a.state == "ally" && crate::abilities::legacy_perfect_ally(r, &a) && a.order.as_ref().is_some_and(|s| s == "p")
     {
         return Ok(false);
     }

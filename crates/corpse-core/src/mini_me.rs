@@ -21,9 +21,10 @@ fn stats_preview(r: &Run, x: f64, y: f64) -> Actor {
     let mut a=Actor {
         id:r.next_id,x,y,name:"Mini-Me".into(),glyph:r.player.glyph.clone(),color:r.player.color.clone(),
         hp:r.player.hp,max_hp:r.player.max_hp,base_max_hp:base.into(),energy:r.player.energy,
-        stats,state:"ally".into(),perfect:true.into(),order:"a".to_string().into(),
+        stats,
         dead:false.into(),heartless:false.into(),..Default::default()
     };
+    crate::abilities::set_allied(crate::abilities::normal_allies_enabled(r), &mut a);
     a.conditions.insert("miniMe".into(),1.0);
     if crate::dreamwalking::enabled(r) {
         a.conditions.insert("phantasmiiPlane".into(),if crate::dreamwalking::dream_actor(r,&r.player){1.0}else{0.0});
@@ -73,9 +74,7 @@ pub fn preview(r: &Run, x: f64, y: f64) -> Actor {
     a.name = "Mini-Me".into();
     a.glyph = "@".into();
     a.color = "#88d9cd".into();
-    a.state = "ally".into();
-    a.perfect = true.into();
-    a.order = "a".to_string().into();
+    crate::abilities::set_allied(crate::abilities::normal_allies_enabled(r), &mut a);
     a.dead = false.into();
     a.heartless = false.into();
     a.active.clear();

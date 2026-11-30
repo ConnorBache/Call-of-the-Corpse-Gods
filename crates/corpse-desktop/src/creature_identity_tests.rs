@@ -165,7 +165,7 @@ fn revision50_creature_rank_observation_and_native_captures() {
     let view=crate::observe::observe(&r);
     for i in 0..9 {assert_eq!(cell(&view,300.+i as f64).superscript,(i%3+1).to_string());}
     for i in 0..10 {assert_eq!(cell(&view,400.+i as f64).superscript,(i+1).to_string());}
-    assert_eq!(cell(&view,409.).subscript,"a");
+    assert!(cell(&view,409.).subscript.is_empty());
     // Dream-only actors are tested by the rank unit mapping; explicitly compose
     // their visible presentation here for layout without changing world visibility.
     let mut view=view;

@@ -116,7 +116,7 @@ pub fn observe(run:&Run,o:Option<&vision::TerrainObservation>,creatures:&[Creatu
     // per-cell plane tag. Omit uncertain geometry rather than mix their walls.
     if corpse_core::dreamwalking::active(run)
         ||creatures.iter().any(|c|run.actors_at(run.depth).iter().find(|a|a.id==c.id)
-            .is_some_and(|a|a.perfect.value_or(false)
+            .is_some_and(|a|corpse_core::abilities::legacy_perfect_ally(run, a)
                 &&!corpse_core::dreamwalking::same_plane(run,&run.player,a))) {return Vec::new();}
     // Moving player light cannot be reconstructed from the detached field. It
     // does not invalidate a known special sense which ignores illumination.

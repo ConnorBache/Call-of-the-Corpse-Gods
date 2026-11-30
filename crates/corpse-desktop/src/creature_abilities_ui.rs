@@ -1262,7 +1262,7 @@ fn text(r: &Run, a: &Actor, compact: bool) -> String {
                 .into(),
             );
         }
-        if a.perfect.value_or(false) && a.order.as_ref().is_some_and(|s| s == "p") && actions {
+        if corpse_core::abilities::legacy_perfect_ally(r, a) && a.order.as_ref().is_some_and(|s| s == "p") && actions {
             parts.push(
                 if compact {
                     "Cannot use special actions while rallied."

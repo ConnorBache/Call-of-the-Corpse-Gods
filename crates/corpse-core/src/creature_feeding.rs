@@ -76,7 +76,7 @@ fn autonomous(r: &Run, a: &Actor) -> bool {
         || a.last_seen.as_ref().is_some() || crate::travel::has_ally_stair_follow(a)
         || a.conditions.get(INTERRUPTED).is_some_and(|t| *t >= r.tick) { return false; }
     if a.state == "ally" {
-        !(a.perfect.value_or(false) && a.order.as_ref().is_some_and(|s|s=="p"))
+        !(crate::abilities::legacy_perfect_ally(r, a) && a.order.as_ref().is_some_and(|s|s=="p"))
             && !crate::ai::should_wake_ally(r,a)
     } else { a.state == "wandering" }
 }

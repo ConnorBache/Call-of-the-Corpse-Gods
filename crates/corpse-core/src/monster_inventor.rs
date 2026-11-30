@@ -79,7 +79,7 @@ pub fn turn(
     if crate::ai::sleeping(&a) {
         return Ok(true);
     }
-    if a.state == "ally" && a.perfect.value_or(false) && a.order.as_ref().is_some_and(|s| s == "p")
+    if a.state == "ally" && crate::abilities::legacy_perfect_ally(r, &a) && a.order.as_ref().is_some_and(|s| s == "p")
     {
         return Ok(false);
     }

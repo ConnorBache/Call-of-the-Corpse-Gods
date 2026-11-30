@@ -408,7 +408,7 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
             else if lo == hi { format!("{hi} HP") } else { format!("{}–{hi} HP", lo.trim_end_matches('%')) };
         rows.push(format!("Damaging hits add {addition} as Bleeding over {}t (stacks).", duration(3.)));
     }
-    if a.perfect.value_or(false) && a.order.as_ref().is_some_and(|s| s=="p") {
+    if corpse_core::abilities::legacy_perfect_ally(r, a) && a.order.as_ref().is_some_and(|s| s=="p") {
         rows.push("Rallied: special actions paused.".into());
     }
     rows.dedup();

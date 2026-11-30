@@ -223,8 +223,8 @@
     "id": "numo-implant-thought",
     "godId": 3,
     "name": "Implant Thought",
-    "description": "Spend 30 energy and your action. Enemy becomes a perfect ally for 5 rounds.",
-    "effectSummary": "can temporarily turn a foe into a perfect ally",
+    "description": "Spend 30 energy and your action. Enemy becomes an ally for 5 rounds.",
+    "effectSummary": "can temporarily turn a foe into an ally",
     "flags": [
       "target",
       "action"
@@ -262,8 +262,8 @@
     "id": "numo-mind-slave",
     "godId": 3,
     "name": "Mind Slave",
-    "description": "Spend 100 energy. Target enemy with 20% health or less becomes a perfect ally.",
-    "effectSummary": "can permanently turn a critically wounded foe into a perfect ally",
+    "description": "Spend 100 energy. Target enemy with 20% health or less becomes an ally.",
+    "effectSummary": "can permanently turn a critically wounded foe into an ally",
     "flags": [
       "target"
     ],
@@ -777,8 +777,8 @@
     "id": "kative-mini-me",
     "godId": 10,
     "name": "Mini-Me",
-    "description": "Activate for 30 energy to create the level 1 version of you with the same equipment, but none of the equipment is enchanted or enhanced. This version of you is a perfect ally. Deactivating kills this creature.",
-    "effectSummary": "can create a perfect ally based on its original form and equipment",
+    "description": "Activate for 30 energy to create the level 1 version of you with the same equipment, but none of the equipment is enchanted or enhanced. This version of you is an ally. Deactivating kills this creature.",
+    "effectSummary": "can create an ally based on its original form and equipment",
     "flags": [
       "toggle"
     ],

@@ -211,7 +211,7 @@ pub fn origins(r: &Run) -> Vec<&Actor> {
 fn viewpoints(r: &Run) -> Vec<&Actor> {
     let mut out = origins(r);
     out.extend(r.actors_at(r.depth).iter().filter(|a| {
-        a.perfect.value_or(false) && !a.dead.value_or(false) && condition(a, "halfHereClone") != 1.0
+        crate::abilities::legacy_perfect_ally(r, a) && !a.dead.value_or(false) && condition(a, "halfHereClone") != 1.0
     }));
     out
 }
@@ -474,7 +474,7 @@ fn telepathic_for_owner(r: &Run, p: &Actor, target: &Actor, origins: &[&Actor]) 
     }
     (r.simulation_revision.value_or(29.)>=52. && p.id==r.player.id && target.hp>0.
         && crate::borge::is_marked_target(r,target) && crate::dreamwalking::same_plane(r,p,target))
-        || (p.id==r.player.id && target.perfect.value_or(false))
+        || (p.id==r.player.id && crate::abilities::legacy_perfect_ally(r, target))
         || origins.iter().any(|o| condition(o, "telepathic") > 0.0)
         || (!crate::river_on_stone::current(r) && condition(p, "cameTurns") > 0.0 && condition(p, "cameTarget") == target.id)
         || (has(p, "numo-mind-read")
@@ -547,7 +547,7 @@ pub fn directly_visible_actor(r: &Run, a: &Actor) -> bool {
     {
         return false;
     }
-    if a.perfect.value_or(false) && !a.dead.value_or(false) {
+    if crate::abilities::legacy_perfect_ally(r, a) && !a.dead.value_or(false) {
         return true;
     }
     actor_chance(r, &r.player, a, observer_perception(r,&r.player)) >= 50.0
@@ -612,7 +612,7 @@ impl<'a> VisibilityProjection<'a> {
         if crate::dreamwalking::is_nightmare(a)||!r.floor().is_some_and(|f|bounds(f,point(a))){return false}
         if !self.views.iter().any(|o|tile_chance_projected(r,o,point(a),self.lighting(),self.geometry())>5.)
             ||condition(a,"invisible")>0.{return false}
-        if a.perfect.value_or(false)&&!a.dead.value_or(false){return true}
+        if crate::abilities::legacy_perfect_ally(r, a)&&!a.dead.value_or(false){return true}
         self.actor_chance(&r.player,a)>=50.||self.views.iter().any(|o|o.id!=r.player.id&&self.actor_chance(o,a)>=50.)
     }
     /// O(telepathic + telepathic_area + P*(P+B+F)); preserves special reveal,
@@ -740,7 +740,7 @@ pub fn native_terrain_visibility(r: &Run) -> Vec<bool> {
     let sensed: Vec<_> = r.actors_at(r.depth).iter()
         .filter(|a| crate::dreamwalking::contact_plane(r, a)
             && if native_origins.is_empty() {
-                a.perfect.value_or(false) && !a.dead.value_or(false)
+                crate::abilities::legacy_perfect_ally(r, a) && !a.dead.value_or(false)
             } else {
                 telepathic_from_origins(r, a, &native_origins)
             })
