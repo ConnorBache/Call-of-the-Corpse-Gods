@@ -320,6 +320,10 @@ fn actor_cell_presented(profile:&crate::appearance_profile::Profile,run:&Run,a:&
     // Death retains the saved actor identity, including individual color variants.
     // The separate corpse X carries death status; no generic corpse palette.
     let mut fg = hex(&a.color);
+    if !player && !dead && a.conditions.get("miniMe") == Some(&1.) {
+        glyph = "@".into();
+        fg = crate::ability_ui::god_color(10);
+    }
     if run.simulation_revision.value_or(29.) < 50. && kind == "blorb" && ["o", "B", "¤", "a"].contains(&glyph.as_str()) {
         glyph = "a".into();
     }
@@ -1099,6 +1103,21 @@ mod tests {
         assert_eq!(creature.glyph, "(≬)");
         assert!(c.heartless);
         assert!(c.superscript.is_empty());
+    }
+    #[test]
+    fn mini_me_uses_orange_avatar_ink_without_changing_the_player() {
+        let mut run = crate::non_euclidean_ui::tests::scene();
+        run.simulation_revision = 52.0.into();
+        run.player.glyph = "@".into();
+        let mini = corpse_core::mini_me::preview(&run, 9., 10.);
+        assert!(corpse_core::vision::directly_visible_actor(&run, &mini));
+        let original_color = mini.color.clone();
+        let player_before = actor_cell(&run, &run.player, 79, &[], true);
+        let cell = actor_cell(&run, &mini, 79, &[], false);
+        assert_eq!((cell.glyph.as_str(), cell.fg), ("@", [255, 155, 56]));
+        assert_eq!(cell.entity_ink.unwrap().color, [255, 155, 56]);
+        assert_ne!(player_before.fg, cell.fg);
+        assert_eq!(mini.color, original_color);
     }
     #[test]
     fn normal_allies_have_no_order_annotations() {
