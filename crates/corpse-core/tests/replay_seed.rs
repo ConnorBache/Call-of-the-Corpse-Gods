@@ -39,6 +39,7 @@ fn record(seed: &str, mode: &str) -> ReplayRecord {
         soul_stone_from: Field::Missing,
         loot_redesign_birth: Field::Missing,
         encounter_cycle_birth: Field::Missing,
+        encounter_density_birth: Field::Missing,
         apollyon_route_birth: Field::Missing,
         enemy_energy_v1: Field::Missing,
         hemomancer_split_birth: Field::Missing,

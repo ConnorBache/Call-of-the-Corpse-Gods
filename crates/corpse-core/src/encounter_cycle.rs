@@ -24,7 +24,28 @@ pub struct Roster { pub version: u32, pub entries: Vec<Entry> }
 pub fn current(r: &Run) -> bool {
     r.simulation_revision.value_or(29.) == 52. && r.encounter_cycle_birth == Field::Value(true)
 }
+pub(crate) fn density_enabled(r: &Run) -> bool {
+    current(r) && crate::apollyon::current(r) && r.encounter_density_birth == Field::Value(true)
+}
+pub(crate) fn population_target(floor: u32) -> usize {
+    match floor {
+        1..=3 => 8,
+        4..=11 => floor as usize + 8,
+        12..=20 => 20,
+        21..=29 => 30,
+        _ => 35,
+    }
+}
+pub(crate) fn counted_monster(a: &Actor) -> bool {
+    a.hp > 0. && !a.dead.value_or(false) && !crate::dreamwalking::is_nightmare(a)
+        && !crate::ahvamitt::is_actor(a)
+        && a.creature_kind.as_ref().is_none_or(|kind| kind != "sphinx")
+        && a.name != "Sphinx"
+}
 pub(crate) fn validate(r: &Run) -> Result<(), String> {
+    if !r.encounter_density_birth.is_missing() && !density_enabled(r) {
+        return Err("Invalid encounter density birth policy".into());
+    }
     if !r.encounter_cycle_birth.is_missing() && (!current(r) || !crate::fast_mode::compressed(r)) {
         return Err("Invalid encounter cycle birth policy".into());
     }
@@ -111,10 +132,22 @@ pub(crate) struct CyclePlan {
     rewards: Vec<f64>,
 }
 /// On a new floor: O(R + S*R + machine-plan + habitat), O(R+S+map) scratch.
-pub(crate) fn plan(r: &Run, f: &Floor) -> Result<CyclePlan,String> {
+pub(crate) fn plan(r: &Run, f: &Floor, scripted_hint: Option<usize>) -> Result<CyclePlan,String> {
     let entries=roster().as_ref().map_err(Clone::clone)?;
     let floor=crate::fast_mode::display_depth(r,f.depth) as u32;
-    let (water,mut banshee)=population::cycle_candidates(f,52.)?;
+    let (water,mut banshee,machines)=population::cycle_candidates(f,52.)?;
+    let limited = density_enabled(r);
+    let mut remaining = if limited {
+        // Count reserved living setup occupants, bosses and the fixed nest population.
+        // The first attempt cannot know the precise Verdania or optional Corn chamber count.
+        let fixed = machines + usize::from(floor == 20)
+            + usize::from(f.godbeast_event.as_ref().is_some_and(|e| e.kind == "Zillennia"))
+            + f.pocket_biomes.as_ref().into_iter().flatten()
+                .filter(|b| b.theme == "saidribee-nest").map(|b| 1 + b.inhabitants.len()).sum::<usize>();
+        let guard = usize::from(!r.veridian_sap_harvested.value_or(false)
+            && f.godbeast_event.as_ref().is_some_and(|e| e.kind == "Veridian")) * 3;
+        population_target(floor).saturating_sub(scripted_hint.unwrap_or(fixed + guard))
+    } else { 0 };
     let mut rng=population::population_random(&format!("{}:floor:{}:encounter-cycle",r.seed,f.depth));
     let mut hordes=Vec::new();
     let mut rewards=Vec::new();
@@ -132,14 +165,29 @@ pub(crate) fn plan(r: &Run, f: &Floor) -> Result<CyclePlan,String> {
         let payout=entries.iter().filter(|e|e.entry.tier_on(debut)==Some(1))
             .map(|e|e.reward).fold(p.reward,f64::max);
         add(p,payout,true);
+        remaining = remaining.saturating_sub(p.entry.members.len());
     }
-    for n in 0..SLOTS {
-        let pool=&active[(floor as usize + n) % active.len()];
-        let payout=pool.iter().map(|e|e.reward).fold(0.,f64::max);
-        let legal:Vec<_>=pool.iter().filter(|e|(!e.wet || water) && banshee+e.banshees<=1).collect();
-        let chosen=legal[rng.integer(0,legal.len() as i32-1) as usize];
-        banshee+=chosen.banshees;
+    let mut n = 0;
+    while if limited { remaining > 0 } else { n < SLOTS } {
+        // Rotate tiers as before. A full pack must fit the remaining individual
+        // quota; skip to another tier only when no recipe fits the current one.
+        let mut picked = None;
+        for advance in 0..active.len() {
+            let pool = &active[(floor as usize + n + advance) % active.len()];
+            let legal: Vec<_> = pool.iter().filter(|e| (!e.wet || water) && banshee + e.banshees <= 1
+                && (!limited || e.entry.members.len() <= remaining)).collect();
+            if !legal.is_empty() {
+                let prize = pool.iter().map(|e|e.reward).fold(0.,f64::max);
+                let chosen = legal[rng.integer(0, legal.len() as i32 - 1) as usize];
+                picked = Some((chosen, prize, advance));
+                break;
+            }
+        }
+        let Some((chosen, payout, advance)) = picked else { break };
+        banshee += chosen.banshees;
+        remaining = remaining.saturating_sub(chosen.entry.members.len());
         add(chosen,payout,false);
+        n += advance + 1;
     }
     Ok(CyclePlan{plan:HordePlan{hordes},rewards})
 }
@@ -191,10 +239,13 @@ mod tests {
     }
     #[test]
     fn encounter_cycle_draft_validates_rewards_and_second_floor_generation() {
-        let r=crate::startup::create_avatar_run("0-5-11:encounter-cycle-start").unwrap();
+        let live=crate::startup::create_avatar_run("0-5-11:encounter-cycle-start").unwrap();
+        let mut legacy=crate::replay::ReplayRecord::from_run(&live);
+        legacy.encounter_density_birth=Field::Missing;
+        let r=crate::replay::ReplaySession::create(legacy,false).unwrap().engine.run;
         assert!(current(&r));
         for f in &r.floors {
-            let p=plan(&r,f).unwrap();
+            let p=plan(&r,f,None).unwrap();
             assert_eq!(p.plan.hordes.len(),SLOTS);
             let records: Vec<_>=f.encounters.as_ref().unwrap().iter()
                 .filter(|e|e.kind.as_ref().is_some_and(|k| k=="horde")).collect();
@@ -213,15 +264,62 @@ mod tests {
         }
     }
     #[test]
-    #[ignore = "full route generation and encounter-slot census"]
+    fn encounter_density_new_birth_and_seed_roundtrip() {
+        let seed = "0-5-11:density-test";
+        let r = crate::startup::create_avatar_run(seed).unwrap();
+        assert!(density_enabled(&r));
+        let record = crate::replay::ReplayRecord::from_run(&r);
+        let replay = crate::replay::ReplaySession::create(record, false).unwrap();
+        for f in &r.floors {
+            assert_eq!(r.actors_at(f.depth), replay.engine.run.actors_at(f.depth));
+        }
+        for (seed, limit) in [(seed,4), ("2-3-9:density-habitat",3), ("1-7-10:density-openings",3)] {
+            let mut r = crate::startup::create_avatar_run(seed).unwrap();
+            crate::startup::ensure_floors(&mut r, limit).unwrap();
+            for f in &r.floors {
+                let actors = r.actors_at(f.depth);
+                let count = actors.iter().filter(|a| counted_monster(a)).count();
+                assert_eq!(count, population_target(f.depth as u32), "seed {seed}, floor {}", f.depth);
+                let mut seen = std::collections::HashSet::new();
+                for record in f.encounters.as_ref().unwrap().iter().filter(|e|
+                    e.kind.as_ref().is_some_and(|k| k == "horde")) {
+                    let members: Vec<_> = record.actor_ids.iter().map(|id| {
+                        assert!(seen.insert(id.to_bits()));
+                        actors.iter().find(|a| a.id == *id).unwrap()
+                    }).collect();
+                    assert!(!members.is_empty());
+                    let mut hearts = 0.;
+                    for a in &members {
+                        if !a.heartless.value_or(false) {
+                            let mut heart = crate::inventory::heart_for_revision(a, 1., 52.).unwrap();
+                            apply_heart_reward(&r, a, &mut heart);
+                            hearts += heart.exp.value_or(0.);
+                        }
+                    }
+                    assert!(hearts > 0.);
+                }
+            }
+        }
+        assert_eq!((population_target(11), population_target(12), population_target(20),
+            population_target(21), population_target(29), population_target(30), population_target(40)),
+            (19,20,20,30,30,35,35));
+    }
+    #[test]
+    #[ignore = "full route generation and individual population census"]
     fn encounter_cycle_full_roster_census() {
         let mut r=crate::startup::create_avatar_run("0-5-11:encounter-cycle-census").unwrap();
         crate::startup::ensure_floors(&mut r,40).unwrap();
         assert_eq!(r.floors.len(),40);
         for f in &r.floors {
             let floor=crate::fast_mode::display_depth(&r,f.depth) as u32;
-            assert_eq!(f.encounters.as_ref().unwrap().iter().filter(|e|
-                e.kind.as_ref().is_some_and(|k|k=="horde")).count(), SLOTS+usize::from(floor%5==4));
+            let observed = r.actors_at(f.depth).iter().filter(|a| counted_monster(a)).count();
+            eprintln!("encounter population floor={floor} target={} actual={observed}", population_target(floor));
+            assert_eq!(observed, population_target(floor), "floor {floor}");
+            if floor % 5 == 4 {
+                let boss = roster().as_ref().unwrap().iter().find(|e| e.entry.miniboss_on(floor)).unwrap();
+                assert!(r.actors_at(f.depth).iter().any(|a| a.creature_kind.as_ref() == Some(&boss.entry.members[0])),
+                    "missing debut miniboss on floor {floor}");
+            }
         }
     }
 }

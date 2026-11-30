@@ -73,6 +73,8 @@ pub struct ReplayRecord {
     pub loot_redesign_birth: Field<bool>,
     #[serde(rename = "encounterCycleBirth", default, skip_serializing_if = "Field::is_missing")]
     pub encounter_cycle_birth: Field<bool>,
+    #[serde(rename = "encounterDensityBirth", default, skip_serializing_if = "Field::is_missing")]
+    pub encounter_density_birth: Field<bool>,
     #[serde(rename = "apollyonRouteBirth", default, skip_serializing_if = "Field::is_missing")]
     pub apollyon_route_birth: Field<bool>,
     #[serde(rename = "enemyEnergyV1", default, skip_serializing_if = "Field::is_missing")]
@@ -209,6 +211,7 @@ impl ReplayRecord {
             combat_pack_rules_from: run.combat_pack_rules_from.clone(),
             loot_redesign_birth: run.loot_redesign_birth.clone(),
             encounter_cycle_birth: run.encounter_cycle_birth.clone(),
+            encounter_density_birth: run.encounter_density_birth.clone(),
             apollyon_route_birth: run.apollyon_route_birth.clone(),
             enemy_energy_v1: run.enemy_energy_v1.clone(),
             hemomancer_split_birth: run.hemomancer_split_birth.clone(),
@@ -483,6 +486,10 @@ impl ReplayRecord {
             && self.simulation_revision.as_ref()==Some(&52.) && self.compressed_depths.value_or(false)
             && self.loot_redesign_birth==Field::Value(true) && self.encounter_cycle_birth==Field::Value(true)) {
             return Err(StorageError("Invalid Apollyon route birth policy".into()));
+        }
+        if !self.encounter_density_birth.is_missing() && !(self.encounter_density_birth == Field::Value(true)
+            && self.apollyon_route_birth == Field::Value(true) && self.encounter_cycle_birth == Field::Value(true)) {
+            return Err(StorageError("Invalid encounter density birth policy".into()));
         }
         if !self.encounter_cycle_birth.is_missing() && !(self.encounter_cycle_birth == Field::Value(true)
             && self.simulation_revision.value_or(29.) == 52. && self.compressed_depths.value_or(false)) {
@@ -821,7 +828,7 @@ impl ReplaySession {
 fn create_initial(record: &ReplayRecord) -> Result<Run, String> {
     // A live zero-command upgrade did not generate its starting floors with shards.
     let birth = if record.phantasmii_birth_shards.value_or(false) { &record.phantasmii_blessings_from } else { &Field::Missing };
-    if record.compressed_depths.value_or(false) { return crate::startup::create_avatar_run_replay_policies(&record.seed, &record.amulet_rules_from, &record.potion_rules_from, &record.potion_retirements_from, &record.ring_rules_from, &record.gas_rules_from, &record.future_floor_rules_from, birth, &record.dream_shards_from, &record.avatar_starter_policy, &record.loot_redesign_birth, &record.encounter_cycle_birth, &record.apollyon_route_birth, &record.enemy_energy_v1, &record.hemomancer_split_birth, &record.gasser_cooldown_birth, &record.child_ruin_birth, &record.pale_spitter_plain_birth, &record.screamer_twenty_birth, &record.birther_twins_birth, &record.zillennia_ruin_birth, &record.witch_cooldowns_birth, &record.long_enemy_casts_birth, &record.bombardier_cooldown_birth, &record.greater_chomper_plain_birth, &record.greater_spitter_cooldown_birth, &record.greater_gasser_cooldown_birth, &record.greater_screamer_cooldown_birth, &record.greater_birther_twins_birth, &record.river_drake_jet_birth, &record.tricorn_spells_birth, &record.pentacorn_spells_birth, &record.valta_moonbeam_birth, &record.heptacorn_spells_birth, &record.dragon_flight_cooldown_birth, &record.heartless_summons_birth, &record.no_enemy_energy_birth, &record.strong_power_potions_birth); }
+    if record.compressed_depths.value_or(false) { return crate::startup::create_avatar_run_replay_policies(&record.seed, &record.amulet_rules_from, &record.potion_rules_from, &record.potion_retirements_from, &record.ring_rules_from, &record.gas_rules_from, &record.future_floor_rules_from, birth, &record.dream_shards_from, &record.avatar_starter_policy, &record.loot_redesign_birth, &record.encounter_cycle_birth, &record.apollyon_route_birth, &record.enemy_energy_v1, &record.hemomancer_split_birth, &record.gasser_cooldown_birth, &record.child_ruin_birth, &record.pale_spitter_plain_birth, &record.screamer_twenty_birth, &record.birther_twins_birth, &record.zillennia_ruin_birth, &record.witch_cooldowns_birth, &record.long_enemy_casts_birth, &record.bombardier_cooldown_birth, &record.greater_chomper_plain_birth, &record.greater_spitter_cooldown_birth, &record.greater_gasser_cooldown_birth, &record.greater_screamer_cooldown_birth, &record.greater_birther_twins_birth, &record.river_drake_jet_birth, &record.tricorn_spells_birth, &record.pentacorn_spells_birth, &record.valta_moonbeam_birth, &record.heptacorn_spells_birth, &record.dragon_flight_cooldown_birth, &record.heartless_summons_birth, &record.no_enemy_energy_birth, &record.strong_power_potions_birth, &record.encounter_density_birth); }
     if record.fast_mode.value_or(false) { return crate::startup::create_avatar_run_fast_replay_policies(&record.seed, &record.amulet_rules_from, &record.potion_rules_from, &record.potion_retirements_from, &record.ring_rules_from, &record.gas_rules_from, &record.future_floor_rules_from, birth, &record.dream_shards_from, &record.avatar_starter_policy); }
     if let Some(p) = record.playtest.as_ref() {
         if p.version == 2 {return Err("DEBUG loadout edits are not command-ledger replayable; use the saved session instead.".into());}

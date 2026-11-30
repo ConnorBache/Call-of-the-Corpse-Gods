@@ -2802,3 +2802,17 @@ Gameplay mockup HUD: [track/input/retained paint costs](desktop-complexity.md#ga
 ### R52 shared corpse and item placement
 
 A heart claims the normal item drop before the associated corpse and carrier loot. Corpses and loose items reserve shared cells on the same plane; living bodies do not. Stable nearest-legal placement remains row-major for distance ties, including landings below chasms. Placement is O(sum(V + A + I)) over visited floors for V cells, A actors and I items, plus existing bounded floor generation, actor copy-on-write and fungal-link cleanup. Item and corpse drift share occupancy in O(A + I) additional time and memory per applicable environment tick. Existing stacks from fixed-placement exceptions or prior saves do not move; colliding corpses spread. Replay command boundaries preserve the previous layer behavior until the amendment. Adoption and old snapshot repair scan O(sum(A + I)) plus actual relocation and depth sorting, without consuming gameplay RNG on already generated destinations.
+
+### R52 Apollyon encounter density at run birth
+
+The new-run budget counts individuals, including assigned machine occupants and
+specials, but not dead actors, nonhostile Sphinx/Ahvamitt, or dream Nightmares.
+One ordinary recipe selection checks at most three tier pools with at most **R**
+entries total. There are at most **B** selections (**B** is the individual
+budget, at most 35), with O(R + B·R) planning time and O(R + B) scratch.
+A single floor population attempt retains the existing placement/decoration
+cost **P** and adds O(A) counting for **A** generated actors. A floor runs
+once on a matching scripted census or at most four attempts on the same
+geometry; the outer bounded geometry search remains unchanged. Retry scratch
+includes at most two candidate population snapshots sharing immutable prior
+floors through Arc. This changes no per-tick costs.

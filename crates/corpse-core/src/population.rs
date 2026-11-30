@@ -914,6 +914,13 @@ pub fn populate_hordes_revision(
     plan: Option<&HordePlan>,
     revision: f64,
 ) -> Result<Vec<Actor>, String> {
+    populate_hordes_with_density(seed, next_id, f, ground, plan, revision, false)
+}
+
+pub(crate) fn populate_hordes_with_density(
+    seed: &str, next_id: &mut f64, f: &mut Floor, ground: &[crate::GroundItem],
+    plan: Option<&HordePlan>, revision: f64, density_limited: bool,
+) -> Result<Vec<Actor>, String> {
     if ![29.0, 30.0, 31.0, 32.0, 33.0, 34.0, 35.0, 36.0, 37.0, 38.0, 39.0, 40.0, 41.0, 42.0, 43.0, 44.0, 45.0, 46.0, 50.0, 51.0, 52.0].contains(&revision) { return Err("Unsupported population revision".into()); }
     let (land, water) = habitats(f);
     let blocked = blocked_cells(f);
@@ -944,7 +951,7 @@ pub fn populate_hordes_revision(
         )?;
         &generated
     };
-    if plan.hordes.len() < 2 || plan.hordes.len() > f.tiles.len() {
+    if (!density_limited && plan.hordes.len() < 2) || plan.hordes.len() > f.tiles.len() {
         return Err("An ordinary population plan requires at least two bounded hordes".into());
     }
     for h in &plan.hordes {
@@ -1317,9 +1324,9 @@ pub fn low_end_water_setup_kind(
 }
 
 /// Reuse exactly the same habitat and machine reservations as actual placement.
-pub(crate) fn cycle_candidates(f: &Floor, revision: f64) -> Result<(bool,usize),String> {
+pub(crate) fn cycle_candidates(f: &Floor, revision: f64) -> Result<(bool, usize, usize), String> {
     let (_,water)=habitats(f);
     let machines=plan_machine_spawns_revision(f,&blocked_cells(f),revision)?;
-    Ok((water.len()>=24,machines.groups.iter().flat_map(|g|&g.intents)
-        .filter(|i|i.kind=="banshee").count()))
+    let intents = || machines.groups.iter().flat_map(|g| &g.intents);
+    Ok((water.len() >= 24, intents().filter(|i| i.kind == "banshee").count(), intents().count()))
 }

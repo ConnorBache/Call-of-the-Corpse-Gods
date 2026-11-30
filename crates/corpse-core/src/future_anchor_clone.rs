@@ -86,6 +86,7 @@ fn clone_anchor_state(run:&Run)->Run {
             soul_stone_from: Default::default(),
             loot_redesign_birth: run.loot_redesign_birth.clone(),
             encounter_cycle_birth: run.encounter_cycle_birth.clone(),
+            encounter_density_birth: run.encounter_density_birth.clone(),
             apollyon_route_birth: run.apollyon_route_birth.clone(),
             enemy_energy_v1: run.enemy_energy_v1.clone(),
             hemomancer_split_birth: run.hemomancer_split_birth.clone(),

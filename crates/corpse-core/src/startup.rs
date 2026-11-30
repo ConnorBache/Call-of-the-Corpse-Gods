@@ -109,6 +109,44 @@ pub fn spawn_floor(r: &mut Run, depth: u32) -> Result<(), String> {
     Ok(())
 }
 fn spawn_floor_inner(r: &mut Run, depth: u32) -> Result<(), String> {
+    if !crate::encounter_cycle::density_enabled(r) {
+        return spawn_floor_attempt(r, depth, None).map(|_| ());
+    }
+    // Map setup runs once. Only when procedural specials make their census differ
+    // from the initial hint, retry that same geometry with their actual count.
+    let target = crate::encounter_cycle::population_target(depth);
+    let mut prior_hints = HashSet::new();
+    let mut hint = None;
+    let mut best = None;
+    for _ in 0..4 {
+        let mut draft = r.clone();
+        let ordinary = match spawn_floor_attempt(&mut draft, depth, hint) {
+            Ok(n) => n,
+            Err(error) if best.is_some() && retryable_generation_error(&error) => break,
+            Err(error) => return Err(error),
+        };
+        let actual = draft.actors_at(depth as f64).iter()
+            .filter(|a| crate::encounter_cycle::counted_monster(a)).count();
+        if actual == target {
+            *r = draft;
+            return Ok(());
+        }
+        let scripted = actual.saturating_sub(ordinary);
+        if best.as_ref().is_none_or(|(distance, _)| actual.abs_diff(target) < *distance) {
+            best = Some((actual.abs_diff(target), draft));
+        }
+        if !prior_hints.insert(scripted) { break; }
+        hint = Some(scripted);
+    }
+    // Floors 1–4 have explicit counts. Retry a different geometry rather than
+    // deleting a required fixture occupant. Deeper floors preserve authored
+    // encounters in the rare case a dynamic special changes between attempts.
+    if depth <= 4 { return Err("Opening floor population cannot meet target".into()); }
+    *r = best.expect("first population attempt succeeded").1;
+    Ok(())
+}
+
+fn spawn_floor_attempt(r: &mut Run, depth: u32, scripted_hint: Option<usize>) -> Result<usize, String> {
     let fi = r
         .floors
         .iter()
@@ -125,15 +163,18 @@ fn spawn_floor_inner(r: &mut Run, depth: u32) -> Result<(), String> {
         f.sphinx_room = sphinx.into();
     }
     let cycle_plan = crate::encounter_cycle::current(r)
-        .then(|| crate::encounter_cycle::plan(r,&f)).transpose()?;
-    let mut actors = p::populate_hordes_revision(
+        .then(|| crate::encounter_cycle::plan(r,&f,scripted_hint)).transpose()?;
+    let density_limited = crate::encounter_cycle::density_enabled(r);
+    let mut actors = p::populate_hordes_with_density(
         &seed,
         &mut r.next_id,
         &mut f,
         &ground,
         cycle_plan.as_ref().map(|c| &c.plan),
         r.simulation_revision.value_or(29.0),
+        density_limited,
     )?;
+    let ordinary_count = actors.iter().filter(|a| crate::encounter_cycle::counted_monster(a)).count();
     if let Some(c) = cycle_plan.as_ref() {
         crate::encounter_cycle::apply_rewards(c, &mut actors)?;
     }
@@ -430,7 +471,7 @@ fn spawn_floor_inner(r: &mut Run, depth: u32) -> Result<(), String> {
     crate::zillennia_ground::initialize_floor(r, depth as f64);
     // Initial contact is generation, not activation of an unseen floor's clock.
     crate::mutation_journal::make_mut(&mut r.floors[fi]).dirty = false;
-    Ok(())
+    Ok(ordinary_count)
 }
 
 /// Last acceptance gate after population and every terrain/topology decorator.
@@ -584,6 +625,7 @@ pub(crate) fn new_run_shell_revision_policy(seed: &str, mode: &str, dev: bool, r
         soul_stone_from: crate::Field::Missing,
         loot_redesign_birth: crate::Field::Missing,
         encounter_cycle_birth: crate::Field::Missing,
+        encounter_density_birth: crate::Field::Missing,
         apollyon_route_birth: crate::Field::Missing,
         enemy_energy_v1: crate::Field::Missing,
         hemomancer_split_birth: crate::Field::Missing,
@@ -692,6 +734,7 @@ fn retryable_generation_error(error: &str) -> bool {
             "No legal space for generated loot",
             "No legal space for required arrows",
             "No space for complete horde",
+            "Opening floor population cannot meet target",
             "No safe inventor mech location",
             "Required setup creature cannot occupy coordinate",
             "Required machine reservation occupied",
@@ -846,22 +889,23 @@ fn finish_new_run(mut r: Run, revision: f64) -> Result<Run, String> {
 /// Authored content coordinates remain internal; route and rewards are explicit.
 /// Historical replays must use their explicit revision/mode constructor instead.
 pub fn create_avatar_run(seed: &str) -> Result<Run, String> {
-    create_avatar_run_live_route(seed,&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into())
+    create_avatar_run_live_route(seed,&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into(),&true.into())
 }
 #[cfg(test)]
 pub(crate) fn create_avatar_run_previous_cycle(seed:&str)->Result<Run,String> {
-    create_avatar_run_live_route(seed,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing)
+    create_avatar_run_live_route(seed,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing)
 }
-fn create_avatar_run_live_route(seed: &str, apollyon_birth:&crate::Field<bool>, enemy_energy_v1:&crate::Field<bool>, hemomancer_split_birth:&crate::Field<bool>, gasser_cooldown_birth:&crate::Field<bool>, child_ruin_birth:&crate::Field<bool>, pale_spitter_plain_birth:&crate::Field<bool>, screamer_twenty_birth:&crate::Field<bool>, birther_twins_birth:&crate::Field<bool>, zillennia_ruin_birth:&crate::Field<bool>, witch_cooldowns_birth:&crate::Field<bool>, long_enemy_casts_birth:&crate::Field<bool>, bombardier_cooldown_birth:&crate::Field<bool>, greater_chomper_plain_birth:&crate::Field<bool>, greater_spitter_cooldown_birth:&crate::Field<bool>, greater_gasser_cooldown_birth:&crate::Field<bool>, greater_screamer_cooldown_birth:&crate::Field<bool>, greater_birther_twins_birth:&crate::Field<bool>, river_drake_jet_birth:&crate::Field<bool>, tricorn_spells_birth:&crate::Field<bool>, pentacorn_spells_birth:&crate::Field<bool>, valta_moonbeam_birth:&crate::Field<bool>, heptacorn_spells_birth:&crate::Field<bool>, dragon_flight_cooldown_birth:&crate::Field<bool>, heartless_summons_birth:&crate::Field<bool>, no_enemy_energy_birth:&crate::Field<bool>, strong_power_potions_birth:&crate::Field<bool>) -> Result<Run, String> {
-    let mut r = create_avatar_run_replay_policies(seed, &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &crate::Field::Value(crate::avatar_starters::LIVE_POLICY), &true.into(), &true.into(), apollyon_birth, enemy_energy_v1, hemomancer_split_birth, gasser_cooldown_birth, child_ruin_birth, pale_spitter_plain_birth, screamer_twenty_birth, birther_twins_birth, zillennia_ruin_birth, witch_cooldowns_birth, long_enemy_casts_birth, bombardier_cooldown_birth, greater_chomper_plain_birth, greater_spitter_cooldown_birth, greater_gasser_cooldown_birth, greater_screamer_cooldown_birth, greater_birther_twins_birth, river_drake_jet_birth, tricorn_spells_birth, pentacorn_spells_birth, valta_moonbeam_birth, heptacorn_spells_birth, dragon_flight_cooldown_birth, heartless_summons_birth, no_enemy_energy_birth, strong_power_potions_birth)?;
+fn create_avatar_run_live_route(seed: &str, apollyon_birth:&crate::Field<bool>, enemy_energy_v1:&crate::Field<bool>, hemomancer_split_birth:&crate::Field<bool>, gasser_cooldown_birth:&crate::Field<bool>, child_ruin_birth:&crate::Field<bool>, pale_spitter_plain_birth:&crate::Field<bool>, screamer_twenty_birth:&crate::Field<bool>, birther_twins_birth:&crate::Field<bool>, zillennia_ruin_birth:&crate::Field<bool>, witch_cooldowns_birth:&crate::Field<bool>, long_enemy_casts_birth:&crate::Field<bool>, bombardier_cooldown_birth:&crate::Field<bool>, greater_chomper_plain_birth:&crate::Field<bool>, greater_spitter_cooldown_birth:&crate::Field<bool>, greater_gasser_cooldown_birth:&crate::Field<bool>, greater_screamer_cooldown_birth:&crate::Field<bool>, greater_birther_twins_birth:&crate::Field<bool>, river_drake_jet_birth:&crate::Field<bool>, tricorn_spells_birth:&crate::Field<bool>, pentacorn_spells_birth:&crate::Field<bool>, valta_moonbeam_birth:&crate::Field<bool>, heptacorn_spells_birth:&crate::Field<bool>, dragon_flight_cooldown_birth:&crate::Field<bool>, heartless_summons_birth:&crate::Field<bool>, no_enemy_energy_birth:&crate::Field<bool>, strong_power_potions_birth:&crate::Field<bool>, encounter_density_birth:&crate::Field<bool>) -> Result<Run, String> {
+    let mut r = create_avatar_run_replay_policies(seed, &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &crate::Field::Value(crate::avatar_starters::LIVE_POLICY), &true.into(), &true.into(), apollyon_birth, enemy_energy_v1, hemomancer_split_birth, gasser_cooldown_birth, child_ruin_birth, pale_spitter_plain_birth, screamer_twenty_birth, birther_twins_birth, zillennia_ruin_birth, witch_cooldowns_birth, long_enemy_casts_birth, bombardier_cooldown_birth, greater_chomper_plain_birth, greater_spitter_cooldown_birth, greater_gasser_cooldown_birth, greater_screamer_cooldown_birth, greater_birther_twins_birth, river_drake_jet_birth, tricorn_spells_birth, pentacorn_spells_birth, valta_moonbeam_birth, heptacorn_spells_birth, dragon_flight_cooldown_birth, heartless_summons_birth, no_enemy_energy_birth, strong_power_potions_birth, encounter_density_birth)?;
     crate::combat_pack_rules::admit(&mut r)?;
     r.soul_stone_from = 0usize.into();
     Ok(r)
 }
-pub(crate) fn create_avatar_run_replay_policies(seed: &str, policy: &crate::Field<usize>, potion_policy: &crate::Field<usize>, retirement_policy: &crate::Field<usize>, ring_policy: &crate::Field<usize>, gas_policy: &crate::Field<usize>, future_policy: &crate::Field<usize>, phantasmii_policy: &crate::Field<usize>, dream_shards_policy: &crate::Field<usize>, starter_policy: &crate::Field<u8>, loot_birth: &crate::Field<bool>, encounter_birth: &crate::Field<bool>, apollyon_birth: &crate::Field<bool>, enemy_energy_v1:&crate::Field<bool>, hemomancer_split_birth:&crate::Field<bool>, gasser_cooldown_birth:&crate::Field<bool>, child_ruin_birth:&crate::Field<bool>, pale_spitter_plain_birth:&crate::Field<bool>, screamer_twenty_birth:&crate::Field<bool>, birther_twins_birth:&crate::Field<bool>, zillennia_ruin_birth:&crate::Field<bool>, witch_cooldowns_birth:&crate::Field<bool>, long_enemy_casts_birth:&crate::Field<bool>, bombardier_cooldown_birth:&crate::Field<bool>, greater_chomper_plain_birth:&crate::Field<bool>, greater_spitter_cooldown_birth:&crate::Field<bool>, greater_gasser_cooldown_birth:&crate::Field<bool>, greater_screamer_cooldown_birth:&crate::Field<bool>, greater_birther_twins_birth:&crate::Field<bool>, river_drake_jet_birth:&crate::Field<bool>, tricorn_spells_birth:&crate::Field<bool>, pentacorn_spells_birth:&crate::Field<bool>, valta_moonbeam_birth:&crate::Field<bool>, heptacorn_spells_birth:&crate::Field<bool>, dragon_flight_cooldown_birth:&crate::Field<bool>, heartless_summons_birth:&crate::Field<bool>, no_enemy_energy_birth:&crate::Field<bool>, strong_power_potions_birth:&crate::Field<bool>) -> Result<Run, String> {
+pub(crate) fn create_avatar_run_replay_policies(seed: &str, policy: &crate::Field<usize>, potion_policy: &crate::Field<usize>, retirement_policy: &crate::Field<usize>, ring_policy: &crate::Field<usize>, gas_policy: &crate::Field<usize>, future_policy: &crate::Field<usize>, phantasmii_policy: &crate::Field<usize>, dream_shards_policy: &crate::Field<usize>, starter_policy: &crate::Field<u8>, loot_birth: &crate::Field<bool>, encounter_birth: &crate::Field<bool>, apollyon_birth: &crate::Field<bool>, enemy_energy_v1:&crate::Field<bool>, hemomancer_split_birth:&crate::Field<bool>, gasser_cooldown_birth:&crate::Field<bool>, child_ruin_birth:&crate::Field<bool>, pale_spitter_plain_birth:&crate::Field<bool>, screamer_twenty_birth:&crate::Field<bool>, birther_twins_birth:&crate::Field<bool>, zillennia_ruin_birth:&crate::Field<bool>, witch_cooldowns_birth:&crate::Field<bool>, long_enemy_casts_birth:&crate::Field<bool>, bombardier_cooldown_birth:&crate::Field<bool>, greater_chomper_plain_birth:&crate::Field<bool>, greater_spitter_cooldown_birth:&crate::Field<bool>, greater_gasser_cooldown_birth:&crate::Field<bool>, greater_screamer_cooldown_birth:&crate::Field<bool>, greater_birther_twins_birth:&crate::Field<bool>, river_drake_jet_birth:&crate::Field<bool>, tricorn_spells_birth:&crate::Field<bool>, pentacorn_spells_birth:&crate::Field<bool>, valta_moonbeam_birth:&crate::Field<bool>, heptacorn_spells_birth:&crate::Field<bool>, dragon_flight_cooldown_birth:&crate::Field<bool>, heartless_summons_birth:&crate::Field<bool>, no_enemy_energy_birth:&crate::Field<bool>, strong_power_potions_birth:&crate::Field<bool>, encounter_density_birth:&crate::Field<bool>) -> Result<Run, String> {
     let mut r = new_run_shell_revision_policy(seed, "Avatar", false, 52., starter_policy)?;
     r.loot_redesign_birth = loot_birth.clone();
     r.encounter_cycle_birth = encounter_birth.clone();
+    r.encounter_density_birth = encounter_density_birth.clone();
     r.apollyon_route_birth = apollyon_birth.clone();
     r.enemy_energy_v1 = enemy_energy_v1.clone();
     r.hemomancer_split_birth = hemomancer_split_birth.clone();
