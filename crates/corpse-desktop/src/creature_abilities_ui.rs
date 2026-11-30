@@ -275,9 +275,12 @@ fn birth(a: &Actor, id: &str, detailed: bool) -> String {
         if one { "a Jackal" } else { "two Jackals" }.into()
     }
 }
-fn compact_enemy(a: &Actor, e: &Enemy) -> String {
+fn compact_enemy(r: &Run, a: &Actor, e: &Enemy) -> String {
     let id = e.id.as_str();
     let mut effect = e.compact.as_ref().unwrap_or(&e.description).clone();
+    if id == "enemy:beast:detonate" && corpse_core::enemy_energy::has_no_pool(r,a) {
+        effect = "Detonates within 5 tiles".into();
+    }
     match id {
         "enemy:pale:birth" | "enemy:pale:double-birth" => {
             effect = format!("Summons {}", birth(a, id, false))
@@ -319,7 +322,7 @@ fn compact_enemy(a: &Actor, e: &Enemy) -> String {
     } else {
         e.cost
     };
-    if cost > 0. || id == "enemy:beast:detonate" {
+    if !corpse_core::enemy_energy::has_no_pool(r,a) && (cost > 0. || id == "enemy:beast:detonate") {
         effect += &format!(
             " ({cost} NRG{})",
             if id == "enemy:beast:detonate" {
@@ -357,6 +360,9 @@ fn detailed_enemy(r: &Run, a: &Actor, e: &Enemy) -> String {
     let id = e.id.as_str();
     let mut effect = e.description.clone();
     let mut limits = Vec::<String>::new();
+    if id == "enemy:beast:detonate" && corpse_core::enemy_energy::has_no_pool(r,a) {
+        effect = "Detonates within 5 tiles".into();
+    }
     match id {
         "enemy:pale:breath-boost" => {
             if let Some(turns) = corpse_core::enemy_traits::forceful_exhalation_cooldown(r, a) {
@@ -629,7 +635,7 @@ fn detailed_enemy(r: &Run, a: &Actor, e: &Enemy) -> String {
     } else {
         e.cost
     };
-    if !charged && (cost > 0. || id == "enemy:beast:detonate") {
+    if !charged && !corpse_core::enemy_energy::has_no_pool(r,a) && (cost > 0. || id == "enemy:beast:detonate") {
         effect += &format!(" ({cost} NRG)");
         if id == "enemy:beast:detonate" {
             limits.push("spends all current energy".into());
@@ -1156,7 +1162,7 @@ fn text(r: &Run, a: &Actor, compact: bool) -> String {
                 if id == "enemy:beast:banshee" && corpse_core::banshee_rules::current(r) {
                     "Shrieks across the floor. In line of sight: 100 + half current HP, ignoring armor.".into()
                 } else {
-                    compact_enemy(source, e)
+                    compact_enemy(r, source, e)
                 }
             } else {
                 detailed_enemy(r, source, e)
@@ -1319,6 +1325,10 @@ pub fn describe(r: &Run, a: &Actor) -> (String, String) {
             if !compact.is_empty() {compact.push(' ');} compact.push_str(short);
             if !details.is_empty() {details.push(' ');} details.push_str(long);
         }
+    }
+    if corpse_core::enemy_energy::has_no_pool(r, a) {
+        compact = crate::monster_status_ui::without_enemy_costs(&compact);
+        details = crate::monster_status_ui::without_enemy_costs(&details);
     }
     (crate::ability_ui::display_text(&compact).into_owned(), crate::ability_ui::display_text(&details).into_owned())
 }

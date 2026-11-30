@@ -375,6 +375,7 @@ pub fn tick_fish(r: &mut Run) -> Result<(), String> {
         r.simulation_revision.value_or(29.0),
     );
     if crate::saidribee_queen::heartless_summons_enabled(r) { actor.heartless = true.into(); }
+    crate::enemy_energy::initialize(r, &mut actor);
     r.actors_at_mut(r.depth).push(actor.clone());
     let f = r.floor_mut().unwrap();
     let e = f.godbeast_event.as_mut().unwrap();

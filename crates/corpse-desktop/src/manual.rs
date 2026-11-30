@@ -119,6 +119,7 @@ pub struct Manual {
     pub heptacorn_spells: bool,
     pub dragon_flight_cooldown: bool,
     pub heartless_summons: bool,
+    pub no_enemy_energy: bool,
     pub plain_spitter: bool,
     pub screamer_twenty: bool,
     pub birther_twins: bool,
@@ -173,6 +174,7 @@ impl Manual {
             heptacorn_spells: true,
             dragon_flight_cooldown: true,
             heartless_summons: true,
+            no_enemy_energy: true,
             plain_spitter: true,
             screamer_twenty: true,
             birther_twins: true,
@@ -502,6 +504,16 @@ impl Manual {
             displayed_entry.ordinary_depths=compressed_ranges(&entry.ordinary_depths);
             displayed_entry.conditional_depths=compressed_ranges(&entry.conditional_depths);
         }
+        if self.no_enemy_energy {
+            for mechanic in &mut displayed_entry.mechanics {
+                mechanic.cost = 0.into();
+                if displayed_entry.id == "bombardier" && mechanic.name == "Reservoir Explosion" {
+                    mechanic.name = "Detonate".into();
+                    let cooldown = corpse_core::monster_bombardier::DETONATE_COOLDOWN;
+                    mechanic.text = format!("{} {cooldown}-turn cooldown.", effect_ranges::BOMBARDIER_BLAST);
+                }
+            }
+        }
         let page=resolve_page(p,&displayed_entry,self.art.as_ref().map(|(_,a)|a));
         let layout=&page.content;
         let title=crate::display_names::present(&entry.name).to_uppercase();
@@ -534,7 +546,8 @@ impl Manual {
         let glyph_ink = crate::color::hex(&entry.color);
         p.rect(ax+aw-32,sy+9,30,28,badge_paper(glyph_ink));
         p.map_identity(&entry.glyph,ax+aw-30,sy+10,26,26,glyph_ink);
-        for (i,(label,value)) in stat_rows(&entry,self.simulation_revision).iter().enumerate() {
+        for (i,(label,value)) in stat_rows(&entry,self.simulation_revision).iter()
+            .filter(|(label,_)| !self.no_enemy_energy || *label != "Energy").enumerate() {
             let cell=aw/if row {8}else{4};
             let x=ax+(if row {i}else{i%4}) as i32*cell;
             let y=sy+45+if row {0}else{(i/4) as i32*59};

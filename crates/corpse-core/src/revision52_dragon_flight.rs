@@ -174,7 +174,7 @@ fn turn_inner(r: &mut Run, id: f64, target: Option<f64>, movement_only: bool, la
         let timed = flight_cooldown_enabled(r);
         if timed && r.tick < condition(&a, FLIGHT_READY) { return Ok(false); }
         if movement_only || !matches!(a.state.as_str(),"hunting"|"ally") || goal.is_none()
-            || engine::flying_in(r,&a) || condition(&a,"slowed")>0. || a.energy<FLIGHT_COST
+            || engine::flying_in(r,&a) || condition(&a,"slowed")>0. || !crate::enemy_energy::affordable(r, &a, FLIGHT_COST)
             || crate::abilities::energy_activation_silenced(r,&a) { return Ok(false); }
         let Some(air_routes) = routes(r,&air,&ground,goal,false) else { return Ok(false); };
         let airborne = air_routes.costs[at];

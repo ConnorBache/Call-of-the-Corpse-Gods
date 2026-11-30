@@ -110,6 +110,7 @@ fn clone_anchor_state(run:&Run)->Run {
             heptacorn_spells_birth: run.heptacorn_spells_birth.clone(),
             dragon_flight_cooldown_birth: run.dragon_flight_cooldown_birth.clone(),
             heartless_summons_birth: run.heartless_summons_birth.clone(),
+            no_enemy_energy_birth: run.no_enemy_energy_birth.clone(),
             apollyon_ending: run.apollyon_ending.clone(),
             beckoning_rules_from: Default::default(),
             riptide_rally_from: Default::default(),

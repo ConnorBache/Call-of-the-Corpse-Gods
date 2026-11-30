@@ -63,6 +63,7 @@ fn record(seed: &str, mode: &str) -> ReplayRecord {
         heptacorn_spells_birth: Field::Missing,
         dragon_flight_cooldown_birth: Field::Missing,
         heartless_summons_birth: Field::Missing,
+        no_enemy_energy_birth: Field::Missing,
         combat_pack_rules_from: Field::Missing,
         river_on_stone_from: Field::Missing,
         potion_retirements_from: Field::Missing,

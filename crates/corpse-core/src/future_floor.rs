@@ -124,6 +124,7 @@ pub fn restore(r:&mut Run)->Result<bool,String>{
     next.heptacorn_spells_birth = r.heptacorn_spells_birth.clone();
     next.dragon_flight_cooldown_birth = r.dragon_flight_cooldown_birth.clone();
     next.heartless_summons_birth = r.heartless_summons_birth.clone();
+    next.no_enemy_energy_birth = r.no_enemy_energy_birth.clone();
     next.apollyon_ending=r.apollyon_ending.clone();
     next.beckoning_rules_from=r.beckoning_rules_from.clone();
     next.riptide_rally_from=r.riptide_rally_from.clone();

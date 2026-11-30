@@ -4431,9 +4431,10 @@ fn choose_commitment(r: &mut Run, id: f64) -> Result<(), EngineError> {
 pub fn enemy_spend(r: &mut Run, id: f64, cost: f64) -> bool {
     let id = crate::half_here::owner_id(r, actor(r, id).unwrap());
     let a = actor(r, id).unwrap().clone();
-    if crate::abilities::energy_activation_silenced(r, &a) || a.energy < cost {
+    if crate::abilities::energy_activation_silenced(r, &a) || !crate::enemy_energy::affordable(r, &a, cost) {
         return false;
     }
+    if crate::enemy_energy::has_no_pool(r, &a) { return true; }
     resources::record_loss(r, &a, "energy", cost.min(a.energy.max(0.0)));
     actor_mut_trusted(r, id).unwrap().energy -= cost;
     crate::half_here::sync(r);

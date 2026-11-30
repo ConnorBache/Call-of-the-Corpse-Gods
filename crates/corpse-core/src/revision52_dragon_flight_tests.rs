@@ -262,6 +262,7 @@ fn dispatch_max_admitted_flight_lands_with_reserved_normal_turn() {
 fn paid_flight_cools_down_seven_turns_after_takeoff_even_if_landing_early() {
     let fixture = room();
     let mut r = crate::startup::create_avatar_run("0-5-11:dragon-flight-cooldown").unwrap();
+    r.no_enemy_energy_birth = crate::Field::Missing;
     r.depth = fixture.depth;
     r.floors = fixture.floors;
     r.actors = fixture.actors;

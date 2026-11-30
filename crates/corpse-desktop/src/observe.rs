@@ -846,7 +846,7 @@ fn observe_palette(run: &Run, profile: &crate::appearance_profile::Profile, fles
                     hp: a.hp,
                     max_hp: a.max_hp,
                     energy: a.energy,
-                    uses_energy: crate::monster_status_ui::energy_capable(run.simulation_revision.value_or(29.), a),
+                    uses_energy: crate::monster_status_ui::energy_capable_in(run, a),
                     max_energy: if a.abilities.iter().any(|id| id == "grisha-boundless-hunger") {
                         f64::INFINITY
                     } else {
@@ -864,7 +864,7 @@ fn observe_palette(run: &Run, profile: &crate::appearance_profile::Profile, fles
                         v.hp=shown.hp;v.max_hp=shown.max_hp;v.energy=shown.energy;
                         if let Some(slot)=scratch.actors_at_mut(run.depth).iter_mut().find(|a|a.id==shown.id){*slot=shown.clone();}
                         v.max_energy=corpse_core::combat::effective_stats(scratch,&shown).max_energy;
-                        v.uses_energy=crate::monster_status_ui::energy_capable(run.simulation_revision.value_or(29.), &shown);
+                        v.uses_energy=crate::monster_status_ui::energy_capable_in(run, &shown);
                         v.perception_range=crate::perception_ui::range_label(scratch,&shown);
                         if let Some(label)=v.perception_range.as_mut(){crate::hallucination_ui::question(label);}
                         v.statuses=crate::statuses_ui::observe(scratch,&shown);v

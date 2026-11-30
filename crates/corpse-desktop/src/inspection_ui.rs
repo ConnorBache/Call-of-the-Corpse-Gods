@@ -924,7 +924,7 @@ fn creature_presented(r:&Run,a:&Actor,tile:Option<&vision::ObservedCell>, projec
             let mut text = format!("{}Health {}/{}",
                 if owner.id != a.id { "Shared with you · " } else { "" },
                 crate::stat_presentation::current_health(owner.hp), crate::stat_presentation::whole_number(owner.max_hp));
-            if owner.id == r.player.id || crate::monster_status_ui::energy_capable(r.simulation_revision.value_or(29.), a) {
+            if owner.id == r.player.id || crate::monster_status_ui::energy_capable_in(r, a) {
                 text.push_str(&format!(" · Energy {}/{}", owner.energy.ceil(),
                     if ability(owner, "Boundless Hunger") { "∞".into() }
                     else { stats.max_energy.ceil().to_string() }));
@@ -973,7 +973,7 @@ fn hover_resources(r: &Run, a: &Actor) -> Vec<HoverResource> {
             }
         },
     ];
-    if a.id == r.player.id || crate::monster_status_ui::energy_capable(r.simulation_revision.value_or(29.), a) {
+    if a.id == r.player.id || crate::monster_status_ui::energy_capable_in(r, a) {
         resources.push(HoverResource {
             label: "Energy".into(),
             value: Some(a.energy),

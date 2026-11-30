@@ -356,4 +356,15 @@ fn energy_review_hover_shows_current_range_cooldowns_and_costs() {
     spawn(&mut r, "witch", 13);
     let card = copy(&observed(&r, 13));
     assert!(card.contains("10 NRG") && card.contains("heartless offspring"), "{card}");
+    r.no_enemy_energy_birth = true.into();
+    for kind in ["witch", "pale:Greater Birther", "bombardier", "valta", "horn-7", "dragon", "saidribee-queen"] {
+        let actor = spawn(&mut r, kind, 13);
+        let report = observed(&r, 13);
+        let card = copy(&report);
+        let detail = report.creature.unwrap();
+        assert!(!card.contains("NRG"), "{kind}: {card}");
+        assert!(!detail.resources.contains("Energy"), "{kind}: {}",detail.resources);
+        assert!(!corpse_core::enemy_energy::has_no_pool(&r, &r.player));
+        assert!(corpse_core::enemy_energy::has_no_pool(&r, &actor));
+    }
 }

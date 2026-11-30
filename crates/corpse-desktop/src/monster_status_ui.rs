@@ -63,3 +63,31 @@ pub fn feeding_description(r: &Run, a: &Actor, direct: bool, projected: bool) ->
 #[cfg(test)]
 #[path = "feeding_state_ui_tests.rs"]
 mod feeding_state_tests;
+
+pub fn energy_capable_in(r: &Run, a: &Actor) -> bool {
+    !corpse_core::enemy_energy::has_no_pool(r, a)
+        && energy_capable(r.simulation_revision.value_or(29.), a)
+}
+
+/// Strip the old resource clauses from resolved monster ability copy, while
+/// retaining how and when an ability works. Never process player descriptions.
+pub fn without_enemy_costs(text: &str) -> String {
+    let mut s = text
+        .replace("charges for 20 NRG", "charges")
+        .replace(" (10 NRG; ", " (")
+        .replace("twins preferred (30 NRG, 2 tiles)", "twins preferred (2 tiles)")
+        .replace("Exhales an extra cloud for 10 NRG.", "Exhales an extra cloud.")
+        .replace(" for 8 NRG", "")
+        .replace(" for 10 Energy", "")
+        .replace(" Costs 15 Energy.", "")
+        .replace(" (already paid)", "")
+        .replace("; already paid; releasing it costs no further energy", "")
+        .replace(" · all NRG", "")
+        .replace(" · free ·", " ·")
+        .replace("Silences new paid abilities", "Silences new spell casts")
+        .replace("activate energy-paid abilities", "cast spells");
+    for amount in [5, 8, 10, 12, 15, 20, 30] {
+        s = s.replace(&format!(" · {amount} NRG"), "").replace(&format!(" ({amount} NRG)"), "");
+    }
+    s
+}

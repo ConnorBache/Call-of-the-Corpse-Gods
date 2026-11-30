@@ -196,7 +196,7 @@ pub fn can_pay(r: &Run, endpoint: f64, ability_id: &str, cost: f64) -> bool {
     let Some(actor) = crate::engine::actor(r, owner) else { return false; };
     if !crate::revision50::enabled(r) { return actor.energy >= cost; }
     if !cost.is_finite() || cost < 0.0 { return false; }
-    cost == 0.0 || plan_payment_with_soul(actor.ability_reserves.as_ref(), ability_id, actor.energy, cost, r.simulation_revision.value_or(29.), crate::soul_stone::energy(r, actor)).is_ok()
+    cost == 0.0 || crate::enemy_energy::has_no_pool(r, actor) || plan_payment_with_soul(actor.ability_reserves.as_ref(), ability_id, actor.energy, cost, r.simulation_revision.value_or(29.), crate::soul_stone::energy(r, actor)).is_ok()
 }
 /// Ability-aware replacement for spend_shared. Silence/target/effect eligibility
 /// stays at call sites. Half Here and Dream Walk use the owner's reserve, not copies.
@@ -206,7 +206,7 @@ pub fn spend(r: &mut Run, endpoint: f64, ability_id: &str, cost: f64) -> bool {
     let Some(body) = crate::engine::actor(r, endpoint) else { return false; };
     let owner = crate::half_here::owner_id(r, body);
     let Some(actor) = crate::engine::actor(r, owner) else { return false; };
-    if cost == 0.0 { return true; }
+    if cost == 0.0 || crate::enemy_energy::has_no_pool(r, actor) { return true; }
     let Ok(plan) = plan_payment_with_soul(actor.ability_reserves.as_ref(), ability_id, actor.energy, cost, r.simulation_revision.value_or(29.), crate::soul_stone::energy(r, actor)) else { return false; };
     let actor_before = actor.clone();
     let a = crate::engine::actor_mut_trusted(r, owner).unwrap();

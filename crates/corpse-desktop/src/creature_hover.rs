@@ -365,7 +365,7 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
             "enemy:beast:stalk" => "Circles behind prey; waits up to 3t at doorways. Hunts when it spots prey within 4 tiles.".into(),
             _ => {
                 let Some(entry) = meta(id) else { continue; };
-                super::compact_enemy(a, entry)
+                super::compact_enemy(r, a, entry)
             }
         };
         rows.push(text);
@@ -415,5 +415,8 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
     // Only acquired divine powers and the caster marker use the remaining
     // shared adapter; native monster copy above must never be repeated.
     rows.extend(behavior(r, a));
+    if corpse_core::enemy_energy::has_no_pool(r, a) {
+        for row in &mut rows { *row = crate::monster_status_ui::without_enemy_costs(row); }
+    }
     rows
 }

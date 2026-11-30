@@ -329,6 +329,7 @@ fn bombardier_cooldown_waits_fifty_turns_and_still_requires_energy() {
 fn river_drake_water_jet_has_three_turn_cooldown_and_retains_recovery() {
     use crate::monster_grab::{self, WATER_JET_READY};
     let mut current = crate::startup::create_avatar_run("0-5-11:water-jet").unwrap();
+    current.no_enemy_energy_birth = crate::Field::Missing;
     let d = current.depth;
     current.player.x = 14.;
     current.player.y = 10.;
@@ -380,6 +381,7 @@ fn river_drake_water_jet_has_three_turn_cooldown_and_retains_recovery() {
 fn tricorn_hornlight_and_beckon_have_independent_world_cooldowns() {
     use crate::monster_horn::{self, BECKON_READY, HORNLIGHT_READY};
     let mut r = crate::startup::create_avatar_run("0-5-11:tricorn-spells").unwrap();
+    r.no_enemy_energy_birth = crate::Field::Missing;
     let f = r.floor_mut().unwrap();
     f.tiles.fill("floor".into());
     f.lights.fill(100.);
@@ -443,6 +445,7 @@ fn horn_stone_seal_cooldown_is_independent_and_outlasts_the_wall() {
 fn check_tuned_horn_spells(kind: &str) {
     use crate::monster_horn::{self, BECKON_READY, HORNLIGHT_READY, STONE_SEAL_READY};
     let mut r = crate::startup::create_avatar_run("0-5-11:pentacorn-spells").unwrap();
+    r.no_enemy_energy_birth = crate::Field::Missing;
     let f = r.floor_mut().unwrap();
     f.tiles.fill("floor".into());
     f.lights.fill(100.);
@@ -503,6 +506,7 @@ fn check_tuned_horn_spells(kind: &str) {
 fn valta_moonbeam_has_no_range_cap_and_cools_down_after_firing() {
     use crate::monster_moon::{self, MOONBEAM_READY};
     let mut r = crate::startup::create_avatar_run("0-5-11:moonbeam").unwrap();
+    r.no_enemy_energy_birth = crate::Field::Missing;
     let f = r.floor_mut().unwrap();
     f.tiles.fill("floor".into());
     f.lights.fill(100.);
@@ -563,6 +567,7 @@ fn valta_moonbeam_has_no_range_cap_and_cools_down_after_firing() {
 #[test]
 fn heartless_summons_and_free_queen_preserve_legacy_energy_and_drops() {
     let mut current = crate::startup::create_avatar_run("0-5-11:heartless-summons").unwrap();
+    current.no_enemy_energy_birth = crate::Field::Missing;
     let d = current.depth;
     let player = current.player.id;
     current.player.x = 14.;

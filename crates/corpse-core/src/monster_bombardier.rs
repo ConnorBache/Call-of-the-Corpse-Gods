@@ -18,7 +18,7 @@ pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
     if !a.abilities.iter().any(|s| s == "enemy:beast:detonate")
         || (a.x - b.x).hypot(a.y - b.y) > 5.0
         || (timed && r.tick < condition(&a, DETONATE_READY))
-        || a.energy <= 0.0
+        || (!crate::enemy_energy::has_no_pool(r, &a) && a.energy <= 0.0)
         || !engine::enemy_spend(r, id, a.energy)
     {
         return Ok(false);

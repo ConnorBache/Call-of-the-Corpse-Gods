@@ -23,7 +23,7 @@ pub fn summon(r:&mut Run,id:f64,target:f64)->Result<bool,String> {
     let a=actor(r,id).ok_or("Witch missing")?.clone();
     let b=actor(r,target).ok_or("Witch target missing")?.clone();
     if !a.abilities.iter().any(|s|s=="enemy:beast:witch")
-        || r.tick<condition(&a,"monsterSummonReadyAt") || a.energy<10.
+        || r.tick<condition(&a,"monsterSummonReadyAt") || !crate::enemy_energy::affordable(r, &a, 10.)
         || !crate::monster_horn::permitted(r,&a,&b) { return Ok(false); }
     let f=r.floor().ok_or("Summoning floor missing")?;
     let occupied:std::collections::HashSet<_>=std::iter::once(&r.player).chain(r.actors_at(r.depth))
@@ -65,6 +65,7 @@ pub fn summon(r:&mut Run,id:f64,target:f64)->Result<bool,String> {
     }
     crate::balance52::apply_new_actor_kind(&mut child, &format!("witch:{kind}"), r.depth, r.simulation_revision.value_or(29.));
     let child_id = child.id;
+    crate::enemy_energy::initialize(r, &mut child);
     r.actors_at_mut(r.depth).push(child);
     let ready=r.tick+f64::from(summon_cooldown(short_cooldowns(r)));
     actor_mut_trusted(r,id).unwrap().conditions.insert("monsterSummonReadyAt".into(),ready);

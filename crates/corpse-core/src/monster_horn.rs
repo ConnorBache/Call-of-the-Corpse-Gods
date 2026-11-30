@@ -60,7 +60,7 @@ pub fn permitted(r: &Run, a: &Actor, b: &Actor) -> bool {
 }
 pub fn spell_spend(r: &mut Run, id: f64, cost: f64) -> bool {
     let a = actor(r, id).unwrap().clone();
-    if condition(&a, "silenced") > 0.0 || crate::monster_ruin::negated_turns(r, &a) > 0. || a.energy < cost
+    if condition(&a, "silenced") > 0.0 || crate::monster_ruin::negated_turns(r, &a) > 0. || !crate::enemy_energy::affordable(r, &a, cost)
         || (crate::dreamwalking::enabled(r) && crate::dreamwalking::is_body(&a))
     {
         return false;

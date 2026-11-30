@@ -182,7 +182,7 @@ pub fn should_wake_ally(r: &Run, a: &Actor) -> bool {
         return true;
     }
     a.abilities.iter().any(|s| s == "enemy:beast:dryad")
-        && a.energy >= 5.0
+        && crate::enemy_energy::affordable(r, a, 5.)
         && r.tick >= condition(a, "monsterHealReadyAt")
         && std::iter::once(&r.player)
             .chain(r.actors_at(r.depth))
@@ -464,7 +464,7 @@ pub(crate) fn automatic_birth_twins(r: &mut crate::Run, id: f64) -> Result<bool,
     let Some(a) = crate::engine::actor(r, id) else { return Ok(false) };
     if !crate::enemy_traits::auto_twins(r, a)
         || !a.abilities.iter().any(|s| s == "enemy:pale:double-birth")
-        || a.dead.value_or(false) || a.hp <= 0. || a.energy < 30.
+        || a.dead.value_or(false) || a.hp <= 0. || !crate::enemy_energy::affordable(r, a, 30.)
         || crate::dreamwalking::inert(r, a) || crate::half_here::is_clone(a)
         || r.tick < condition(a, "monsterSummonReadyAt")
     {
@@ -523,7 +523,7 @@ fn pale_birth(r: &mut crate::Run, a: &Actor, automatic: bool) -> Result<bool, cr
         && cells.len() >= 2;
     // Mirror enemy_spend's pure eligibility checks before any birth payment.
     let owner = actor(r, crate::half_here::owner_id(r, actor(r, id).unwrap())).unwrap();
-    let birth_count = if twin_candidate && owner.energy >= 30.0
+    let birth_count = if twin_candidate && crate::enemy_energy::affordable(r, owner, 30.)
         && !crate::abilities::energy_activation_silenced(r, owner) { 2 } else { 1 };
     crate::creature_index::check_next_creature_ids(r, birth_count)
         .map_err(crate::engine::EngineError)?;
@@ -580,6 +580,7 @@ fn pale_birth(r: &mut crate::Run, a: &Actor, automatic: bool) -> Result<bool, cr
             crate::animation_enemy::mark(r,&child,if twins {"E64"}else{"E63"},"membrane-ivory",crate::events::Stage::Special);
         }
         crate::enemy_traits::apply_pale_birth_rules(r, &mut child);
+        crate::enemy_energy::initialize(r, &mut child);
         r.actors_at_mut(r.depth).push(child);
         if !crate::events::enabled(r) { crate::events::actor_event(
             r,
@@ -961,6 +962,7 @@ fn pale_birther_automatically_births_twins_with_mist_and_never_falls_back() {
 fn check_automatic_twins(kind: &str) {
     use crate::engine::{actor, actor_mut_trusted};
     let mut r = crate::startup::create_avatar_run("0-5-11:birther-twins").unwrap();
+    r.no_enemy_energy_birth = crate::Field::Missing;
     r.offers.clear();
     r.player.x = 40.; r.player.y = 20.;
     r.player.conditions.clear();

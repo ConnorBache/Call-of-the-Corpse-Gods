@@ -1834,6 +1834,8 @@ pub struct Run {
     pub dragon_flight_cooldown_birth: Field<bool>,
     #[serde(rename = "heartlessSummonsBirth", default, skip_serializing_if = "Field::is_missing")]
     pub heartless_summons_birth: Field<bool>,
+    #[serde(rename = "noEnemyEnergyBirth", default, skip_serializing_if = "Field::is_missing")]
+    pub no_enemy_energy_birth: Field<bool>,
     #[serde(rename = "apollyonEnding", default, skip_serializing_if = "Field::is_missing")]
     pub apollyon_ending: Field<crate::apollyon::Ending>,
     #[serde(rename = "beckoningRulesFrom", default, skip_serializing_if = "Field::is_missing")]

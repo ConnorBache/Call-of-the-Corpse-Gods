@@ -59,6 +59,7 @@ pub fn summon(r: &mut Run, id: f64, target: f64) -> Result<bool, String> {
     }
     crate::balance52::apply_new_actor_kind(&mut child, &format!("queen:{kind}"), r.depth, r.simulation_revision.value_or(29.));
     let child_id=child.id;
+    crate::enemy_energy::initialize(r, &mut child);
     r.actors_at_mut(r.depth).push(child);
     let ready=r.tick+COOLDOWN;
     actor_mut_trusted(r,id).unwrap().conditions.insert("monsterSummonReadyAt".into(),ready);

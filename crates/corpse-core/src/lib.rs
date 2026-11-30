@@ -132,6 +132,7 @@ pub mod equipment_abilities;
 pub mod tinker;
 
 pub mod enemy_traits;
+pub mod enemy_energy;
 
 pub mod mini_me;
 

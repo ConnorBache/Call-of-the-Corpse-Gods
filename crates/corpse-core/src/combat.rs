@@ -268,7 +268,7 @@ pub fn effective_stats(r: &Run, a: &Actor) -> Stats {
     if r.simulation_revision.value_or(29.) < 50. && owner.id == r.player.id && crate::crafting::has_dream_craft(r) {
         s.max_energy = integer_stat(s.max_energy * 1.5);
     }
-    s.max_energy = s.max_energy.max(0.0);
+    s.max_energy = if crate::enemy_energy::has_no_pool(r, a) { 0. } else { s.max_energy.max(0.0) };
     s
 }
 pub(crate) fn add_stat(s: &mut Stats, k: &str, n: f64) {
