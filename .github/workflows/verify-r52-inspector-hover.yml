@@ -1,0 +1,33 @@
+name: Verify R52 inspector and hover
+on:
+  push:
+    branches: [release-publishing/r52-followup]
+    paths: [.github/workflows/verify-r52-inspector-hover.yml]
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.repository == 'ConnorBache/Call-of-the-Corpse-Gods'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      SDL_VIDEODRIVER: offscreen
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 22c0dbaa14f39f7a771cf9c5e08b260e42d06da8
+          persist-credentials: false
+      - name: Set up pinned toolchain and SDL
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libsdl2-dev
+          rustup toolchain install 1.99.1 --profile minimal
+      - name: Verify observed footer and hover repaint
+        run: |
+          test "$(git rev-parse HEAD)" = 22c0dbaa14f39f7a771cf9c5e08b260e42d06da8
+          cargo +1.99.1 test --locked -p corpse-desktop --bin corpse-desktop inspector_footer_falls_back_to_the_avatar_without_replacing_map_hover
+          cargo +1.99.1 test --locked -p corpse-desktop --bin corpse-desktop item_hover_matches_ability_focus_and_repaints_when_cleared
+          cargo +1.99.1 test --locked -p corpse-desktop --bin corpse-desktop refreshed_hover_tests
+          cargo +1.99.1 test --locked -p corpse-desktop --bin corpse-desktop queued_hover_tests
