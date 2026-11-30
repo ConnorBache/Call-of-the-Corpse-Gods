@@ -16,12 +16,12 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 980ff9e8f3127cc71cd237124267bf0eaa4d6b48
+          ref: e30f374f353da483fa886c86bd7a372474d5f71e
           persist-credentials: false
       - run: rustup toolchain install 1.99.1 --profile minimal
       - name: Verify cooldown suppression and potion effects
         run: |
-          test "$(git rev-parse HEAD)" = 980ff9e8f3127cc71cd237124267bf0eaa4d6b48
+          test "$(git rev-parse HEAD)" = e30f374f353da483fa886c86bd7a372474d5f71e
           cargo +1.99.1 test --locked -p corpse-core --lib unspeak_cooldowns
           cargo +1.99.1 test --locked -p corpse-core --lib loot_redesign
           cargo +1.99.1 test --locked -p corpse-core --lib apollyon_new_route_and_seed_replay
@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 980ff9e8f3127cc71cd237124267bf0eaa4d6b48
+          ref: e30f374f353da483fa886c86bd7a372474d5f71e
           persist-credentials: false
       - run: |
           sudo apt-get update -qq
@@ -44,5 +44,6 @@ jobs:
           rustup toolchain install 1.99.1 --profile minimal
       - name: Open the Power picker and apply the selected stat
         run: |
-          test "$(git rev-parse HEAD)" = 980ff9e8f3127cc71cd237124267bf0eaa4d6b48
+          test "$(git rev-parse HEAD)" = e30f374f353da483fa886c86bd7a372474d5f71e
           cargo +1.99.1 test --locked -p corpse-desktop --bin corpse-desktop loot_choice_ui
+          cargo +1.99.1 test --locked -p corpse-desktop --bin corpse-desktop context_detail::tests
