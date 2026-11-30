@@ -271,6 +271,13 @@ fn validate_supported_for(r: &Run, pending_falls: &[f64]) -> Result<(), EngineEr
             return unsupported(format!("ability hooks on {}: {:?}", a.name, a.abilities));
         }
         for k in a.conditions.keys() {
+            if crate::loot_redesign::power_fraction_key(k) {
+                if a.id != r.player.id || !crate::loot_redesign::small_power_potions_enabled(r)
+                    || !a.conditions[k].is_finite() || a.conditions[k] <= 0. {
+                    return unsupported(format!("invalid Power potion stat fraction on {}: {k}", a.name));
+                }
+                continue;
+            }
             if k == crate::soul_stone::KEY {
                 if r.simulation_revision.value_or(29.) < 52. || !(0. ..=crate::soul_stone::CAPACITY).contains(&a.conditions[k]) {
                     return unsupported(format!("invalid Soul Stone energy on {}", a.name));

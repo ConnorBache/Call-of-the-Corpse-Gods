@@ -149,17 +149,25 @@ pub fn effective_stats(r: &Run, a: &Actor) -> Stats {
     // Sustain relief. Normalize ordinary/legacy base stats, not that snapshot.
     let stats_snapshot = crate::revision50::enabled(r) && a.id != r.player.id
         && owner.id == a.id && crate::engine::condition(a, "miniMe") == 1.0;
+    // Power bottles store the full raw stat gain and separately track the
+    // fractional part that must bypass legacy base/gear integer settlement.
+    let (power_accuracy, power_dr, power_hp) =
+        if owner.id == r.player.id && crate::loot_redesign::small_power_potions_enabled(r) {
+            (crate::engine::condition(owner, crate::loot_redesign::POWER_ACCURACY_FRACTION),
+             crate::engine::condition(owner, crate::loot_redesign::POWER_DR_FRACTION),
+             crate::engine::condition(owner, crate::loot_redesign::POWER_HP_FRACTION))
+        } else { (0., 0., 0.) };
     if !stats_snapshot {
         s.offense = integer_stat(s.offense);
         s.defense = integer_stat(s.defense);
-        s.accuracy = integer_stat(s.accuracy);
+        s.accuracy = integer_stat(s.accuracy - power_accuracy);
         s.dodge = integer_stat(s.dodge);
-        s.dr = integer_stat(s.dr);
+        s.dr = integer_stat(s.dr - power_dr);
         s.perception = integer_stat(s.perception);
         s.max_energy = integer_stat(s.max_energy);
     }
     s.max_hp = Field::Value(if stats_snapshot { s.max_hp.value_or(0.0) }
-        else { integer_stat(s.max_hp.value_or(0.0)) });
+        else { integer_stat(s.max_hp.value_or(0.0) - power_hp) });
     for (k, v) in &a.conditions {
         if let Some(k) = k.strip_prefix("buff:") {
             if !matches!(k, "defense" | "maxHp" | "maxEnergy") {
@@ -228,6 +236,9 @@ pub fn effective_stats(r: &Run, a: &Actor) -> Stats {
             }
         }
     }
+    if power_accuracy != 0. { s.accuracy += power_accuracy; }
+    if power_dr != 0. { s.dr += power_dr; }
+    if power_hp != 0. { add_stat(&mut s, "maxHp", power_hp); }
     if sustain {
         // Restore half the timed negative buff after equipment: legacy item
         // enhancement arithmetic rounds its accumulated stat, so applying the
