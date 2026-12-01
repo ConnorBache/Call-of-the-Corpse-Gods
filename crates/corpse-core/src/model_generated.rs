@@ -1796,6 +1796,8 @@ pub struct Run {
     pub whole_power_potions_birth: Field<bool>,
     #[serde(rename = "powerRingsBirth", default, skip_serializing_if = "Field::is_missing")]
     pub power_rings_birth: Field<bool>,
+    #[serde(rename = "noWaterStampsBirth", default, skip_serializing_if = "Field::is_missing")]
+    pub no_water_stamps_birth: Field<bool>,
     #[serde(rename = "normalAlliesBirth", default, skip_serializing_if = "Field::is_missing")]
     pub normal_allies_birth: Field<bool>,
     #[serde(rename = "apollyonRouteBirth", default, skip_serializing_if = "Field::is_missing")]

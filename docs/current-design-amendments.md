@@ -1199,3 +1199,10 @@ rally point is available.
 The live Execute/pack policy applies after the saved command boundary. Execute checks ordinary landed direct damage: if it reduces a still-living enemy to below one quarter of maximum health, the active ability spends 10 energy to finish it. Natural kills and periodic damage never pay. Ordinary potion stacks combine matching effect, dilution and known properties; drinking or throwing consumes one. Potion carry capacity is unlimited. Bottomless Pack retains only its amulet capacity bonus; Tools of the Trade retains its free heart consumption and ring bonus, not its potion bonuses. Previous replay commands keep the prior rules.
 
 Live corpses no longer reset their age when walked over or waited on. Revival starts at age 161, with half the previous per-roll rate and half the ordinary progression (0.5 percentage points per three turns, capped at certainty). At 758 age checks ordinary eligible corpses are certain to rise; Phoenixes normally reach certainty at age 169 with an uninterrupted window, or nine eligible rolls. Inspection shows the remaining eligible-turn interval or a no-revival note; blocking and paused aging can extend actual elapsed time. On each occupied turn, the scheduler has the same O(1) bookkeeping; stationary offscreen catch-up visits at most 598 possible rolls per corpse.
+
+### Rectangular water setups
+
+New Apollyon runs do not place the authored rectangular River Drake pools or the
+small paired water basins/channels (setup IDs 12, 48–51, and 101–108). Procedural
+lakes, rivers and coastlines, other encounter setups, and ordinary monster spawn
+rules remain available. Existing saves and replays keep their original generator.

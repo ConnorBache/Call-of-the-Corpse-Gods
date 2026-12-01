@@ -36,12 +36,25 @@ pub fn generate_setups(f: &mut Floor, r: &mut dyn FnMut() -> f64) -> Result<(), 
     generate_setups_revision(f,r,29.0)
 }
 pub fn generate_setups_revision(f: &mut Floor, r: &mut dyn FnMut() -> f64, revision: f64) -> Result<(), String> {
+    generate_setups_with_water_policy(f, r, revision, false)
+}
+
+// Filter once per catalog entry, before any setup random draws or stencil work.
+// Keep the old definitions for versioned replays and the manual setup viewer.
+pub(crate) fn is_rectangular_water_stamp(id: u32) -> bool {
+    matches!(id, 12 | 48..=51 | 101..=108)
+}
+
+pub(crate) fn generate_setups_with_water_policy(
+    f: &mut Floor, r: &mut dyn FnMut() -> f64, revision: f64, no_water_stamps: bool,
+) -> Result<(), String> {
     if ![29.0,30.0,31.0,32.0,33.0,34.0,35.0,36.0,37.0,38.0,39.0,40.0,41.0,42.0,43.0,44.0,45.0,46.0,50.0,51.0,52.0].contains(&revision) { return Err("Unsupported setup revision".into()); }
     if !(1.0..=40.0).contains(&f.depth) || f.depth.fract() != 0. {
         return Err("Unsupported setup depth".into());
     }
     let pool: Vec<_> = setup_definitions()
         .iter()
+        .filter(|d| !no_water_stamps || !is_rectangular_water_stamp(d.id))
         .filter(|d| d.biomes.contains(&f.domain) && setup_eligible_at_depth_revision(d,f.depth as u32,revision).unwrap_or(false))
         .filter(|d| !(if revision>=32.0 { crate::flavor_placement::setup_introduced(d,f.depth as u32) } else { d.introduced[f.depth as usize-1] }) || r() < 0.2)
         .cloned()

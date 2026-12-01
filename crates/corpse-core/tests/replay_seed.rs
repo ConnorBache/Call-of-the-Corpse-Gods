@@ -43,6 +43,7 @@ fn record(seed: &str, mode: &str) -> ReplayRecord {
         small_power_potions_birth: Field::Missing,
         whole_power_potions_birth: Field::Missing,
         power_rings_birth: Field::Missing,
+        no_water_stamps_birth: Field::Missing,
         unspeak_cooldowns_birth: Field::Missing,
         encounter_density_birth: Field::Missing,
         apollyon_route_birth: Field::Missing,

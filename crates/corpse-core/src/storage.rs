@@ -182,6 +182,10 @@ pub fn validate(run: &Run) -> Result<()> {
     crate::execute_rules::validate(run).map_err(StorageError)?;
     crate::combat_pack_rules::validate(run).map_err(StorageError)?;
     crate::loot_redesign::validate(run).map_err(StorageError)?;
+    if !run.no_water_stamps_birth.is_missing() && !(run.no_water_stamps_birth == crate::Field::Value(true)
+        && crate::apollyon::current(run)) {
+        return Err(StorageError("Invalid water stamp birth policy".into()));
+    }
     if !run.power_rings_birth.is_missing() && !crate::power_rings::enabled(run) {
         return Err(StorageError("Invalid Power ring birth policy".into()));
     }

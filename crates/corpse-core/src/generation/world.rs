@@ -69,6 +69,7 @@ pub fn generate_floor_full_revision_from_attempt(
         revision,
         first_attempt,
         None,
+        false,
     )
 }
 /// Fast mode changes only the encounter schedule. Destination depth still owns
@@ -87,7 +88,7 @@ pub(crate) fn generate_fast_floor_from_attempt(
     let plan = domain_plan_revision(seed, revision);
     let domain = &plan[(depth as usize - 1) / 5].domain;
     generate_floor_revision_window(depth, seed, domain, boss_depth.is_some(), 79,
-        actual_up, revision, first_attempt, boss_depth)
+        actual_up, revision, first_attempt, boss_depth, false)
 }
 /// The cycle moves a bag entry to a displayed milestone without moving the
 /// destination's terrain, stat scaling, difficulty plan or loot coordinates.
@@ -104,13 +105,13 @@ pub(crate) fn generate_cycle_floor_from_attempt(
     let domain = &plan[(depth as usize - 1) / 5].domain;
     let boss_depth = crate::fast_mode::cycle_boss_depth(depth);
     generate_floor_revision_window(depth, seed, domain, boss_depth.is_some(), 79,
-        actual_up, revision, first_attempt, boss_depth)
+        actual_up, revision, first_attempt, boss_depth, false)
 }
 
 /// The extended route rolls the same Godbeast bag, at its displayed
 /// milestones, against the full native terrain and difficulty sequence.
 pub(crate) fn generate_apollyon_floor_from_attempt(
-    depth:u32, seed:u32, actual_up:Option<Point>, revision:f64, first_attempt:u32,
+    depth:u32, seed:u32, actual_up:Option<Point>, revision:f64, first_attempt:u32, no_water_stamps:bool,
 )->Result<Floor,String> {
     if revision!=52. || !(1..=40).contains(&depth)
         || first_attempt>224 || first_attempt%GENERATION_CANDIDATE_LIMIT!=0 {
@@ -120,7 +121,7 @@ pub(crate) fn generate_apollyon_floor_from_attempt(
     let domain=&plan[(depth as usize-1)/5].domain;
     let boss=crate::fast_mode::apollyon_boss_depth(depth);
     generate_floor_revision_window(depth,seed,domain,boss.is_some(),79,actual_up,
-        revision,first_attempt,boss)
+        revision,first_attempt,boss,no_water_stamps)
 }
 
 pub fn generate_floor(
@@ -142,12 +143,12 @@ pub fn generate_floor_revision(
     actual_up: Option<Point>,
     revision: f64,
 ) -> Result<Floor, String> {
-    generate_floor_revision_window(depth, seed, domain, godbeast, size, actual_up, revision, 0, None)
+    generate_floor_revision_window(depth, seed, domain, godbeast, size, actual_up, revision, 0, None, false)
 }
 
 fn generate_floor_revision_window(
     depth: u32, seed: u32, domain: &str, godbeast: bool, size: usize,
-    actual_up: Option<Point>, revision: f64, first_attempt: u32, boss_depth: Option<u32>,
+    actual_up: Option<Point>, revision: f64, first_attempt: u32, boss_depth: Option<u32>, no_water_stamps: bool,
 ) -> Result<Floor, String> {
     if ![29.0,30.0,31.0,32.0,33.0,34.0,35.0,36.0,37.0,38.0,39.0,40.0,41.0,42.0,43.0,44.0,45.0,46.0,50.0,51.0,52.0].contains(&revision) { return Err("Unsupported generation revision".into()); }
     if ![79, 50, 60].contains(&size) {
@@ -170,7 +171,7 @@ fn generate_floor_revision_window(
     }
     let mut last = "No candidate generated".to_string();
     for attempt in first_attempt..first_attempt + GENERATION_CANDIDATE_LIMIT {
-        match generate_floor_candidate_with_boss(depth, seed, domain, godbeast, size, actual_up, attempt, revision, boss_depth) {
+        match generate_floor_candidate_with_boss(depth, seed, domain, godbeast, size, actual_up, attempt, revision, boss_depth, no_water_stamps) {
             Ok((mut f, q, failed)) => {
                 let stage = f
                     .generation
@@ -266,11 +267,11 @@ pub fn generate_floor_candidate_revision(
     attempt: u32,
     revision: f64,
 ) -> Result<(Floor, TopologyAcceptance, usize), String> {
-    generate_floor_candidate_with_boss(depth, seed, domain, godbeast, size, actual_up, attempt, revision, None)
+    generate_floor_candidate_with_boss(depth, seed, domain, godbeast, size, actual_up, attempt, revision, None, false)
 }
 fn generate_floor_candidate_with_boss(
     depth: u32, seed: u32, domain: &str, godbeast: bool, size: usize,
-    actual_up: Option<Point>, attempt: u32, revision: f64, boss_depth: Option<u32>,
+    actual_up: Option<Point>, attempt: u32, revision: f64, boss_depth: Option<u32>, no_water_stamps: bool,
 ) -> Result<(Floor, TopologyAcceptance, usize), String> {
     if ![29.0,30.0,31.0,32.0,33.0,34.0,35.0,36.0,37.0,38.0,39.0,40.0,41.0,42.0,43.0,44.0,45.0,46.0,50.0,51.0,52.0].contains(&revision) { return Err("Unsupported generation revision".into()); }
     if ![79, 50, 60].contains(&size)
@@ -492,7 +493,7 @@ fn generate_floor_candidate_with_boss(
         ])),
     )?;
     let mut rng = GenerationRng::new(mix(generation_seed, depth + 48100));
-    generate_setups_revision(&mut f, &mut || rng.random(), revision)?;
+    generate_setups_with_water_policy(&mut f, &mut || rng.random(), revision, no_water_stamps)?;
     let setups = f.setups.as_ref().map(Vec::len).unwrap_or(0);
     record_generation_stage(
         &mut f,
