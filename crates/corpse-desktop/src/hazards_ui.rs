@@ -36,6 +36,10 @@ fn exposure(r: &Run, x: f64, y: f64, verb: &str, entering: bool) -> Option<Strin
         let rounding = if corpse_core::combat::nearest_damage_enabled(r) { "rounded to the nearest whole number" } else { "rounded up" };
         return Some(format!("{verb} amid razorleaves? Ending your turn there costs 2% of your maximum health ({rounding})."));
     }
+    // Only suppress entry confirmations, not warnings for waiting in place.
+    if entering && condition(p, "burning") > 0. {
+        return None;
+    }
     if (h.fire.as_ref().is_some_and(|kind| kind != "embers") || h.permanent_fire.value_or(false))
         && !has(p, "anavani-star-power")
         && !has(p, "enemy:beast:fire-immunity")
@@ -564,6 +568,49 @@ mod gas_entry_tests {
     }
     fn step(r: &Run) -> Option<String> {
         intentional(r, &Command::Move { dx: 1., dy: 0. })
+    }
+
+    #[test]
+    fn burning_skips_fire_and_gas_entry_prompts_until_the_status_ends() {
+        for hazard in ["fire", "permanent fire", "death gas", "steam", "paralysis"] {
+            let mut r = room();
+            let at = 3 * 9 + 3;
+            match hazard {
+                "fire" => {
+                    environment::initialize(r.floor_mut().unwrap()).unwrap();
+                    r.floor_mut().unwrap().environment.as_mut().unwrap().fire[at] = 8.;
+                }
+                "permanent fire" => r.floor_mut().unwrap().permanent_fire = vec![at as f64].into(),
+                "death gas" => gas(&mut r, 3, 3, corpse_core::death_gas_rules::GAS),
+                kind => gas(&mut r, 3, 3, kind),
+            }
+            let warning = step(&r).expect(hazard);
+            r.player.conditions.insert("burning".into(), 1.);
+            let before = r.clone();
+            assert_eq!(step(&r), None, "{hazard}");
+            assert_eq!(r, before);
+            r.player.x = 3.;
+            assert!(waiting(&r).is_some(), "{hazard}");
+            r.player.x = 2.;
+            r.player.conditions.insert("burning".into(), 0.);
+            assert_eq!(step(&r), Some(warning), "{hazard}");
+        }
+    }
+
+    #[test]
+    fn burning_preserves_chasm_and_razorleaf_entry_prompts() {
+        let mut r = room();
+        r.player.conditions.insert("burning".into(), 3.);
+        gas(&mut r, 3, 3, "paralysis");
+        let at = 3 * 9 + 3;
+        r.floor_mut().unwrap().tiles[at] = "chasm".into();
+        assert_eq!(step(&r).as_deref(), Some(CHASM_QUESTION));
+        let f = r.floor_mut().unwrap();
+        f.tiles[at] = "floor".into();
+        let mut leaves = vec![0.; 81];
+        leaves[at] = 1.;
+        f.razorleaves = leaves.into();
+        assert!(step(&r).unwrap().contains("razorleaves"));
     }
 
     #[test]
