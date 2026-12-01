@@ -43,7 +43,12 @@ pub fn power_choices(r: &Run) -> impl Iterator<Item = (&'static str, &'static st
     let multiplier = if small_power_potions_enabled(r) { 0.75 }
         else if r.strong_power_potions_birth == Field::Value(true) { 3. }
         else { 1. };
-    let whole = whole_power_potions_enabled(r);
+    scaled_power_choices(multiplier, whole_power_potions_enabled(r))
+}
+pub(crate) fn whole_power_choices() -> impl Iterator<Item = (&'static str, &'static str, f64)> {
+    scaled_power_choices(0.75, true)
+}
+fn scaled_power_choices(multiplier: f64, whole: bool) -> impl Iterator<Item = (&'static str, &'static str, f64)> {
     BASE_POWER_CHOICES.iter()
         .filter(move |&&(key, _, _)| !whole || key != "perception")
         .map(move |&(key, label, base)| {
@@ -51,7 +56,7 @@ pub fn power_choices(r: &Run) -> impl Iterator<Item = (&'static str, &'static st
             (key, label, if whole { gain.round() } else { gain })
         })
 }
-fn whole_power_potions_enabled(r: &Run) -> bool {
+pub(crate) fn whole_power_potions_enabled(r: &Run) -> bool {
     small_power_potions_enabled(r) && r.whole_power_potions_birth == Field::Value(true)
 }
 pub(crate) fn validate(r: &Run) -> Result<(), String> {
@@ -164,6 +169,7 @@ mod tests {
         r.strong_power_potions_birth = Field::Missing;
         r.small_power_potions_birth = Field::Missing;
         r.whole_power_potions_birth = Field::Missing;
+        r.power_rings_birth = Field::Missing;
         let id = potion(&mut r, POWER);
         let (tick, rng) = (r.tick,r.rng);
         for c in [Command::Use{id}, Command::Throw{id,x:r.player.x,y:r.player.y},
@@ -218,6 +224,7 @@ mod tests {
         let mut r = run();
         r.small_power_potions_birth = Field::Missing;
         r.whole_power_potions_birth = Field::Missing;
+        r.power_rings_birth = Field::Missing;
         assert_eq!(r.strong_power_potions_birth, Field::Value(true));
         for (key, label, gain) in [
             ("offense", "Damage", 24.), ("accuracy", "Accuracy", 18.),
@@ -239,6 +246,7 @@ mod tests {
     fn loot_redesign_power_applies_exact_effective_stats_and_stacks_across_a_save() {
         let mut r = run();
         r.whole_power_potions_birth = Field::Missing;
+        r.power_rings_birth = Field::Missing;
         assert_eq!(r.small_power_potions_birth, Field::Value(true));
         let stat = |s: &crate::Stats, key: &str| match key {
             "offense" => s.offense,
@@ -287,6 +295,7 @@ mod tests {
     fn loot_redesign_power_fractions_survive_worn_enhancement_rounding() {
         let mut r = run();
         r.whole_power_potions_birth = Field::Missing;
+        r.power_rings_birth = Field::Missing;
         let ring = r.next_id;
         r.next_id += 1.;
         r.inventory.push(Item {
@@ -359,6 +368,7 @@ mod tests {
             r.strong_power_potions_birth = strong;
             r.small_power_potions_birth = small.clone();
             r.whole_power_potions_birth = whole.clone();
+            if whole.is_missing() { r.power_rings_birth = Field::Missing; }
             let record = crate::replay::ReplayRecord::from_run(&r);
             let replay = crate::replay::ReplaySession::create(record,false).unwrap();
             assert!(current(&replay.engine.run));
@@ -371,7 +381,12 @@ mod tests {
             assert_eq!(power_choices(&restored).next().unwrap().2, offense);
             assert_eq!(restored.whole_power_potions_birth, whole);
             assert_eq!(power_choices(&restored).nth(1).unwrap().2, accuracy);
-            assert_eq!(r.ground,replay.engine.run.ground);
+            if !whole.is_missing() {
+                assert_eq!(r.ground,replay.engine.run.ground);
+            } else {
+                assert!(replay.engine.run.ground.values().all(|items|
+                    items.iter().all(|g| crate::power_rings::tier(&g.item).is_none())));
+            }
         }
     }
 }

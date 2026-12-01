@@ -182,6 +182,9 @@ pub fn validate(run: &Run) -> Result<()> {
     crate::execute_rules::validate(run).map_err(StorageError)?;
     crate::combat_pack_rules::validate(run).map_err(StorageError)?;
     crate::loot_redesign::validate(run).map_err(StorageError)?;
+    if !run.power_rings_birth.is_missing() && !crate::power_rings::enabled(run) {
+        return Err(StorageError("Invalid Power ring birth policy".into()));
+    }
     crate::encounter_cycle::validate(run).map_err(StorageError)?;
     crate::apollyon::validate(run).map_err(StorageError)?;
     if !run.enemy_energy_v1.is_missing() && !crate::enemy_traits::enemy_energy_v1(run) {

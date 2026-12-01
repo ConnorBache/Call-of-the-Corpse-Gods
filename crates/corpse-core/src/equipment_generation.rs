@@ -264,6 +264,9 @@ pub fn generate_floor_loot_for_run(
         items
     };
     if redesign {apply_loot_redesign(run,depth,&mut items)?;}
+    crate::power_rings::floor_loot(run, depth, &mut items,
+        if current_rings { revision50::CURRENT_RINGS.len() } else { revision50::RINGS.len() });
+
     Ok(items)
 }
 
@@ -363,6 +366,13 @@ pub fn make_godbeast_permanent_for_run(
         &revision50::JEWELRY_KINDS[..]
     } else { &revision50::KINDS[..] };
     let mut item = revision50::create_with_item_rules(pick(kinds, rng), rng, id, revision,crate::amulet_rules::current(run),crate::ring_rules::current(run))?;
+    if crate::power_rings::enabled(run) {
+        let floor = crate::fast_mode::display_depth(run, depth as f64) as u32;
+        let base_types = if crate::ring_rules::current(run) {
+            revision50::CURRENT_RINGS.len()
+        } else { revision50::RINGS.len() };
+        crate::power_rings::promote_pool_ring(&mut item, floor, rng, base_types);
+    }
     crate::revision52_amulet_tiers::initialize_birth(&mut item, revision, depth)?;
     if crate::unique_composite_bow::is_composite(&item) { run.composite_bow_generated = true.into(); }
     Ok(item)
@@ -508,7 +518,12 @@ mod loot_redesign_generation_tests {
         assert_eq!(r.floors.len(),40);
         for f in &r.floors {
             let items:Vec<_>=r.ground.get(&f.depth.to_string()).unwrap().iter().map(|g|g.item.clone()).collect();
-            check_floor(&items,crate::fast_mode::display_depth(&r,f.depth) as u32);
+            let floor = crate::fast_mode::display_depth(&r,f.depth) as u32;
+            check_floor(&items, floor);
+            if floor == crate::power_rings::guaranteed_floor(&r.seed, floor) {
+                assert!(items.iter().any(|item| crate::power_rings::tier(item).is_some()),
+                    "Missing guaranteed early-band stat ring on floor {floor}");
+            }
             assert!(r.actors_at(f.depth).iter().all(|a|
                 a.monster_state.as_ref().and_then(|m|m.carried_items.as_ref())
                     .is_none_or(|v|v.iter().all(|i| i.kind!="amulet"))));

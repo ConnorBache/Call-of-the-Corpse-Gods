@@ -242,6 +242,7 @@ pub mod steam_rules;
 pub mod execute_rules;
 pub mod combat_pack_rules;
 pub mod loot_redesign;
+pub mod power_rings;
 pub mod encounter_cycle;
 pub mod apollyon;
 pub mod apollyon_features;

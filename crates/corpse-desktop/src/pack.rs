@@ -2142,6 +2142,11 @@ fn describe_item_with_offense(run: &Run, i: &Item, offense: f64) -> String {
 }
 fn append_named_jewelry(run: &Run, i: &Item, lines: &mut Vec<String>) -> bool {
     if !corpse_core::revision50::enabled(run) { return false; }
+    if let Some(tier) = corpse_core::power_rings::tier(i) {
+        lines.push(format!("Tier {tier} · Worth {tier} Potion{} of Power while carried.",
+            if tier == 1 { "" } else { "s" }));
+        return true;
+    }
     if let Some(description) = corpse_core::revision50_rings::description_for_run(run,i) {
         lines.push(description.into());
         return true;
@@ -3492,6 +3497,21 @@ mod revision50_pack_tests {
         let r=run(); let i=Item { kind:"ring".into(),granted_ability:"shrail-execute".to_string().into(), additional_granted_abilities:vec!["kative-appropriate".into()],..Default::default() };
         let text=describe_item(&r,&i);assert!(text.contains("Execute"));assert!(text.contains("Appropriate"));assert!(!text.contains("energy costs from amulets by 10"));
     }
+    #[test]
+    fn power_ring_details_show_tier_and_exact_carried_bonus() {
+        let mut r = Run::default();
+        r.simulation_revision = 52.0.into();
+        let ring = Item { kind: "ring".into(), name: "Damage Ring +1".into(),
+            effect: "power-stat:offense".to_owned().into(),
+            bonus: PartialStats { offense: 12.0.into(), ..Default::default() }.into(),
+            ..Default::default() };
+        assert_eq!(displayed_name(&r, &ring), "Damage Ring +1");
+        let copy = describe_item(&r, &ring);
+        assert!(copy.contains("Tier 2 · Worth 2 Potions of Power while carried."));
+        assert!(copy.contains("+12 Damage"));
+        assert!(!copy.contains("power-stat:offense"));
+    }
+
     #[test] fn carried_jewelry_grant_and_bonus_copy_preserves_legacy() {
         let mut r=run();
         for kind in ["ring", "amulet"] {

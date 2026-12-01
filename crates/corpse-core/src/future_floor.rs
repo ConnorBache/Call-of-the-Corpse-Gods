@@ -103,6 +103,7 @@ pub fn restore(r:&mut Run)->Result<bool,String>{
     next.normal_allies_birth=r.normal_allies_birth.clone();
     next.small_power_potions_birth=r.small_power_potions_birth.clone();
     next.whole_power_potions_birth=r.whole_power_potions_birth.clone();
+    next.power_rings_birth=r.power_rings_birth.clone();
     next.unspeak_cooldowns_birth=r.unspeak_cooldowns_birth.clone();
     next.encounter_density_birth=r.encounter_density_birth.clone();
     next.apollyon_route_birth=r.apollyon_route_birth.clone();
