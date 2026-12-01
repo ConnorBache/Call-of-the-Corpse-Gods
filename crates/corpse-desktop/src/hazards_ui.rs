@@ -32,13 +32,13 @@ fn exposure(r: &Run, x: f64, y: f64, verb: &str, entering: bool) -> Option<Strin
         r.simulation_revision.value_or(29.0),
     );
     let p = &r.player;
-    if h.razorleaves.value_or(false) {
-        let rounding = if corpse_core::combat::nearest_damage_enabled(r) { "rounded to the nearest whole number" } else { "rounded up" };
-        return Some(format!("{verb} amid razorleaves? Ending your turn there costs 2% of your maximum health ({rounding})."));
-    }
     // Only suppress entry confirmations, not warnings for waiting in place.
     if entering && condition(p, "burning") > 0. {
         return None;
+    }
+    if h.razorleaves.value_or(false) {
+        let rounding = if corpse_core::combat::nearest_damage_enabled(r) { "rounded to the nearest whole number" } else { "rounded up" };
+        return Some(format!("{verb} amid razorleaves? Ending your turn there costs 2% of your maximum health ({rounding})."));
     }
     if (h.fire.as_ref().is_some_and(|kind| kind != "embers") || h.permanent_fire.value_or(false))
         && !has(p, "anavani-star-power")
@@ -598,7 +598,7 @@ mod gas_entry_tests {
     }
 
     #[test]
-    fn burning_preserves_chasm_and_razorleaf_entry_prompts() {
+    fn burning_skips_razorleaf_entry_but_preserves_chasm_confirmation() {
         let mut r = room();
         r.player.conditions.insert("burning".into(), 3.);
         gas(&mut r, 3, 3, "paralysis");
@@ -610,6 +610,8 @@ mod gas_entry_tests {
         let mut leaves = vec![0.; 81];
         leaves[at] = 1.;
         f.razorleaves = leaves.into();
+        assert_eq!(step(&r), None);
+        r.player.conditions.shift_remove("burning");
         assert!(step(&r).unwrap().contains("razorleaves"));
     }
 

@@ -239,7 +239,7 @@ mod tests {
         assert!(crate::begin_loot_choice(&pack::PackAction::Command(Command::Use{id}),&mut view,&r,&mut dialog,&mut notice));
         let mut dialog=dialog.unwrap();
         assert_eq!(dialog.rows.iter().map(|row|row.value.as_str()).collect::<Vec<_>>(),
-            ["+6","+4.5","+6","+31.5","+2.25","+30","+30"]);
+            ["+6","+5","+6","+32","+2","+30"]);
         dialog.paint(&mut p);
         assert!(matches!(dialog.event(&key(Keycode::Escape),&p),Input::Cancel));
         assert_eq!(before,r.tick);
@@ -249,9 +249,9 @@ mod tests {
         let accuracy=r.player.stats.accuracy;
         assert_eq!(selection,Command::DrinkPower{id,stat:"accuracy".into()});
         assert!(corpse_core::engine::dispatch(&mut r,&selection).unwrap().used_item);
-        assert_eq!(r.player.stats.accuracy,accuracy+4.5);
+        assert_eq!(r.player.stats.accuracy,accuracy+5.);
         assert_eq!(corpse_core::combat::effective_stats(&r,&r.player).accuracy,
-            corpse_core::combat::integer_stat(accuracy)+4.5);
+            corpse_core::combat::integer_stat(accuracy)+5.);
         assert!(!r.inventory.iter().any(|i|i.id==id));
     }
     #[test]

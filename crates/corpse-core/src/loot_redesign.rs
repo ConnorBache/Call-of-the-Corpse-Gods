@@ -43,7 +43,16 @@ pub fn power_choices(r: &Run) -> impl Iterator<Item = (&'static str, &'static st
     let multiplier = if small_power_potions_enabled(r) { 0.75 }
         else if r.strong_power_potions_birth == Field::Value(true) { 3. }
         else { 1. };
-    BASE_POWER_CHOICES.iter().map(move |&(key, label, base)| (key, label, base * multiplier))
+    let whole = whole_power_potions_enabled(r);
+    BASE_POWER_CHOICES.iter()
+        .filter(move |&&(key, _, _)| !whole || key != "perception")
+        .map(move |&(key, label, base)| {
+            let gain = base * multiplier;
+            (key, label, if whole { gain.round() } else { gain })
+        })
+}
+fn whole_power_potions_enabled(r: &Run) -> bool {
+    small_power_potions_enabled(r) && r.whole_power_potions_birth == Field::Value(true)
 }
 pub(crate) fn validate(r: &Run) -> Result<(), String> {
     if !r.loot_redesign_birth.is_missing() && (!current(r) || !crate::fast_mode::compressed(r)) {
@@ -52,6 +61,9 @@ pub(crate) fn validate(r: &Run) -> Result<(), String> {
     if !r.strong_power_potions_birth.is_missing()
         && !(current(r) && r.strong_power_potions_birth == Field::Value(true)) {
         return Err("Invalid strong Power potion birth policy".into());
+    }
+    if !r.whole_power_potions_birth.is_missing() && !whole_power_potions_enabled(r) {
+        return Err("Invalid whole Power potion birth policy".into());
     }
     if !r.small_power_potions_birth.is_missing() && !small_power_potions_enabled(r) {
         return Err("Invalid small Power potion birth policy".into());
@@ -97,7 +109,7 @@ pub(crate) fn drink(r: &mut Run, c: &Command) -> Result<Option<bool>, EngineErro
             let (key, label, gain) = power_choices(r).find(|(key, _, _)| *key == stat)
                 .expect("admitted Power stat");
             crate::combat::add_stat(&mut r.player.stats, key, gain);
-            if small_power_potions_enabled(r) {
+            if small_power_potions_enabled(r) && !whole_power_potions_enabled(r) {
                 if let Some(fraction_key) = granted_fraction_key(key) {
                     *r.player.conditions.entry(fraction_key.into()).or_default() += gain.fract();
                 }
@@ -151,6 +163,7 @@ mod tests {
         let mut r = run();
         r.strong_power_potions_birth = Field::Missing;
         r.small_power_potions_birth = Field::Missing;
+        r.whole_power_potions_birth = Field::Missing;
         let id = potion(&mut r, POWER);
         let (tick, rng) = (r.tick,r.rng);
         for c in [Command::Use{id}, Command::Throw{id,x:r.player.x,y:r.player.y},
@@ -174,9 +187,37 @@ mod tests {
         assert!((new_damage/damage-b/a).abs()<0.03);
     }
     #[test]
+    fn loot_redesign_power_whole_choices_match_dispatch_and_reject_perception() {
+        let mut r = run();
+        let expected = [
+            ("offense", "Damage", 6.), ("accuracy", "Accuracy", 5.),
+            ("dodge", "Dodge", 6.), ("maxHp", "Max HP", 32.),
+            ("dr", "Damage Reduction", 2.), ("maxEnergy", "Max Energy", 30.),
+        ];
+        assert_eq!(power_choices(&r).collect::<Vec<_>>(), expected);
+        let id = potion(&mut r, POWER);
+        let before = (r.tick, r.rng, r.player.stats.clone(), r.inventory.clone());
+        let out = crate::engine::dispatch(&mut r, &Command::DrinkPower{id, stat:"perception".into()}).unwrap();
+        assert!(!out.took_turn && !out.used_item);
+        assert_eq!((r.tick, r.rng, r.player.stats.clone(), r.inventory.clone()), before);
+        for (key, label, gain) in expected {
+            let mut r = r.clone();
+            let mut stats = r.player.stats.clone();
+            let max_hp = r.player.max_hp;
+            crate::combat::add_stat(&mut stats, key, gain);
+            let out = crate::engine::dispatch(&mut r,&Command::DrinkPower{id, stat:key.into()}).unwrap();
+            assert!(out.took_turn && out.used_item, "{key}");
+            assert_eq!(r.player.stats, stats, "{key}");
+            if key == "maxHp" { assert_eq!(r.player.max_hp, max_hp + gain); }
+            assert!(r.log.iter().any(|s|s == &format!("You drink a Potion of Power. +{gain} {label}.")));
+        }
+    }
+
+    #[test]
     fn loot_redesign_power_legacy_triple_choices_still_apply() {
         let mut r = run();
         r.small_power_potions_birth = Field::Missing;
+        r.whole_power_potions_birth = Field::Missing;
         assert_eq!(r.strong_power_potions_birth, Field::Value(true));
         for (key, label, gain) in [
             ("offense", "Damage", 24.), ("accuracy", "Accuracy", 18.),
@@ -196,7 +237,8 @@ mod tests {
     }
     #[test]
     fn loot_redesign_power_applies_exact_effective_stats_and_stacks_across_a_save() {
-        let r = run();
+        let mut r = run();
+        r.whole_power_potions_birth = Field::Missing;
         assert_eq!(r.small_power_potions_birth, Field::Value(true));
         let stat = |s: &crate::Stats, key: &str| match key {
             "offense" => s.offense,
@@ -244,6 +286,7 @@ mod tests {
     #[test]
     fn loot_redesign_power_fractions_survive_worn_enhancement_rounding() {
         let mut r = run();
+        r.whole_power_potions_birth = Field::Missing;
         let ring = r.next_id;
         r.next_id += 1.;
         r.inventory.push(Item {
@@ -306,22 +349,28 @@ mod tests {
     #[test]
     fn loot_redesign_seed_record_regenerates_scheduled_loot() {
         let r = crate::startup::create_avatar_run("0-5-11:loot-redesign-seed-record").unwrap();
-        for (strong, small, offense) in [
-            (true.into(), true.into(), 6.),
-            (true.into(), Field::Missing, 24.),
-            (Field::Missing, Field::Missing, 8.),
+        for (strong, small, whole, offense, accuracy) in [
+            (true.into(), true.into(), true.into(), 6., 5.),
+            (true.into(), true.into(), Field::Missing, 6., 4.5),
+            (true.into(), Field::Missing, Field::Missing, 24., 18.),
+            (Field::Missing, Field::Missing, Field::Missing, 8., 6.),
         ] {
             let mut r = r.clone();
             r.strong_power_potions_birth = strong;
             r.small_power_potions_birth = small.clone();
+            r.whole_power_potions_birth = whole.clone();
             let record = crate::replay::ReplayRecord::from_run(&r);
             let replay = crate::replay::ReplaySession::create(record,false).unwrap();
             assert!(current(&replay.engine.run));
             assert_eq!(replay.engine.run.small_power_potions_birth, small);
             assert_eq!(power_choices(&replay.engine.run).next().unwrap().2, offense);
+            assert_eq!(replay.engine.run.whole_power_potions_birth, whole);
+            assert_eq!(power_choices(&replay.engine.run).nth(1).unwrap().2, accuracy);
             let restored = crate::storage::deserialize(&crate::storage::serialize(&r).unwrap()).unwrap();
             assert_eq!(restored.small_power_potions_birth, small);
             assert_eq!(power_choices(&restored).next().unwrap().2, offense);
+            assert_eq!(restored.whole_power_potions_birth, whole);
+            assert_eq!(power_choices(&restored).nth(1).unwrap().2, accuracy);
             assert_eq!(r.ground,replay.engine.run.ground);
         }
     }

@@ -1867,7 +1867,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                         if z.contains(x,y) {
                             let i=(0..3).find(|&i|x<z.0+z.2*(i+1)/3).unwrap_or(2) as usize;
                             if let Some((name,_))=view.god_labels.get(i) {
-                                context_detail=Some(context_detail::Detail::text(name.clone(),"TODO".into(),None));dirty=true;
+                                context_detail=context_detail::Detail::god(name);dirty|=context_detail.is_some();
                             }
                             continue;
                         }

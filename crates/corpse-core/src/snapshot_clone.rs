@@ -86,6 +86,7 @@ fn clone_snapshot_state(run:&Run)->Run {
             encounter_cycle_birth: run.encounter_cycle_birth.clone(),
             normal_allies_birth: run.normal_allies_birth.clone(),
             small_power_potions_birth: run.small_power_potions_birth.clone(),
+            whole_power_potions_birth: run.whole_power_potions_birth.clone(),
             unspeak_cooldowns_birth: run.unspeak_cooldowns_birth.clone(),
             encounter_density_birth: run.encounter_density_birth.clone(),
             apollyon_route_birth: run.apollyon_route_birth.clone(),

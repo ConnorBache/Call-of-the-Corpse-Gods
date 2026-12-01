@@ -69,11 +69,34 @@ pub fn corpse_timing(run: &Run, row: &crate::render::enemy_list::GroundEntity) -
         None => "Will not resurrect.".into(),
     })
 }
+// The Mote introductions in Connor's Augmented Apollyon Rulebook, pp. 13–44.
+fn god_description(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "SHRAIL" => "The butcher of gods. He tore apart his brothers and then himself. His corpse lies bathing in the blood of his kin.",
+        "PELIAN" => "The long-dead king of desire — not the desires that run along your skin, but the ones that swim in your blood.",
+        "ISHEILAH" => "The jester who lived in the heavens. In the night sky, held in constellation, stands the tree from which the old court hanged him.",
+        "NUMO" => "The firstborn. Her mind splintered before her body, but her body splintered just the same.",
+        "ETILL" => "One with the wind and the boundless sea. Snared by her brother, she suffocated in her own fathomless depths.",
+        "URSA" => "The never-waking goddess. She lived and died in her sleep, her throat slit by her third born, whom she had conceived without knowledge.",
+        "LICHOR" => "The gushing one. Survived the first five-hundred stabs, and then fifty-four stabs after that. He did not survive the five hundred fifty-fifth.",
+        "GRISHA" => "Born a speck, small and frail. He ate and ate, and grew and grew.",
+        "ANAVANI" => "The mother continuous, banished to her cave. Forgotten, cold, alone.",
+        "MORAE" => "The sacrificial lamb, torn apart and spread to form the grass. Birthed whole, and remained so for not three days.",
+        "DAWEL" => "The voiceless pariah. Born without a mouth, she died without eyes or limbs or family.",
+        "KATIVE" => "The artist. The perfectionist stood thrice challenged, and once slain.",
+        _ => return None,
+    })
+}
+
 pub enum Detail {
     Enemy(inspection_ui::Report),
     Text { title:String, copy:String, actions:Option<ItemActions>, scroll:usize, closable:bool },
 }
 impl Detail {
+    pub fn god(name: &str) -> Option<Self> {
+        Some(Self::text(name.into(), god_description(name)?.into(), None))
+    }
+
     pub fn text(title:String,copy:String,actions:Option<ItemActions>)->Self {
         Self::Text{title,copy,actions,scroll:0,closable:false}
     }
@@ -284,4 +307,26 @@ mod tests {
         assert!(corpse_timing(&r,&row(GroundKind::Corpse,id,x as usize+1,y as usize)).is_none());
     }
 
+}
+
+#[cfg(test)]
+mod god_lore_tests {
+    use super::*;
+
+    #[test]
+    fn every_catalog_god_has_a_read_only_lore_panel() {
+        let catalog: serde_json::Value =
+            serde_json::from_str(include_str!("../assets/abilities.json")).unwrap();
+        let gods = catalog["gods"].as_array().unwrap();
+        assert_eq!(gods.len(), 12);
+        for god in gods {
+            let name = god["name"].as_str().unwrap();
+            let Some(Detail::Text { title, copy, actions: None, .. }) = Detail::god(name) else {
+                panic!("No lore panel for {name}");
+            };
+            assert_eq!(title, name);
+            assert!(copy.len() > 20 && copy.ends_with('.') && !copy.contains("TODO"));
+        }
+        assert!(Detail::god("unknown").is_none());
+    }
 }
