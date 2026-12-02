@@ -140,6 +140,7 @@ pub enum Command {
         y: f64,
     },
     ClearRally,
+    DisablePastDream,
     Ally {
         id: f64,
     },

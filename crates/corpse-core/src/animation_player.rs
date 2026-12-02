@@ -313,6 +313,27 @@ mod tier_novas {
     }
 
     #[test]
+    fn past_dream_disable_discards_anchor_without_teleport_cost_or_turn() {
+        use crate::abilities::{past_dream_active,PAST_DREAM_ID};
+        let mut r=room();
+        grant(&mut r,PAST_DREAM_ID);
+        activate(&mut r,PAST_DREAM_ID,None);
+        assert!(past_dream_active(&r));
+        r.player.x=9.;
+        let mut e=crate::temporal::Engine::new(r).unwrap();
+        let before=(e.run.depth,e.run.player.x,e.run.player.y,e.run.player.energy,e.run.tick);
+        let reserves=e.run.player.ability_reserves.clone();
+        let outcome=e.dispatch(&crate::Command::DisablePastDream).unwrap();
+        assert!(!outcome.took_turn);
+        assert!(!past_dream_active(&e.run));
+        assert_eq!(before,(e.run.depth,e.run.player.x,e.run.player.y,e.run.player.energy,e.run.tick));
+        assert_eq!(reserves,e.run.player.ability_reserves);
+        assert!(["dreamX","dreamY","dreamDepth"].iter().all(|key|!e.run.player.conditions.contains_key(*key)));
+        assert_eq!(e.run.replay.last(),Some(&crate::Command::DisablePastDream));
+        e.dispatch(&crate::Command::DisablePastDream).unwrap();
+        assert!(!past_dream_active(&e.run));
+    }
+    #[test]
     fn tier_nova_dream_return_waits_for_actual_relocation() {
         let mut r=room();let id="ursa-dream-of-time-gone-by";grant(&mut r,id);
         none(&activate(&mut r,id,None),"P33"); // setting the anchor

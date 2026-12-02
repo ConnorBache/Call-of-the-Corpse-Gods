@@ -177,3 +177,28 @@ fn inspection_strip_has_own_bounds_and_text_cannot_touch_border(){
         }
     }
 }
+
+#[test]
+fn past_dream_disable_button_uses_painted_hitbox_and_is_disabled_without_anchor() {
+    use super::{click, Click, Layout};
+    let mut p=Painter::new();
+    p.resize(1920,1080);
+    p.set_responsive_canvas(true);
+    let (_,anchor)=source_row(&p);
+    let mut a=ability("Set an anchor or return to it.");
+    a.id=corpse_core::abilities::PAST_DREAM_ID.into();
+    a.name="Past Dream".into();
+    let layout=Layout::resolve(&p,&a,anchor);
+    let (button,enabled)=layout.disable_button().unwrap();
+    assert!(!enabled);
+    let b=crate::modal_ui::Rect(0,0,layout.width,layout.height);
+    let (scale,(ox,oy))=p.detail_transform(b,anchor);
+    let point=(ox+((button.0+button.2/2)as f64*scale).round()as i32,
+               oy+((button.1+button.3/2)as f64*scale).round()as i32);
+    assert_eq!(click(&p,&a,anchor,point,(1920,1080),true),Click::Keep);
+    a.active=true;
+    assert_eq!(click(&p,&a,anchor,point,(1920,1080),true),Click::DisablePastDream);
+    assert_eq!(click(&p,&a,anchor,point,(1920,1080),false),Click::Keep);
+    a.id="numo-revert".into();
+    assert!(Layout::resolve(&p,&a,anchor).disable_button().is_none());
+}

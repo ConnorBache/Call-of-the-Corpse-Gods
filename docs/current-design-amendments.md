@@ -1215,3 +1215,10 @@ world turn, including Fast and Haste follow-ups. It can still move or use a
 special or ranged ability. Losing sight and then detecting you again grants
 the same grace; remaining in sight does not. Older saves and replays retain
 their original behavior.
+
+### Disable Past Dream
+
+Right-click Past Dream or its map marker to open the ability panel. Its Disable
+button is available while an anchor is active; it discards the anchor without
+moving the player or spending energy or a turn. The ordinary activation still
+returns to the anchor. The disable action is recorded explicitly for replays.

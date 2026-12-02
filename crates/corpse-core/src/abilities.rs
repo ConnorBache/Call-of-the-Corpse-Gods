@@ -157,6 +157,28 @@ pub fn supported_for_run(r:&Run,id:&str)->bool {
     crate::progression::definition_for_revision(50.,id).is_some()
         && supported(id)
 }
+pub const PAST_DREAM_ID: &str = "ursa-dream-of-time-gone-by";
+
+pub fn past_dream_active(r: &Run) -> bool {
+    r.player.active.iter().any(|id| id == PAST_DREAM_ID)
+}
+
+fn clear_past_dream(r: &mut Run) {
+    r.player.active.retain(|id| id != PAST_DREAM_ID);
+    for key in ["dreamX", "dreamY", "dreamDepth"] {
+        r.player.conditions.shift_remove(key);
+    }
+}
+
+/// Discard the anchor without calling return or paying an activation cost.
+pub(crate) fn disable_past_dream(r: &mut Run) -> bool {
+    if !past_dream_active(r) { return false; }
+    clear_past_dream(r);
+    crate::half_here::sync(r);
+    log(r, "You disable Past Dream.", "player");
+    true
+}
+
 pub fn activate(
     r: &mut Run,
     id: &str,
@@ -489,8 +511,8 @@ fn activate_inner(
                 "player",
             );
         }
-        "ursa-dream-of-time-gone-by" => {
-            let active = r.player.active.iter().any(|s| s == id);
+        PAST_DREAM_ID => {
+            let active = past_dream_active(r);
             if active {
                 let (Some(&x), Some(&y), Some(&depth)) = (
                     r.player.conditions.get("dreamX"),
@@ -543,10 +565,7 @@ fn activate_inner(
                 r.player.y = y;
                 crate::revision50::duel_actor_changed(r,r.player.id);
                 if origin!=(r.depth,r.player.x,r.player.y) {crate::animation_shapes::short_nova(r,&r.player,"P33",crate::animation_shapes::URSA);}
-                r.player.active.retain(|s| s != id);
-                for k in ["dreamX", "dreamY", "dreamDepth"] {
-                    r.player.conditions.shift_remove(k);
-                }
+                clear_past_dream(r);
             } else {
                 if !pay(r, id, crate::balance_rules::dream_anchor_cost(r)) {
                     return Ok(false);

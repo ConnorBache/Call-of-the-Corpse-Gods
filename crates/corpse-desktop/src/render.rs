@@ -7,6 +7,7 @@ pub mod resource_ui;
 mod ability_indicator_ui;
 #[path="ability_dialog.rs"]
 mod ability_dialog;
+pub(crate) use ability_dialog::Click as AbilityDetailClick;
 #[path="pack_occlusion.rs"]
 mod pack_occlusion;
 #[path="chronicle_fade_cache.rs"]
@@ -2229,8 +2230,8 @@ impl Painter {
     pub fn ability_detail(&mut self, a: &crate::ability_ui::AbilityView, offset: usize, anchor: crate::modal_ui::DetailAnchor) {
         ability_dialog::paint(self, a, offset, anchor);
     }
-    pub fn ability_detail_dismissed(&self,a:&crate::ability_ui::AbilityView,anchor:crate::modal_ui::DetailAnchor,
-        raw:(i32,i32),window:(u32,u32),left:bool)->bool {
+    pub(crate) fn ability_detail_click(&self,a:&crate::ability_ui::AbilityView,anchor:crate::modal_ui::DetailAnchor,
+        raw:(i32,i32),window:(u32,u32),left:bool)->AbilityDetailClick {
         ability_dialog::click(self,a,anchor,raw,window,left)
     }
     pub fn ability_detail_damage(&self, a: &crate::ability_ui::AbilityView, anchor: crate::modal_ui::DetailAnchor) -> Option<damage::Rect> {

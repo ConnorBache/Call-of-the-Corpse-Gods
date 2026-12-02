@@ -1066,10 +1066,16 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                         }
                         continue;
                     }
-                    if let (Some((id,anchor)),Some(r))=(&ability_detail,&run) {
+                    if let (Some((id,anchor)),Some(r))=(&ability_detail,run.as_mut()) {
                         let view=ability_ui::observe_detail(&r.run,id);
-                        if painter.ability_detail_dismissed(&view,*anchor,(rx,ry),window,left) {
-                            ability_detail=None;dirty=true;
+                        match painter.ability_detail_click(&view,*anchor,(rx,ry),window,left) {
+                            render::AbilityDetailClick::Keep=>{},
+                            render::AbilityDetailClick::Dismiss=>{ability_detail=None;dirty=true;},
+                            render::AbilityDetailClick::DisablePastDream=>{
+                                notice=dispatch(r,&mut effects,start.elapsed().as_millis() as f64,
+                                    &Command::DisablePastDream).map(|_|String::new()).unwrap_or_else(|e|e.to_string());
+                                ability_detail=None;dirty=true;
+                            }
                         }
                         continue;
                     }
@@ -1960,10 +1966,16 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                             && y < oy + ch * view.height as i32
                         {
                             let (tx, ty) = (((x - ox) / cw) as usize, ((y - oy) / ch) as usize);
+                            let on_rally=r.run.rally.as_ref().is_some_and(|b|b.x==tx as f64 && b.y==ty as f64);
+                            if !on_rally && view.ability_overlays.past_dream.is_some_and(|mark|(mark.x,mark.y)==(tx,ty))
+                                && corpse_core::abilities::past_dream_active(&r.run) {
+                                let tile=modal_ui::Rect(ox+tx as i32*cw,oy+ty as i32*ch,cw,ch);
+                                ability_detail=Some((corpse_core::abilities::PAST_DREAM_ID.into(),modal_ui::DetailAnchor::MapTile(tile)));
+                                ability_detail_scroll=0;dirty=true;continue;
+                            }
                             if let Some(cell) =
                                 view.cells.iter().rev().find(|c| c.x == tx && c.y == ty)
                             {
-                                let on_rally=r.run.rally.as_ref().is_some_and(|b|b.x==tx as f64 && b.y==ty as f64);
                                 if let Some(i)=cell.actor_id.filter(|_|!on_rally&&!cell.controllable_ally).and_then(|id|view.creatures.iter().position(|a|a.id==id)) {
                                     if let Some(detail)=context_detail::Detail::enemy(&r.run,view,i) {
                                         context_anchor=modal_ui::DetailAnchor::MapTile(modal_ui::Rect(ox+tx as i32*cw,oy+ty as i32*ch,cw,ch));

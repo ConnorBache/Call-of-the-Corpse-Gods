@@ -575,6 +575,7 @@ pub fn dispatch(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineError
             | Command::Pickup
             | Command::Rally { .. }
             | Command::ClearRally
+            | Command::DisablePastDream
             | Command::Ally { .. }
             | Command::Use { .. }
             | Command::UseAt { .. }
@@ -686,6 +687,10 @@ fn dispatch_inner(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineErr
     }
     if matches!(c,Command::ClearRally) {
         r.rally=None;
+        return finish(r,false);
+    }
+    if matches!(c,Command::DisablePastDream) {
+        crate::abilities::disable_past_dream(r);
         return finish(r,false);
     }
     if let Command::Ally { id } = c {

@@ -4,8 +4,12 @@ use crate::{modal_ui::{Rect,DetailAnchor},ability_ui::AbilityView, typography_ui
 
 const PAD: i32 = 18;
 const FOOTER: i32 = 22;
+const DISABLE_SPACE: i32 = 38;
+
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) enum Click { Keep, Dismiss, DisablePastDream }
 struct Line { text: String, size: u16, color: Rgb, height: i32, gap: i32 }
-struct Layout { width: i32, height: i32, body_height: i32, lines: Vec<Line>, scrolling: bool }
+struct Layout { width: i32, height: i32, body_height: i32, lines: Vec<Line>, scrolling: bool, disable: Option<bool> }
 
 impl Layout {
     /// O(T²) worst-case measured wrapping / O(T) text storage, once per paint or
@@ -33,10 +37,16 @@ impl Layout {
         }
         let natural_height = lines.iter().map(|line| line.height + line.gap).sum::<i32>();
         let max_height = (height as f64 / DIALOG_SCALE).floor() as i32;
-        let height = (natural_height + 2 * PAD + FOOTER).min(max_height);
-        let body_height = (height - 2 * PAD - FOOTER).max(1);
+        let disable = (a.id == corpse_core::abilities::PAST_DREAM_ID).then_some(a.active);
+        let button_space = if disable.is_some() { DISABLE_SPACE } else { 0 };
+        let height = (natural_height + 2 * PAD + FOOTER + button_space).min(max_height);
+        let body_height = (height - 2 * PAD - FOOTER - button_space).max(1);
         let scrolling = natural_height > body_height;
-        Self { width: inner + 2 * PAD, height, body_height, lines, scrolling }
+        Self { width: inner + 2 * PAD, height, body_height, lines, scrolling, disable }
+    }
+    fn disable_button(&self)->Option<(Rect,bool)> {
+        self.disable.map(|enabled|(Rect(PAD,self.height-PAD-FOOTER-DISABLE_SPACE+2,
+            (self.width-2*PAD).min(104),30),enabled))
     }
     fn first(&self, offset: usize) -> usize {
         let mut height = 0;
@@ -50,11 +60,15 @@ impl Layout {
     }
 }
 pub(super) fn click(p:&Painter,a:&AbilityView,anchor:DetailAnchor,
-    (x,y):(i32,i32),window:(u32,u32),left:bool)->bool {
+    (x,y):(i32,i32),window:(u32,u32),left:bool)->Click {
     let layout=Layout::resolve(p,a,anchor);
     let b=Rect(0,0,layout.width,layout.height);
     let (x,y)=p.logical_point_for_detail(b,anchor,x,y,window);
-    !b.contains(x,y) || left && crate::modal_ui::close_button(b).contains(x,y)
+    if !b.contains(x,y) || left && crate::modal_ui::close_button(b).contains(x,y) {
+        Click::Dismiss
+    } else if left && layout.disable_button().is_some_and(|(rect,enabled)|enabled && rect.contains(x,y)) {
+        Click::DisablePastDream
+    } else { Click::Keep }
 }
 
 pub(super) fn bounds(p: &Painter, a: &AbilityView, anchor: DetailAnchor) -> Option<damage::Rect> {
@@ -86,6 +100,11 @@ pub(super) fn paint(p: &mut Painter, a: &AbilityView, offset: usize, anchor: Det
         p.text_role(Role::Tooltips, arrows.trim(), layout.width - PAD - 22, layout.height - PAD - 12, 12, MUTED);
     }
     p.clip=prior_clip;
+    if let Some((Rect(x,y,w,h),enabled))=layout.disable_button() {
+        p.rect(x,y,w,h,if enabled {[45,36,55]} else {[24,24,31]});
+        p.border(x,y,w,h,if enabled {[125,99,143]} else {[58,56,66]});
+        p.text_role(Role::Secondary,"Disable",x+12,y+7,15,if enabled {INK} else {MUTED});
+    }
     crate::modal_ui::paint_close(p,Rect(0,0,layout.width,layout.height));
     });
 }
