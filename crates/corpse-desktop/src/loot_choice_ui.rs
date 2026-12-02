@@ -135,81 +135,68 @@ fn frame(p:&mut Painter,Rect(x,y,w,h):Rect,title:&str) {
 }
 fn tier(i:&Item)->u8 {i.amulet_tier.value_or(1.) as u8}
 
-pub struct Engraving {started:f64,name:String,old:String,new:String}
-impl Engraving {
-    const ERASE:f64=235.;
-    const DRAW:f64=650.;
-    const HOLD:f64=205.;
-    pub fn new(run:&Run,amulet:f64,now:f64)->Option<Self>{
-        let item=run.inventory.iter().find(|i|i.id==amulet&&loot_redesign::amulet_upgradeable(run,i))?;
-        let t=tier(item);
-        Some(Self{started:now,name:pack::ground_name(run,item),
-            old:if t>1{format!("+{}",t-1)}else{String::new()},new:format!("+{t}")})
-    }
-    pub fn expired(&self,now:f64)->bool {now-self.started>=Self::ERASE+Self::DRAW+Self::HOLD}
-    pub fn bounds(p:&Painter)->Rect {modal_ui::dock_menu(modal_ui::map_menu_area(p.frame().map),380,154)}
-    fn progress(&self,now:f64)->(bool,f64) {
-        let clock=(now-self.started).max(0.);
-        if clock<Self::ERASE{(false,1.-clock/Self::ERASE)}
-        else {(true,((clock-Self::ERASE)/Self::DRAW).clamp(0.,1.))}
-    }
-    pub fn paint(&self,p:&mut Painter,now:f64) {
-        let bounds=Self::bounds(p);let Rect(x,y,w,h)=bounds;
-        frame(p,bounds,"Potion of Magick");
-        let name=p.fit_text_role(Role::Inventory,&self.name,w-30,15);
-        p.text_role(Role::Inventory,&name,x+15,y+47,15,INK);
-        let (draw,ratio)=self.progress(now);
-        let line=if draw{&self.new}else{&self.old};
-        let points=engraving_points(line);
-        let n=(ratio*points.len() as f64).ceil() as usize;
-        let size=4;
-        // Anchor both engravings to the same signed-number footprint.
-        let left=x+w/2-(self.old.len().max(self.new.len()) as i32*6-1)*size/2;
-        let top=y+h-52;
-        for (i,(dx,dy)) in points.iter().copied().take(n).enumerate(){
-            let (px,py)=(left+dx*size,top+dy*size);
-            let heat=if draw && ratio<1. { ((i+5).saturating_sub(n) as f64 / 5.).clamp(0.,1.) } else {0.};
-            let color=if !draw {[159,129,93]} else if heat>0. {
-                [255,(56.+151.*heat) as u8,(22.+75.*heat) as u8]
-            } else {[251,208,139]};
-            if heat>0. {
-                p.faint_line(px-1,py+size,px+size,py+size,[190,42,15],(156.*heat) as u8);
-                p.faint_line(px-1,py-1,px+size,py-1,[251,98,31],(119.*heat) as u8);
+/// Presentation only: a committed upgrade never delays the game command.
+#[derive(Clone, Copy, Debug)]
+pub struct MagickNova { pub item: f64, pub old_tier: u8, started: Option<f64> }
+impl MagickNova {
+    /// Leave the old number readable for a beat after the picker closes.
+    const LEAD: f64 = 85.;
+    const MASK: f64 = 90.;
+    fn event() -> &'static corpse_core::events::PresentationEvent {
+        use corpse_core::events::{AnimationCue, Delivery, EventPoint, PresentationEvent, Stage};
+        static WAVE: std::sync::OnceLock<PresentationEvent> = std::sync::OnceLock::new();
+        WAVE.get_or_init(|| {
+            let center = EventPoint { x: 0., y: 0. };
+            PresentationEvent {
+                kind: "animation".into(), from: None, to: center.clone(),
+                glyph: None, color: None, label: None, depth: 0.,
+                animation: Some(AnimationCue {
+                    proposal: "magick-hud".into(), style: "nova-orange-small".into(),
+                    stage: Stage::Special, action: 0,
+                    cells: corpse_core::animation_shapes::nova_cells(&center, 2),
+                    delivery: Delivery::Local, surface: None, item_id: None,
+                    hide_actor: None, arrival_steps: None,
+                }),
             }
-            p.rect(px,py,size-1,size-1,color);
-        }
-        if draw && ratio<1. && n>0 {
-            let (dx,dy)=points[n-1];
-            for i in 0..7 {
-                let time=((now-self.started)/290.+i as f64*0.154).fract();
-                let drift=(i as f64*2.1+time*3.2).sin()*time*12.;
-                let sx=left+dx*size+drift.round() as i32;
-                let sy=top+dy*size-((time*33.).round() as i32);
-                let alpha=((1.-time)*64.) as u8;
-                p.pixel(sx,sy,[170,143,123],alpha);
-                p.pixel(sx+1,sy,[145,127,118],alpha/2);
-                p.pixel(sx,sy+1,[145,127,118],alpha/2);
-            }
-        }
+        })
     }
-}
-fn engraving_points(text:&str)->Vec<(i32,i32)> {
-    const DIGITS:[[u8;7];11]=[
-        [14,17,19,21,25,17,14],[4,12,4,4,4,4,14],[14,17,1,2,4,8,31],
-        [30,1,1,14,1,1,30],[2,6,10,18,31,2,2],[31,16,16,30,1,1,30],
-        [6,8,16,30,17,17,14],[31,1,2,4,8,8,8],[14,17,17,14,17,17,14],
-        [14,17,17,15,1,2,12],[0,4,4,31,4,4,0],
-    ];
-    let mut out=Vec::new();
-    for (i,ch) in text.bytes().enumerate() {
-        let index=match ch {b'0'..=b'9'=>(ch-b'0')as usize,b'+'=>10,_=>continue};
-        for (y,row) in DIGITS[index].iter().enumerate() {
-            for x in (0..5).map(|x|if y%2==0{x}else{4-x}) {
-                if row & (16>>x)!=0 {out.push((i as i32*6+x,y as i32));}
-            }
+    pub fn new(run: &Run, id: f64) -> Option<Self> {
+        let item = run.inventory.iter().find(|i| i.id == id && loot_redesign::amulet_upgradeable(run, i))?;
+        Some(Self { item: id, old_tier: tier(item), started: None })
+    }
+    pub fn elapsed(&mut self, now: f64) -> f64 { (now - *self.started.get_or_insert(now)).max(0.) }
+    pub fn done(age: f64) -> bool {
+        age >= Self::LEAD + crate::divine_animation_shapes::duration(Self::event()).unwrap()
+    }
+    pub fn shown_tier(&self, age: f64, committed: Option<u8>) -> Option<u8> {
+        if age < Self::LEAD { Some(self.old_tier) }
+        else if age < Self::LEAD + Self::MASK { None }
+        else { committed }
+    }
+    /// Each detached HUD cell uses the same 2:3 shape as the map cells,
+    /// with the center cell big enough to completely cover the tier suffix.
+    fn cell(label: Rect) -> Rect {
+        let w = (label.2 + 4).max(12);
+        let h = w * 3 / 2;
+        Rect(label.0 + (label.2-w)/2,label.1 + (label.3-h)/2,w,h)
+    }
+    pub fn bounds(label: Rect) -> Rect {
+        let Rect(x,y,w,h)=Self::cell(label);
+        // Radius two + up to two margin cells in the shared lobed envelope.
+        Rect(x-w*4,y-h*4,w*9,h*9)
+    }
+    fn tiles(age: f64) -> Vec<crate::effects::Tile> {
+        crate::divine_animation_shapes::tiles(Self::event(),age-Self::LEAD,false,[255,145,30]).unwrap_or_default()
+    }
+    /// O(C² + 8C log C) and O(C) scratch for the same cellular arrival
+    /// field as the map. C is bounded by the authored 9×9 envelope.
+    pub fn paint(p: &mut Painter, age: f64, label: Rect) {
+        let Rect(x,y,w,h)=Self::cell(label);
+        for tile in Self::tiles(age) {
+            let field = tile.color.map(|c| (c as f64 * tile.field_strength).round() as u8);
+            p.blend_rect(x+tile.x*w,y+tile.y*h,w,h,field,(tile.light*255.).round() as u8);
         }
     }
-    out
 }
 
 #[cfg(test)]
@@ -271,22 +258,28 @@ mod tests {
         let click=Event::MouseButtonDown{timestamp:0,window_id:0,which:0,mouse_btn:MouseButton::Left,clicks:1,x:row.0+4,y:row.1+5};
         let Input::Confirm(c)=d.event(&click,&p) else {panic!("click did not confirm")};
         assert_eq!(c,Command::DrinkMagick{id,amulet:a});
-        let engraving=Engraving::new(&r,a,0.).unwrap();
+        let nova=MagickNova::new(&r,a).unwrap();
         assert!(corpse_core::engine::dispatch(&mut r,&c).unwrap().used_item);
         assert_eq!(r.inventory.iter().find(|i|i.id==a).unwrap().amulet_tier.value_or(1.),2.);
-        assert_eq!(engraving.new,"+1");
-        engraving.paint(&mut p,560.);
+        assert_eq!(nova.old_tier,1);
+        assert_eq!(nova.item,a);
     }
     #[test]
-    fn engraving_erases_then_draws_and_finishes() {
-        let e=Engraving{started:0.,name:"Blinking Amulet".into(),old:"+9".into(),new:"+10".into()};
-        assert_eq!(e.progress(0.),(false,1.));
-        assert_eq!(e.progress(235.),(true,0.));
-        assert_eq!(e.progress(560.),(true,0.5));
-        assert_eq!(e.progress(885.),(true,1.));
-        assert!(!e.expired(1089.));assert!(e.expired(1090.));
-        assert!(engraving_points("+10").iter().any(|&(x,_)|x>=12));
-        let mut p=Painter::new();
-        for now in [117.,560.,885.] {e.paint(&mut p,now);}
+    fn magick_nova_uses_the_map_wave_and_swaps_under_its_center() {
+        let mut nova=MagickNova{item:17.,old_tier:10,started:None};
+        assert_eq!(nova.elapsed(900.),0.); // Late action/autosave cannot skip the start.
+        let age=nova.elapsed(984.);
+        assert_eq!(nova.shown_tier(age,Some(11)),Some(10));
+        assert!(MagickNova::tiles(84.).is_empty());
+        let age=nova.elapsed(985.);
+        assert_eq!(nova.shown_tier(age,Some(11)),None);
+        let peak=MagickNova::tiles(85.);
+        assert_eq!(peak.len(),1);
+        assert_eq!((peak[0].x,peak[0].y,peak[0].light),(0,0,0.95));
+        let age=nova.elapsed(1075.);
+        assert_eq!(nova.shown_tier(age,Some(11)),Some(11));
+        assert!(MagickNova::tiles(590.).iter().any(|t|t.x.abs().max(t.y.abs())>=2));
+        assert!(MagickNova::done(1285.));
+        assert!(MagickNova::tiles(1285.).is_empty());
     }
 }

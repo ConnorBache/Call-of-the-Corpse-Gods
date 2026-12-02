@@ -628,7 +628,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
     let mut inventory = false;
     let mut pack_view: Option<pack::PackView> = None;
     let mut loot_choice:Option<loot_choice_ui::Dialog>=None;
-    let mut loot_engraving:Option<loot_choice_ui::Engraving>=None;
+    let mut magick_nova:Option<loot_choice_ui::MagickNova>=None;
     let mut pending_item: Option<pack::PackTarget> = None;
     let mut context_detail: Option<context_detail::Detail> = None;
     let mut ability_detail: Option<(String,modal_ui::DetailAnchor)> = None;
@@ -880,8 +880,6 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
             // Loot decisions own all in-game input. Only the submitted choice is a turn.
             if screen==Screen::Game {
                 let now=start.elapsed().as_millis() as f64;
-                if loot_engraving.as_ref().is_some_and(|e|!e.expired(now))
-                    && !matches!(event,Event::Quit{..}|Event::Window{..}) {continue;}
                 if let Some(choice)=loot_choice.as_mut() {
                     match choice.event(&event,&painter) {
                         loot_choice_ui::Input::Pass=>{},
@@ -889,8 +887,8 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                         loot_choice_ui::Input::Cancel=>{loot_choice=None;dirty=true;continue;},
                         loot_choice_ui::Input::Confirm(command)=>{
                             if let (Some(r),Some(pack))=(run.as_mut(),pack_view.as_mut()) {
-                                let engraving=match &command {
-                                    Command::DrinkMagick{amulet,..}=>loot_choice_ui::Engraving::new(&r.run,*amulet,now),
+                                let nova=match &command {
+                                    Command::DrinkMagick{amulet,..}=>loot_choice_ui::MagickNova::new(&r.run,*amulet),
                                     _=>None,
                                 };
                                 let previous=r.run.inventory.iter().find(|i|matches!(&command,
@@ -903,7 +901,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                                 if applied {
                                     inventory=false;
                                     if !reduced && settings.store.action_animation_mode==appearance_store::ActionAnimationMode::Normal
-                                        && r.run.status=="playing" {loot_engraving=engraving;}
+                                        && r.run.status=="playing" {magick_nova=nova;}
                                 }
                                 notice=match result {Ok(_)=>String::new(),Err(e)=>e.to_string()};
                                 pack.refresh(&r.run);
@@ -912,7 +910,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                         },
                     }
                 }
-            } else {loot_choice=None;loot_engraving=None;}
+            } else {loot_choice=None;magick_nova=None;}
             // Help owns input before aiming, modal shortcuts or command dispatch.
             // A close click/key is consumed, never forwarded to the underlying view.
             let help_available = (screen == Screen::Menu && !pending_start.busy()
@@ -2934,7 +2932,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
             travel=None;resting=None;autoexplore.cancel();pending_item=None;pending_ability=None;implant_attacker=None;riptide_target.cancel();keyboard_aim=false;
             inventory=false;inspecting=false;context_detail=None;ability_detail=None;tile_report=None;hazard_prompt=None;history=None;hover_report=None;
         }
-        if loot_choice.is_none() && loot_engraving.is_none() && !effects.presentation_pending(now) && !effects.gameplay_pause.active() && !effects.gameplay_pause.waiting && !help.active() && screen == Screen::Game && travel.as_ref().is_some_and(|(_, next)| now >= *next) {
+        if loot_choice.is_none() && !effects.presentation_pending(now) && !effects.gameplay_pause.active() && !effects.gameplay_pause.waiting && !help.active() && screen == Screen::Game && travel.as_ref().is_some_and(|(_, next)| now >= *next) {
             if let (Some((mut walk, _)), Some(r)) = (travel.take(), run.as_mut()) {
                 let quiet = walk.exploring();
                 match walk.next_command(&r.run) {
@@ -2959,7 +2957,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
             }
         }
         if health_warning.observe(run.as_ref().filter(|r|screen==Screen::Game&&r.run.status=="playing").map(|r|(r.run.player.hp,r.run.player.max_hp))){dirty=true;tile_plan.invalidate();tile_overlays.invalidate();force_texture_upload=true;}
-        if loot_choice.is_none() && loot_engraving.is_none() && !effects.presentation_pending(now) && !effects.gameplay_pause.active() && !effects.gameplay_pause.waiting && !help.active() && screen == Screen::Game && !health_warning.active() && resting.as_ref().is_some_and(|rest| now >= rest.next) {
+        if loot_choice.is_none() && !effects.presentation_pending(now) && !effects.gameplay_pause.active() && !effects.gameplay_pause.waiting && !help.active() && screen == Screen::Game && !health_warning.active() && resting.as_ref().is_some_and(|rest| now >= rest.next) {
             if let Some(r) = run.as_mut() {
                 let before = resting.take().unwrap();
                 if r.run.status == "playing" && r.run.offers.is_empty() {
@@ -3005,7 +3003,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
         }
 
         if health_warning.observe(run.as_ref().filter(|r|screen==Screen::Game&&r.run.status=="playing").map(|r|(r.run.player.hp,r.run.player.max_hp))){dirty=true;tile_plan.invalidate();tile_overlays.invalidate();force_texture_upload=true;}
-        if health_warning.active(){loot_choice=None;loot_engraving=None;travel=None;resting=None;autoexplore.cancel();pending_item=None;pending_ability=None;implant_attacker=None;riptide_target.cancel();keyboard_aim=false;inventory=false;inspecting=false;context_detail=None;ability_detail=None;tile_report=None;hazard_prompt=None;history=None;hover_report=None;}
+        if health_warning.active(){loot_choice=None;magick_nova=None;travel=None;resting=None;autoexplore.cancel();pending_item=None;pending_ability=None;implant_attacker=None;riptide_target.cancel();keyboard_aim=false;inventory=false;inspecting=false;context_detail=None;ability_detail=None;tile_report=None;hazard_prompt=None;history=None;hover_report=None;}
         let action_reduced=reduced || settings.store.action_animation_mode!=appearance_store::ActionAnimationMode::Normal;
         let action_instant=settings.store.action_animation_mode==appearance_store::ActionAnimationMode::Instant;
         replays.configure_motion(action_reduced,action_instant);
@@ -3047,8 +3045,14 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
             results_fade.as_mut().map(|fade| fade.sample(now))
         } else { None };
         dirty |= results_tint.is_some_and(|(_, alpha)| alpha == 0);
-        if loot_engraving.as_ref().is_some_and(|e|e.expired(now)) {loot_engraving=None;dirty=true;}
-        let transient = fade_animating || results_tint.is_some() || effects.animate(now) || loot_engraving.is_some() || (screen==Screen::ReplayGame&&replays.animating(now));
+        painter.magick_nova = magick_nova.as_mut().filter(|_|screen==Screen::Game&&!action_reduced)
+            .map(|nova| {let age=nova.elapsed(now);(*nova,age)});
+        if painter.magick_nova.is_some_and(|(_,age)|loot_choice_ui::MagickNova::done(age)) {
+            magick_nova=None;
+            painter.magick_nova=None;
+            dirty=true;
+        }
+        let transient = fade_animating || results_tint.is_some() || effects.animate(now) || painter.magick_nova.is_some() || (screen==Screen::ReplayGame&&replays.animating(now));
         let frame = if reduced {
             18
         } else {
@@ -3216,6 +3220,13 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                                 view.possible_exits = hover_tile.map_or_else(Vec::new, |(x, y)|
                                     view.terrain_snapshot.as_deref().map_or_else(||non_euclidean_ui::possible_exit_marks(&r.run,x,y),|o|non_euclidean_ui::possible_exit_marks_with_terrain(&r.run,x,y,o)));
                                 sync_item_preview(&mut view,&r.run,pending_item.as_ref());
+                                if let Some((nova,0.))=painter.magick_nova {
+                                    let slots=painter.hud_tracks().item_rows();
+                                    if let Some(i)=view.pack_hud.items.iter().position(|a|a.source==game_hud::QuickSource::Item(nova.item)) {
+                                        let offset=painter.item_rail_offset.min(view.pack_hud.items.len().saturating_sub(slots));
+                                        painter.item_rail_offset=offset.min(i).max((i+1).saturating_sub(slots));
+                                    }
+                                }
                                 sync_ability_preview(&mut view,&r.run,pending_ability.as_deref(),if pending_ability.as_deref()==Some("etill-riptide"){riptide_target.enemy()}else{implant_attacker},pending_item.is_some());
                                 view.provenance = provenance.into();
                                 view.chronicle_offset = chronicle_offset;
@@ -3275,6 +3286,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                             let mut planned_overlay=None;
                             let mut full_pack_state=None;
                             let show_pack=inventory&&loot_choice.is_none();
+                            let nova=(!inventory&&loot_choice.is_none()).then(||game_hud::magick_nova_layout(&painter,current_view)).flatten();
                             if tile_enabled{
                                 tile_frame=true;
                                 let pack_state=if show_pack{
@@ -3287,7 +3299,10 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                                 let shutter_state=history.as_ref().and_then(|lines|chronicle_overlay::bounds_painter(&painter,&shutter,now,reduced,lines.len()).and_then(|(x,y,w,h)|painter.logical_damage_rect(x,y,w,h)).map(|bounds|tile_overlay::Shutter{bounds,offset:shutter.offset}));
                                 let mut panels=Vec::new();
                                 if let Some(choice)=&loot_choice{let b=choice.bounds(&painter);panels.extend(painter.logical_damage_rect(b.0,b.1,b.2,b.3));}
-                                if loot_engraving.is_some(){let b=loot_choice_ui::Engraving::bounds(&painter);panels.extend(painter.logical_damage_rect(b.0,b.1,b.2,b.3));}
+                                if let Some((_,label))=nova {
+                                    let b=loot_choice_ui::MagickNova::bounds(label);
+                                    panels.extend(painter.logical_damage_rect(b.0,b.1,b.2,b.3));
+                                }
                                 if effects.plane_transition.is_some(){let b=painter.frame().map;panels.extend(painter.logical_damage_rect(b.0,b.1,b.2,b.3));}
                                 if !effects::inventory_marks(&effects.cues,now).is_empty(){panels.extend(painter.hud_damage());if let Some(pack)=pack_view.as_ref(){let b=pack.bounds();panels.extend(painter.logical_damage_rect(b.0,b.1,b.2,b.3));}}
                                 if inspecting{panels.extend(painter.dock_damage_rect(render::CREATURES_DOCK));}
@@ -3298,7 +3313,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                                 if let Some(((x,y,w,h),_))=aim_notice {panels.extend(painter.logical_damage_rect(x,y,w,h));}
                                 if debug_loadout.active(&r.run){panels.extend(painter.sheet_damage_rect(0,51,render::WIDTH as i32,718));}
                                 let next=tile_overlay::Frame{pack:pack_state,hover:hover_state,effects:tile_overlay::effects(&painter,current_view,&effects.cues,now,action_reduced),shutter:shutter_state,
-                                    full_modal:!current_view.offers.is_empty()&&r.run.status=="playing",panels,redraw_panels:dirty||(cosmetic_dirty&&loot_choice.is_some())||hallucination_changed||effects.redraw_panels(now)||loot_engraving.is_some(),choice:choice_selected,inspector:inspecting.then_some((inspected_actor.map(f64::to_bits),creature_offset)),save_error:autosave.error.clone()};
+                                    full_modal:!current_view.offers.is_empty()&&r.run.status=="playing",panels,redraw_panels:dirty||(cosmetic_dirty&&loot_choice.is_some())||hallucination_changed||effects.redraw_panels(now)||painter.magick_nova.is_some(),choice:choice_selected,inspector:inspecting.then_some((inspected_actor.map(f64::to_bits),creature_offset)),save_error:autosave.error.clone()};
                                 for rect in tile_overlays.changes(&painter,&next){tile_plan.mark_native_rect(rect);}
                                 let keys=tile_overlay::PanelKeys::read(&painter);keys.mark_changes(tile_panels,&painter,current_view,&mut tile_plan);tile_panels=Some(keys);
                                 if tile_notice!=paint_notice{if let Some(rect)=painter.footer_damage(){tile_plan.mark_native_rect(rect);}tile_notice=paint_notice.to_owned();}
@@ -3383,7 +3398,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                             if debug_loadout.active(&r.run) { painter.centered_sheet(|p|debug_loadout.paint(&r.run,p)); }
                             if let Some(lines)=&history{chronicle_overlay::paint(&mut painter,lines,&shutter,now,reduced);}
                             if let Some(choice)=&loot_choice {choice.paint(&mut painter);}
-                            if let Some(engraving)=&loot_engraving {engraving.paint(&mut painter,now);}
+                            if let Some((age,label))=nova {loot_choice_ui::MagickNova::paint(&mut painter,age,label);}
                             }
                             if let Some(next)=planned_overlay{tile_overlays.commit(next);}
                         }

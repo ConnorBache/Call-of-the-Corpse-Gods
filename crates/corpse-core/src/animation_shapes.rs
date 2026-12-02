@@ -40,7 +40,7 @@ pub fn bulwark_nova(r: &Run, center: EventPoint) {
     events::at(r, "P11", BULWARK_NOVA, Stage::Special, &nova_cells(&center, 2));
     events::decorate(serial, "P11", BULWARK_NOVA, center, "#56ff37", None);
 }
-fn nova_cells(center: &EventPoint, radius: i32) -> Vec<EventPoint> {
+pub fn nova_cells(center: &EventPoint, radius: i32) -> Vec<EventPoint> {
     // Lobed radial envelope: the old square was an unintended visible boundary.
     // The extra two cells leave room for wisps beyond the nominal radius, but
     // admission still goes through the ordinary visibility-filtered cue path.

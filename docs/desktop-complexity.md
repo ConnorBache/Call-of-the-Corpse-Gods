@@ -93,6 +93,18 @@ beside the selected amulet's reserve. The same width is reserved with or
 without the marker, so selecting a target does not change the text size.
 No simulation or saved data changes.
 
+After a Potion of Magick upgrade, the map's lobed cellular nova is painted
+over the upgraded item's tier suffix, not in a separate dialog. Its center
+cell first conceals the old suffix, then the new suffix becomes visible as
+the wave propagates and fades. The command commits immediately. One item ID
+selects the visible row with an O(I) lookup when the upgrade first appears.
+During animation, resolving the visible label uses the existing bounded
+HUD size search over D divine and I item actions; composing the wave has
+O(C² + 8C log C) time and O(C) scratch like its map counterpart, where C is
+the small admitted envelope of at most 9×9 cells. Its finite native rectangle
+is tracked as an overlay dependency and is repainted on expiry. Input is
+not blocked; reduced/instant shows the new suffix without the wave.
+
 In-run full menus including Pack, Hearts, Potions and Commands share the map’s inset bottom-right corner; authored dialog sheets share a single native transformation for painting, pointer inversion, and damage. Docking is O(1) time and space per panel and never queries simulation. Existing content measurement and scroll bounds are unchanged in complexity. The Chronicle remains a top-edge shutter, and passive hover and full-screen pages retain their respective placement.
 
 Right-click details use the neighboring column instead. Divine ability details align with their clicked row and cover the roster and adjacent map, flipping upward like item and creature details if they would run past the screen. Roster items and creatures open immediately inside the map at their visible row's top; an overflowing detail instead ends at the row's bottom, clamped to the available screen. Carried item abilities use the same row behavior beside their rail. Direct map inspection opens beside the clicked creature. Anchor placement and sheet transforms are O(1) time and space after the existing measured roster hit test; recovering the visible row uses O(1) indexed geometry. Creature card damage covers both possible orientations without a second wrap pass, bounded by the tooltip's maximum width and height on the current screen. No simulation, save, or input command semantics change.

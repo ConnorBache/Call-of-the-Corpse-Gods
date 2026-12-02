@@ -560,8 +560,20 @@ pub fn paint_item_rail(p:&mut Painter,v:&View,t:Tracks,size:u16) {
         let y=row.1;
         if p.item_hover==Some(i) {paint_hover_focus(p,row);}
         let Rect(x,my,w,h)=right_slot(row);
-        let name=fitted_name(p,role,&a.label,&tier_suffix(a.tier),item_name_width(a,r.2),size);
-        p.text(&name,r.0+7,y+(row.3-size as i32)/2,size,INK);
+        let label_x=r.0+7;
+        let label_y=y+(row.3-size as i32)/2;
+        let suffix=tier_suffix(a.tier);
+        let width=item_name_width(a,r.2);
+        let fitted=fitted_name(p,role,&a.label,&suffix,width,size);
+        if let Some((nova,age))=p.magick_nova.filter(|(n,_)|a.amulet&&a.source==QuickSource::Item(n.item)) {
+            // Fit the common prefix using the committed (wider) tier, so that
+            // the number doesn't jump under the flash at +9 → +10.
+            let prefix=fitted.strip_suffix(&suffix).unwrap_or(&fitted);
+            let label=format!("{prefix}{}",tier_suffix(nova.shown_tier(age,a.tier)));
+            p.text(&label,label_x,label_y,size,INK);
+        } else {
+            p.text(&fitted,label_x,label_y,size,INK);
+        }
         if a.amulet && v.pack_hud.targeting_amulet.is_some_and(|id| a.source==QuickSource::Item(id)) {
             paint_amulet_aim_dot(p,x-1,my+h/2);
         }
@@ -577,10 +589,81 @@ pub fn paint_item_rail(p:&mut Painter,v:&View,t:Tracks,size:u16) {
     p.clip=old;
     scroll_mark(p,r,v.pack_hud.items.len(),t.item_rows(),offset);
 }
+/// Same fitted label and glyph advances as the rail renderer. Keep the
+/// wave outside the rail's text clip so it can spread across HUD boundaries.
+pub fn magick_nova_layout(p:&Painter,v:&View)->Option<(f64,Rect)> {
+    let (nova,age)=p.magick_nova?;
+    let t=p.hud_tracks();
+    let slots=t.item_geometry();
+    let offset=p.item_rail_offset.min(v.pack_hud.items.len().saturating_sub(slots.count));
+    let (index,a)=v.pack_hud.items.iter().skip(offset).take(slots.count).enumerate()
+        .find(|(_,a)|a.amulet&&a.source==QuickSource::Item(nova.item))?;
+    let row=slots.row(index);
+    let size=ability_label_size(p,v,t);
+    let suffix=tier_suffix(a.tier);
+    let fitted=fitted_name(p,crate::typography_ui::Role::Primary,&a.label,&suffix,item_name_width(a,t.items.2),size);
+    let prefix=fitted.strip_suffix(&suffix).unwrap_or(&fitted);
+    let x=t.items.0+7+resource_ui::text_width(p,prefix,size)+resource_ui::text_width(p," ",size);
+    let w=resource_ui::text_width(p,suffix.trim_start(),size);
+    Some((age,Rect(x,row.1+(row.3-size as i32)/2,w,size as i32)))
+}
 #[cfg(test)]
 mod tests {
     use super::*;
     use corpse_core::Field;
+    #[test]
+    fn magick_nova_paints_the_upgraded_amulets_own_number() {
+        use corpse_core::revision50_amulet_effects::{make_amulet,Effect};
+        use crate::loot_choice_ui::MagickNova;
+        let mut r=sample();
+        let id=r.next_id; r.next_id+=2.;
+        r.inventory.push(make_amulet(Effect::Firebolt,id).unwrap());
+        r.inventory.push(make_amulet(Effect::Firebolt,id+1.).unwrap());
+        for _ in 0..3 {
+            corpse_core::revision52_amulet_tiers::upgrade(&mut r,id+1.).unwrap();
+        }
+        let old=crate::observe::observe(&r);
+        let nova=MagickNova::new(&r,id+1.).unwrap();
+        corpse_core::revision52_amulet_tiers::upgrade(&mut r,id+1.).unwrap();
+        let new=crate::observe::observe(&r);
+        let mut p=Painter::new();
+        let tracks=p.hud_tracks();
+        let rail=tracks.items;
+        let slots=tracks.item_geometry();
+        let row=slots.row(new.pack_hud.items.iter().position(|a|a.source==QuickSource::Item(id+1.)).unwrap());
+        let size=ability_label_size(&p,&new,tracks);
+        let suffix=Rect(rail.0+7+resource_ui::text_width(&p,"Firebolt Am. ",size),row.1+(row.3-size as i32)/2,
+            resource_ui::text_width(&p,"+4",size),size as i32);
+        let native=p.logical_damage_rect(suffix.0,suffix.1,suffix.2,suffix.3).unwrap();
+        let pixels=|p:&Painter,b:crate::render::damage::Rect| {
+            (b.y..b.y+b.h).flat_map(|y|p.pixels[(y*p.width+b.x)*4..(y*p.width+b.x+b.w)*4].iter().copied()).collect::<Vec<_>>()
+        };
+        let draw=|p:&mut Painter,v:&View,nova| {
+            p.magick_nova=nova;
+            paint_item_rail(p,v,tracks,size);
+            if let Some((age,label))=magick_nova_layout(p,v) {
+                MagickNova::paint(p,age,label);
+            }
+        };
+        draw(&mut p,&old,None);
+        let before=pixels(&p,native);
+        draw(&mut p,&new,Some((nova,0.)));
+        assert_eq!(pixels(&p,native),before,"first frame keeps the old number");
+        draw(&mut p,&new,Some((nova,85.)));
+        let hidden=pixels(&p,native);
+        assert!(hidden.chunks_exact(4).all(|c|c==&hidden[..4]),"center cell hides the entire number, with no old or new ink");
+        assert!(hidden[0]>180);
+        assert_eq!(magick_nova_layout(&p,&new).unwrap().1,suffix);
+        draw(&mut p,&new,None);
+        let after=pixels(&p,native);
+        assert_ne!(after,before,"new suffix shows after the effect");
+        let other_row=slots.row(new.pack_hud.items.iter().position(|a|a.source==QuickSource::Item(id)).unwrap());
+        let b=p.logical_damage_rect(other_row.0+23,other_row.1,14,3).unwrap();
+        let untouched=pixels(&p,b);
+        draw(&mut p,&new,Some((nova,85.)));
+        assert_eq!(pixels(&p,b),untouched,"the identical-name neighbor is not the target");
+        assert!(rail.contains(row.0,row.1));
+    }
     fn sample() -> Run {
         let mut r=corpse_core::startup::create_avatar_run("02-03-09:layout-review").unwrap();
         r.inventory.clear();
