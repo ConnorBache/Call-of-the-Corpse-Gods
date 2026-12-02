@@ -30,6 +30,7 @@ pub fn value_text(label: &str, value: f64, maximum: f64, change: &str) -> String
 /// Same rounded glyph advance as Painter::text, including fallback glyphs.
 /// O(G) font-metric work, no rasterization and O(1) extra space.
 pub fn text_width(p: &Painter, text: &str, size: u16) -> i32 {
+    let size = p.ui_font_size(size);
     let displayed=crate::ability_ui::display_text(text);let text=displayed.as_ref();
     text.chars().map(|ch| {
         let face = if p.font.lookup_glyph_index(ch)!=0 {&p.font} else {
@@ -41,7 +42,7 @@ pub fn text_width(p: &Painter, text: &str, size: u16) -> i32 {
 /// Fixed four font sizes, O(G) metric work and O(G) returned text. Unusually
 /// large totals use a leading ellipsis, preserving the signed percentage tail.
 pub fn fit_value(p: &Painter, text: &str, left: i32, right: i32) -> (String,u16,i32) {
-    let size = (10..=13).rev().find(|size| text_width(p,text,*size)<=right-left).unwrap_or(10);
+    let size = p.ui_font_size((10..=13).rev().find(|size| text_width(p,text,*size)<=right-left).unwrap_or(10));
     let mut width = text_width(p,text,size);
     if width <= right-left { return (text.into(),size,right-width); }
     let ellipsis = text_width(p,"…",size);

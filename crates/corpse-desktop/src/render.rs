@@ -343,6 +343,7 @@ pub struct Painter {
     pub firebolt_terrain: Option<crate::staged_firebolt::PaintStage>,
     pub gpu: Option<crate::gpu_render::Frame>,
     responsive_canvas:bool,
+    compact_game_text:bool,
     pub tile_mask: tile_damage::RowSpans,
     pub tile_clip_enabled: bool,
     pub tile_cell_bounds: Vec<Option<damage::Rect>>,
@@ -408,6 +409,7 @@ impl Painter {
             firebolt_terrain: None,
             gpu: None,
             responsive_canvas:false,
+            compact_game_text:false,
             tile_mask:tile_damage::RowSpans::default(),tile_clip_enabled:false,tile_cell_bounds:Vec::new(),
             damage_clip: None,
             paint_cell_indices: None,
@@ -526,6 +528,7 @@ impl Painter {
     pub fn resize(&mut self,width:usize,height:usize)->bool{self.try_resize(width,height).expect("Invalid renderer fixture size")}
     pub fn set_responsive_canvas(&mut self, responsive: bool) {
         self.responsive_canvas = responsive;
+        self.compact_game_text = responsive;
         (self.scale, self.origin) = self.canvas_transform(responsive);
     }
     fn canvas_transform(&self, gameplay: bool) -> (f64, (i32, i32)) {
@@ -923,10 +926,27 @@ impl Painter {
             }
         }
     }
+    /// The gameplay canvas and every sheet painted on it share the right rail's
+    /// typography. Sheet transforms retain this flag while replacing geometry.
+    pub fn ui_font_size(&self, requested: u16) -> u16 {
+        if self.compact_game_text { crate::typography_ui::GAME_UI_TEXT_SIZE } else { requested }
+    }
+    fn ui_overrides(&self, role: crate::typography_ui::Role) -> crate::typography_ui::Overrides {
+        let mut overrides = crate::typography_ui::overrides(&self.profile, role);
+        if self.compact_game_text { overrides.font_size = None; }
+        overrides
+    }
+    pub fn ui_text_style(&self, role: crate::typography_ui::Role, mut base: crate::typography_ui::RoleStyle) -> crate::typography_ui::RoleStyle {
+        if self.compact_game_text { base.font_size = f64::from(crate::typography_ui::GAME_UI_TEXT_SIZE); }
+        self.ui_overrides(role).apply(base)
+    }
     pub fn close_hint(&mut self, x:i32, y:i32) {
         self.text("Esc to close",x,y,11,[167,164,181]);
     }
     pub fn text(&mut self, s: &str, x: i32, y: i32, size: u16, c: Rgb) {
+        self.text_at_size(s, x, y, self.ui_font_size(size), c);
+    }
+    fn text_at_size(&mut self, s: &str, x: i32, y: i32, size: u16, c: Rgb) {
         let displayed=crate::ability_ui::display_text(s);let s=displayed.as_ref();
         #[cfg(test)]
         let mut _paint_profile = paint_profile_bench::span(paint_profile_bench::Kind::Text);
@@ -979,8 +999,8 @@ impl Painter {
         #[cfg(test)]
         let _paint_profile = paint_profile_bench::span(paint_profile_bench::Kind::TextMetrics);
         use crate::typography_ui::{Face, RoleStyle};
-        let overrides = crate::typography_ui::overrides(&self.profile, role);
-        let style = overrides.apply(RoleStyle::baseline(baseline_size as f64));
+        let overrides = self.ui_overrides(role);
+        let style = overrides.apply(RoleStyle::baseline(self.ui_font_size(baseline_size) as f64));
         let size = style.font_size.round().clamp(1., 128.) as f32;
         let candidates = crate::typography_ui::font_candidates(&style.font_family, false);
         let mut line = 0f64;
@@ -1112,12 +1132,12 @@ impl Painter {
         #[cfg(test)]
         let mut _paint_profile = paint_profile_bench::span(paint_profile_bench::Kind::TextRole);
         use crate::typography_ui::{Face, RoleStyle};
-        let overrides = crate::typography_ui::overrides(&self.profile, role);
+        let overrides = self.ui_overrides(role);
         if !overrides.any() {
             self.text(s, x, y, size, color);
             return;
         }
-        let style = overrides.apply(RoleStyle::baseline(size as f64));
+        let style = overrides.apply(RoleStyle::baseline(self.ui_font_size(size) as f64));
         let size = style.font_size.round().clamp(1., 128.) as u16;
         let raster_size = (size as f64 * self.scale).max(1.).round() as u16;
         let candidates = crate::typography_ui::font_candidates(&style.font_family, false);
@@ -1300,6 +1320,7 @@ impl Painter {
         lines
     }
     pub fn center(&mut self, s: &str, y: i32, size: u16, c: Rgb) {
+        let size = self.ui_font_size(size);
         let w = s
             .chars()
             .map(|ch| self.font.metrics(ch, size as f32).advance_width.round() as i32)
@@ -2122,7 +2143,7 @@ impl Painter {
                 } else if c.heartless {
                     self.heartless_marker(&c.glyph, x, y, cw, ch,marker);
                 }
-                self.text(
+                self.text_at_size(
                     &c.superscript,
                     self.superscript_x(&c.superscript, x, cw, ch),
                     y - 2,
@@ -2376,7 +2397,7 @@ impl Painter {
         let role = crate::typography_ui::Role::Secondary;
         let text = crate::statuses_ui::summary(&a.statuses);
         let lines = if text.is_empty() { Vec::new() } else { self.wrap_text_role(role, &text, 588, 13) };
-        let style = crate::typography_ui::resolve(&self.profile, role,
+        let style = self.ui_text_style(role,
             crate::typography_ui::RoleStyle::baseline(13.));
         let step = (style.font_size * style.line_height).ceil().max(15.) as i32;
         let height = 76 + lines.len() as i32 * step;
@@ -2811,7 +2832,7 @@ impl Painter {
                 self.heartless_marker(&cell.glyph, x, y, cw, ch,marker_ink);
             }
             if !cell.superscript.is_empty() {
-                self.text(
+                self.text_at_size(
                     &cell.superscript,
                     self.superscript_x(&cell.superscript, x, cw, ch),
                     y - 2,
@@ -2827,10 +2848,10 @@ impl Painter {
                 let xx = x + cw - width;
                 let yy = y + ch - size as i32;
                 self.rect(xx - 1, yy - 1, width + 2, size as i32 + 2, cell_bg);
-                self.text(&cell.subscript, xx, yy, size, cell_fg);
+                self.text_at_size(&cell.subscript, xx, yy, size, cell_fg);
             }
             if !cell.arrow.is_empty() {
-                self.text(
+                self.text_at_size(
                     &cell.arrow,
                     x + cw / 2,
                     y + ch / 2,
@@ -3092,6 +3113,45 @@ pub fn hellfire(frame: u32) -> Picture {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn gameplay_panel_text_reuses_the_sidebar_size_in_paint_and_measurement() {
+        use crate::typography_ui::{Role, RoleStyle, GAME_UI_TEXT_SIZE};
+        let mut p = Painter::new();
+        p.resize(1920, 1080);
+        p.set_responsive_canvas(true);
+        let phrase = "Creature details";
+        let same_width = p.measure_text_role(Role::Primary, phrase, GAME_UI_TEXT_SIZE);
+        for role in Role::ALL {
+            for asked in [8, 11, 16, 24] {
+                assert_eq!(p.ui_text_style(role, RoleStyle::baseline(asked as f64)).font_size,
+                    f64::from(GAME_UI_TEXT_SIZE));
+                assert_eq!(p.measure_text_role(role, phrase, asked), same_width);
+            }
+        }
+        p.clear([0; 3]);
+        p.text(phrase, 28, 84, 8, INK);
+        let right_rail = p.pixels.clone();
+        p.clear([0; 3]);
+        p.text_role(Role::Headings, phrase, 28, 84, 24, INK);
+        assert_eq!(p.pixels, right_rail);
+        p.centered_sheet(|p| {
+            assert!(!p.gameplay_canvas());
+            assert_eq!(p.ui_font_size(24), GAME_UI_TEXT_SIZE);
+            assert_eq!(p.measure_text_role(Role::Tooltips, phrase, 16), same_width);
+            p.text_role(Role::Headings, phrase, 20, 20, 24, INK);
+        });
+        assert!(p.gameplay_canvas());
+        // Cell typography is independent of panel sizing.
+        p.clear([0; 3]);
+        p.text_at_size("3", 30, 80, 7, INK);
+        let cell_counter = p.pixels.clone();
+        p.clear([0; 3]);
+        p.text("3", 30, 80, 7, INK);
+        assert_ne!(p.pixels, cell_counter);
+        p.set_responsive_canvas(false);
+        assert_eq!(p.ui_font_size(24), 24);
+    }
+
     use super::*;
     #[test]
     fn cosmetic_frames_preserve_complete_hud_and_chronicle() {

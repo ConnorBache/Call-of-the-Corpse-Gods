@@ -1,6 +1,6 @@
 //! Content-sized, observation-only ability details beside the divine-ability rail.
 use super::{damage, Painter, Rgb, DIALOG_SCALE, INK, MUTED};
-use crate::{modal_ui::{Rect,DetailAnchor},ability_ui::AbilityView, typography_ui::{self, Role, RoleStyle}};
+use crate::{modal_ui::{Rect,DetailAnchor},ability_ui::AbilityView, typography_ui::{Role, RoleStyle}};
 
 const PAD: i32 = 18;
 const FOOTER: i32 = 22;
@@ -29,7 +29,7 @@ impl Layout {
         let mut lines = vec![];
         for (text, size, color, gap) in sections {
             if text.trim().is_empty() { continue; }
-            let style = typography_ui::resolve(&p.profile, Role::Tooltips, RoleStyle::baseline(size as f64));
+            let style = p.ui_text_style(Role::Tooltips, RoleStyle::baseline(size as f64));
             let height = (style.font_size * style.line_height).ceil().max(style.font_size.ceil()) as i32;
             for (i, text) in p.compact_text_rows(Role::Tooltips, text, (inner-if size==21{28}else{0}).max(1), size).into_iter().enumerate() {
                 lines.push(Line { text, size, color, height, gap: if i == 0 && !lines.is_empty() { gap } else { 0 } });

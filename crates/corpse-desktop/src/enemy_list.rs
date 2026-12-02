@@ -43,7 +43,7 @@ impl Layout {
         for row in &v.ground_entities {
             let mut card=Card{heart:None,top:content.height,height:0,lines:Vec::new(),bars:Vec::new(),statuses:Vec::new()};
             let name=p.fit_text_role(Role::Secondary,&format!("{} {}",row.glyph,row.name),width,size);
-            let style=crate::typography_ui::resolve(&p.profile,Role::Secondary,RoleStyle::baseline(size as f64));
+            let style=p.ui_text_style(Role::Secondary,RoleStyle::baseline(size as f64));
             let step=(style.font_size*style.line_height).ceil().max(13.) as i32;
             card.lines.push(Line{burning:false,text:name,y:4,size,color:row.color,outline:None,black_initial:false});
             card.height=step+8;content.height+=card.height;content.cards.push(card);
@@ -94,7 +94,7 @@ impl Content {
         for a in actors {
             let mut card=Card{heart:a.has_heart,top,height:0,lines:Vec::new(),bars:Vec::new(),statuses:Vec::new()};let mut y=5;
             fn text(p:&Painter,card:&mut Card,y:&mut i32,width:i32,s:&str,size:u16,color:super::Rgb) {
-                let style=crate::typography_ui::resolve(&p.profile,Role::Secondary,RoleStyle::baseline(size as f64));
+                let style=p.ui_text_style(Role::Secondary,RoleStyle::baseline(size as f64));
                 let line=(style.font_size*style.line_height).ceil().max(size as f64+2.) as i32;
                 for s in p.wrap_text_role(Role::Secondary,s,width,size) {
                     card.lines.push(Line{burning:false,text:s,y:*y,size,color,outline:None,black_initial:false});*y+=line;

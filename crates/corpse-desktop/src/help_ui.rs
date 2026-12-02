@@ -77,7 +77,7 @@ impl Geometry {
 struct Line { text: String, x: i32, y: i32, color: [u8; 3] }
 #[derive(Clone)]
 struct Layout {
-    key: (Rect, Profile),
+    key: (Rect, Profile, u16),
     geometry: Geometry,
     lines: Vec<Line>,
     line_height: i32,
@@ -88,7 +88,7 @@ impl Layout {
     /// storage for fixed authored text T, distinct glyphs U, font lookup F.
     fn new(p: &Painter) -> Self {
         let mut geometry = Geometry::for_painter(p);
-        let size = |role, baseline| crate::typography_ui::resolve(&p.profile, role,
+        let size = |role, baseline| p.ui_text_style(role,
             crate::typography_ui::RoleStyle::baseline(baseline)).font_size.ceil() as i32;
         let body_size = size(Role::Primary, BODY_SIZE as f64);
         let header = 70.max(size(Role::Headings, 26.) + 44).max(body_size + 32);
@@ -130,7 +130,7 @@ impl Layout {
                 y += height + 10;
             }
         }
-        Self { key: (geometry.bounds, p.profile.clone()),
+        Self { key: (geometry.bounds, p.profile.clone(), p.ui_font_size(BODY_SIZE)),
             geometry, lines, line_height: metrics.line, content_height: y - 10 }
     }
     fn max_scroll(&self) -> i32 { (self.content_height - self.geometry.content.3).max(0) }
@@ -148,7 +148,7 @@ impl Help {
     pub fn active(&self) -> bool { self.active }
     fn configure(&mut self, p: &Painter) {
         let bounds=Geometry::for_painter(p).bounds;
-        if self.layout.as_ref().is_none_or(|l| l.key.0 != bounds || l.key.1 != p.profile) {
+        if self.layout.as_ref().is_none_or(|l| l.key.0 != bounds || l.key.1 != p.profile || l.key.2 != p.ui_font_size(BODY_SIZE)) {
             self.layout = Some(Layout::new(p));
         }
         self.offset = self.offset.clamp(0, self.layout.as_ref().unwrap().max_scroll());

@@ -264,7 +264,7 @@ impl TextMetrics {
     pub fn new(p: &Painter, role: Role, size: u16, baseline_line: i32) -> Self {
         let mut base = RoleStyle::baseline(size as f64);
         base.line_height = baseline_line as f64 / size as f64;
-        let style = typography_ui::resolve(&p.profile, role, base);
+        let style = p.ui_text_style(role, base);
         let mut out = Self {
             role,
             size,

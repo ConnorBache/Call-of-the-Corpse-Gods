@@ -497,6 +497,7 @@ pub fn scroll_mark(p:&mut Painter,r:Rect,count:usize,visible:usize,offset:usize)
 /// Prefer the regular label size, then shrink only this label. Reserve width
 /// for the tier suffix so an unusually long item still shows its upgrade.
 pub fn group_name_size(p:&Painter,role:crate::typography_ui::Role,names:&[(String,i32)],max:u16)->u16 {
+    if p.gameplay_canvas() { return crate::typography_ui::GAME_UI_TEXT_SIZE; }
     (9..=max).rev().find(|&size|names.iter().all(|(n,w)|p.measure_text_role(role,n,size)<=*w as f64)).unwrap_or(9)
 }
 pub fn fitted_name(p:&Painter,role:crate::typography_ui::Role,name:&str,suffix:&str,width:i32,size:u16)->String {

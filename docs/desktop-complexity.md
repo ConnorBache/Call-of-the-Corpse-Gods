@@ -152,3 +152,17 @@ not a second coordinate-only search. They reuse the same sight-gated copy and
 text wrapping as other inspection cards. The card anchors inside the map and
 its exact painted bounds drive retained redraw; the anchor calculation is
 O(1) after existing roster layout and text measurement.
+
+## Uniform in-game panel type
+
+The gameplay and replay canvases use the right rail's shared 11-logical-pixel
+body size for both measurement and drawing. Modal canvas transforms retain the
+text policy, so titles, descriptions, buttons and hints have the same nominal
+size. Family, weight, spacing, and color remain independent. Map glyphs and
+their attached counters/arrows retain cell-relative type. Standalone title
+and Bestiary pages retain their separate display typography.
+
+Selecting the logical size is constant time and needs no additional cached
+glyphs or new per-frame allocation. Measured wrapping and ellipsis use the
+existing bounds, measurement operations and line caches, with line heights
+derived from the shared size at layout sites that use typography roles.

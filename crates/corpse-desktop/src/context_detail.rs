@@ -43,9 +43,9 @@ fn layout(p: &Painter, title: &str, copy: &str, actions: Option<ItemActions>) ->
     let width = (natural_width + PAD * 2).max(if side { 352 } else if below { BELOW_WIDTH*2+10+2*PAD } else { 132 }).min(SHEET.2);
     let body_width = (width - 2*PAD - actions_space).max(1);
     let rows = p.compact_text_rows(Role::Tooltips, copy, body_width, 15);
-    let style = crate::typography_ui::resolve(&p.profile, Role::Tooltips, crate::typography_ui::RoleStyle::baseline(15.));
+    let style = p.ui_text_style(Role::Tooltips, crate::typography_ui::RoleStyle::baseline(15.));
     let line = ((style.font_size * style.line_height).ceil() as i32).max(20);
-    let heading = crate::typography_ui::resolve(&p.profile, Role::Headings, crate::typography_ui::RoleStyle::baseline(23.));
+    let heading = p.ui_text_style(Role::Headings, crate::typography_ui::RoleStyle::baseline(23.));
     let top = if title.trim().is_empty() { PAD } else { PAD + heading.font_size.ceil() as i32 + 12 };
     let after = if below { BELOW_SPACE } else { 0 };
     let height = (top + rows.len() as i32 * line + after).max(if side { ACTION_BOTTOM } else { 0 }).saturating_add(32).min(SHEET.3);

@@ -1,6 +1,9 @@
 //! Pure v48 UI-role overrides. Authored edits override per-consumer baselines;
 //! schema defaults are not a substitute for the source CSS cascade.
 use crate::appearance_profile::Profile;
+
+/// Common in-game text size, matching the small right-hand item and ability rails.
+pub const GAME_UI_TEXT_SIZE: u16 = 11;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Role {
     Primary,

@@ -222,6 +222,7 @@ pub struct PackView {
     #[cfg(test)]
     refresh_count: usize,
     metric_signature: Option<(
+        u16,
         crate::typography_ui::Overrides,
         crate::typography_ui::Overrides,
     )>,
@@ -362,6 +363,7 @@ impl PackView {
     /// Detached metrics never observe or rebuild simulation state.
     pub fn configure(&mut self, p: &Painter, map: (i32, i32, i32, i32)) {
         let signature = (
+            p.ui_font_size(14),
             crate::typography_ui::overrides(&p.profile, Role::Inventory),
             crate::typography_ui::overrides(&p.profile, Role::Primary),
         );

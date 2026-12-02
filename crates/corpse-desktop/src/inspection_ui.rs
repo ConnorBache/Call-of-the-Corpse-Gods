@@ -6,7 +6,7 @@ use crate::{
     pack,
     render::{Painter, GOLD, INK, MUTED},
     statuses_ui,
-    typography_ui::{self, Role, RoleStyle},
+    typography_ui::{Role, RoleStyle},
 };
 use corpse_core::{
     ai, combat, engine, half_here, progression, travel, vision, Actor, Field, Floor,
@@ -2098,7 +2098,7 @@ pub fn bounds(profile: &crate::appearance_profile::Profile) -> (i32, i32, i32, i
 fn role_line(p: &Painter, role: Role, size: u16, baseline: i32) -> i32 {
     let mut base = RoleStyle::baseline(size as f64);
     base.line_height = baseline as f64 / size as f64;
-    let style = typography_ui::resolve(&p.profile, role, base);
+    let style = p.ui_text_style(role, base);
     (style.font_size * style.line_height).round().max(1.) as i32
 }
 fn content_top(p: &Painter) -> i32 {
