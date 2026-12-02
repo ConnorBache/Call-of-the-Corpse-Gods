@@ -169,9 +169,9 @@ fn valid_record(r: &RunRecord) -> bool {
         && !r.dev
         && ["Unblessed", "Blessed", "Avatar"].contains(&s.mode.as_str())
         && ["dead", "won"].contains(&s.status.as_str())
-        && count(s.observed_blessings)
+        && crate::progression::valid_blessing_total(s.observed_blessings)
         && s.score
-            .is_none_or(|n| count(n) && n == s.observed_blessings)
+            .is_none_or(|n| crate::progression::valid_blessing_total(n) && n == s.observed_blessings)
         && count(s.depth)
         && (1.0..=40.0).contains(&s.depth)
         && count(s.tick)

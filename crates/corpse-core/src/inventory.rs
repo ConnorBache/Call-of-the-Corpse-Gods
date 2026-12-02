@@ -646,7 +646,7 @@ mod water_tests {
 }
 #[path = "heart_items.rs"]
 mod heart_items;
-pub use heart_items::{heart_for, heart_for_revision, effective_heart_rewards, HeartRewards};
+pub use heart_items::{dropped_heart, heart_for, heart_for_revision, effective_heart_rewards, HeartRewards};
 #[path = "item_magic.rs"]
 mod item_magic;
 pub use item_magic::magical as is_magical;

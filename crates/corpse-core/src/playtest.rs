@@ -57,7 +57,11 @@ pub(crate) fn ordinary_heart_actor(a: &Actor) -> bool {
 /// Called once per prior generated floor, before rare rewards. No turns/AI are advanced.
 pub(crate) fn collect_reference_floor(r: &mut Run, depth: u32, actors: &[Actor], loot: &[Item]) -> Result<(), String> {
     for a in actors {
-        let heart = crate::inventory::heart_for_revision(a, r.next_id, r.simulation_revision.value_or(29.)).map_err(|e| e.0)?;
+        let heart = if r.danger_hearts_birth.value_or(false) {
+            crate::inventory::dropped_heart(r, a, r.next_id)
+        } else {
+            crate::inventory::heart_for_revision(a, r.next_id, r.simulation_revision.value_or(29.))
+        }.map_err(|e| e.0)?;
         r.next_id += 1.;
         let id = heart.id;
         let exp = heart.exp.value_or(0.);

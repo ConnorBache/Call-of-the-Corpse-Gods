@@ -100,7 +100,11 @@ fn create_run_revision_route(seed: &str, mode: &str, floor: u32, revision: f64, 
         let actors = r.actors_at(depth as f64).to_vec();
         for a in &actors {
             if natural_heart(a) {
-                let item = crate::inventory::heart_for_revision(a, r.next_id, r.simulation_revision.value_or(29.)).map_err(|e| e.0)?;
+                let item = (if r.danger_hearts_birth.value_or(false) {
+                    crate::inventory::dropped_heart(&r, a, r.next_id)
+                } else {
+                    crate::inventory::heart_for_revision(a, r.next_id, r.simulation_revision.value_or(29.))
+                }).map_err(|e| e.0)?;
                 r.next_id += 1.; queue_heart(&r, &mut state, &mut blessings, depth, item);
             }
             if let Some(items) = a.monster_state.as_ref().and_then(|s| s.carried_items.as_ref()) {

@@ -29,6 +29,91 @@ fn original(s: &str) -> &str {
         .or_else(|| s.strip_prefix("Mercuria's "))
         .unwrap_or(s)
 }
+/// Stable species scores, not current HP, depth, pack membership or temporary effects.
+fn reward_species(name: &str) -> &str {
+    match crate::revision50_creature_identity::legacy_name(original(name)) {
+        "Vent Fungus" => "Bastidion",
+        "Short-Legged Saidribee" => "Short-legged Saidribee",
+        name => name,
+    }
+}
+
+/// Build the fixed name index once. Store the encounter ratings in tenths so
+/// computing each reward uses one division and does not accumulate float noise.
+fn danger_by_name() -> &'static std::collections::HashMap<&'static str, u32> {
+    use crate::population::{catalog, creature_danger};
+    static RATINGS: std::sync::OnceLock<std::collections::HashMap<&'static str, u32>> =
+        std::sync::OnceLock::new();
+    RATINGS.get_or_init(|| {
+        let mut ratings = std::collections::HashMap::new();
+        for (kind, template) in catalog().actors.iter().map(|(k, a)| (k.as_str(), a))
+            .chain(crate::new_creatures::templates().iter()
+                .map(|a| (a.creature_kind.as_ref().expect("authored species").as_str(), a)))
+        {
+            let score = match kind {
+                // Mercuria's ordinary fauna are not in the encounter danger
+                // catalog. These scores follow their escalating damage and bulk.
+                "lesser-ichor-fish" | "ichor-fish" => 2.,
+                "ichor-fish-standard" => 5.,
+                "greater-ichor-fish" => 10.,
+                "lesser-ichor-shark" => 16.,
+                "ichor-shark" => 24.,
+                "greater-ichor-shark" => 34.,
+                "lesser-ichor-leviathan" => 46.,
+                "ichor-leviathan" => 60.,
+                "greater-ichor-leviathan" => 76.,
+                // The fungus uses a single fixed birth profile in current runs.
+                "bastidion" | "vent-fungus" => 3.,
+                _ => creature_danger(kind, 1.).expect("authored species danger"),
+            };
+            let name = reward_species(&template.name);
+            let points = (score * 10.).round() as u32;
+            if let Some(prior) = ratings.insert(name, points) {
+                assert_eq!(prior, points, "inconsistent danger for {name}");
+            }
+        }
+        // Each Godbeast grade has its own name and fixed stats; rate the grades
+        // separately for growing durability, melee threat, and Ruin.
+        ratings.extend([
+            ("Infant Zillennia", 200), ("Child Zillennia", 320),
+            ("Lesser Zillennia", 460), ("Zillennia", 620),
+            ("Mature Zillennia", 800), ("Greater Zillennia", 1000),
+            ("Hulking Zillennia", 1220), ("Ancient Zillennia", 1460),
+            ("Timeless Zillennia", 1720), ("Transcendent Zillennia", 2000),
+        ]);
+        ratings
+    })
+}
+
+/// Shared drop and live preview. After the once-only species index build, the
+/// lookup is O(L) in name bytes, with no floor/encounter scans or RNG.
+pub fn dropped_heart(r: &Run, a: &Actor, id: f64) -> Result<Item, EngineError> {
+    if !r.danger_hearts_birth.value_or(false) {
+        let mut item = heart_for_revision(a, id, r.simulation_revision.value_or(29.))?;
+        crate::encounter_cycle::apply_heart_reward(r, a, &mut item);
+        crate::loot_redesign::heart_payload(r, &mut item);
+        return Ok(item);
+    }
+
+    let species = reward_species(&a.name);
+    let score = *danger_by_name().get(species)
+        .ok_or_else(|| EngineError(format!("unknown heart species {}", a.name)))? as f64;
+    let mut item = Item {
+        id,
+        name: format!("{} <heart>", crate::revision50_creature_identity::display_name(species)),
+        kind: "heart".into(),
+        heart_creature_type: species.to_owned().into(),
+        glyph: ";".into(),
+        // One danger point pays 0.2 Blessings and 2 Energy, without a
+        // per-heart minimum, cap, or integer rounding changing the ratio.
+        exp: (score / 50.).into(),
+        energy: (score / 5.).into(),
+        ..Default::default()
+    };
+    crate::loot_redesign::heart_payload(r, &mut item);
+    Ok(item)
+}
+
 /// Newly dropped R51 hearts add the designer-approved sensory rewards. Existing
 /// serialized hearts and pre-R51 rewards remain unchanged. O(1) fixed identities.
 pub fn heart_for_revision(a: &Actor, id: f64, revision: f64) -> Result<Item, EngineError> {
@@ -327,4 +412,117 @@ mod fast_reward_tests {
         assert_eq!(r.run_stats.as_ref().unwrap().blessings_received, 1.);
     }
 
+}
+
+#[cfg(test)]
+mod danger_heart_tests {
+    use super::*;
+
+    fn live() -> Run {
+        crate::startup::create_avatar_run("0-5-11:danger-heart-tests").unwrap()
+    }
+
+    #[test]
+    fn danger_hearts_use_one_ratio_and_one_item_per_name() {
+        let r = live();
+        let rat = crate::population::create_actor_revision("rat", 101., 5., 5., false, 52.).unwrap();
+        let mut variant = rat.clone();
+        variant.id = 102.;
+        variant.x = 7.;
+        variant.hp = 1.;
+        variant.conditions.insert(crate::encounter_cycle::REWARD.into(), 90.);
+        assert_eq!(dropped_heart(&r, &rat, 0.).unwrap(), dropped_heart(&r, &variant, 0.).unwrap());
+        for (kind, rating) in crate::population::catalog().danger.iter() {
+            let actor = crate::population::create_actor_revision(kind, 101., 5., 5., false, 52.).unwrap();
+            let heart = dropped_heart(&r, &actor, 0.).unwrap();
+            assert!((heart.exp.value_or(0.) * 5. - rating).abs() < 1e-10, "{kind}");
+            assert!((heart.energy.value_or(0.) / 2. - rating).abs() < 1e-10, "{kind}");
+            assert!(heart.bonus.is_missing());
+        }
+        let mut last_zillennia_reward = 0.;
+        for depth in 1..=40 {
+            let a = crate::population::zillennia_revision(depth, 52.).unwrap();
+            let heart = dropped_heart(&r, &a, 0.).unwrap();
+            let reward = heart.exp.value_or(0.);
+            assert!(reward >= last_zillennia_reward);
+            last_zillennia_reward = reward;
+            let mut deep = a.clone();
+            deep.conditions.insert("godbeastDepth".into(), 40.);
+            assert_eq!(heart, dropped_heart(&r, &deep, 0.).unwrap());
+        }
+        let first = crate::population::fungus_revision(1, 52.).unwrap();
+        let mut vent = crate::population::fungus_revision(40, 52.).unwrap();
+        vent.name = "Vent Fungus".into();
+        assert_eq!(dropped_heart(&r, &first, 0.).unwrap(), dropped_heart(&r, &vent, 0.).unwrap());
+        for depth in 1..=40 {
+            for n in 0..9 {
+                let fish = crate::ichor::make_fish_revision(101., 5., 5., depth as f64, n as f64 / 9., 52.);
+                assert!(dropped_heart(&r, &fish, 0.).unwrap().exp.value_or(0.) > 0.);
+            }
+        }
+    }
+
+    #[test]
+    fn danger_hearts_drop_and_consume_through_the_game() {
+        let mut r = live();
+        let a = r.actors_at(r.depth).iter().find(|a| !a.heartless.value_or(false)).unwrap().clone();
+        let predicted = dropped_heart(&r, &a, r.next_id).unwrap();
+        crate::engine::actor_mut_trusted(&mut r, a.id).unwrap().hp = 0.;
+        crate::engine::unpreventable_death(&mut r, a.id, "fire").unwrap();
+        let item = r.ground.values().flat_map(|g| g.iter())
+            .find(|g| g.item.id == predicted.id).unwrap().item.clone();
+        assert_eq!(item, predicted);
+        r.player.energy = 0.;
+        let hp_stats = r.player.stats.clone();
+        let blessings = r.run_stats.as_ref().map_or(0., |s| s.blessings_received);
+        let id = item.id;
+        let energy = item.energy.value_or(0.);
+        let exp = item.exp.value_or(0.);
+        r.inventory.push(item);
+        assert_eq!(crate::inventory::command(&mut r, &crate::Command::Use { id }).unwrap(), Some(true));
+        assert_eq!(r.run_stats.as_ref().unwrap().blessings_received, blessings + exp);
+        assert_eq!(r.player.energy, energy.min(crate::combat::effective_stats(&r, &r.player).max_energy));
+        assert_eq!(r.player.stats, hp_stats);
+        assert_eq!(r.exp, exp);
+        assert!(r.run_stats.as_ref().unwrap().blessings_complete);
+        let mut saved = crate::storage::deserialize(&crate::storage::serialize(&r).unwrap()).unwrap();
+        assert_eq!(saved.exp, exp);
+        saved.status = "won".into();
+        saved.run_id = "fractional-heart-score".to_string().into();
+        let (profile, archived) = crate::profile::archive_run_record(
+            &crate::profile::Profile::default(), &saved, false, None,
+        ).unwrap();
+        assert!(archived);
+        let reloaded = crate::profile::parse_profile(Some(&serde_json::to_string(&profile).unwrap())).unwrap();
+        assert_eq!(reloaded.high_scores[0].summary.score, Some(exp));
+    }
+
+    #[test]
+    fn danger_hearts_sum_to_exact_level_threshold() {
+        let mut r = live();
+        for _ in 0..10 { crate::progression::award(&mut r, 0.1); }
+        assert_eq!(r.exp, 1.);
+        crate::progression::level_up(&mut r);
+        assert_eq!(r.level, 2.);
+        assert_eq!(r.exp, 0.);
+    }
+
+    #[test]
+    fn danger_hearts_birth_roundtrips_without_changing_legacy_reward_rules() {
+        let r = live();
+        assert!(r.danger_hearts_birth.value_or(false));
+        let saved = crate::storage::deserialize(&crate::storage::serialize(&r).unwrap()).unwrap();
+        let record = crate::replay::ReplayRecord::from_run(&r);
+        let replayed = crate::replay::ReplaySession::create(record.clone(), false).unwrap().engine.run;
+        assert!(saved.danger_hearts_birth.value_or(false));
+        assert!(replayed.danger_hearts_birth.value_or(false));
+        let mut old = record;
+        old.danger_hearts_birth = Field::Missing;
+        let legacy = crate::replay::ReplaySession::create(old, false).unwrap().engine.run;
+        assert!(legacy.danger_hearts_birth.is_missing());
+        let mut a = crate::population::create_actor_revision("rat", 101., 5., 5., false, 52.).unwrap();
+        a.conditions.insert(crate::encounter_cycle::REWARD.into(), 7.);
+        assert_eq!(dropped_heart(&legacy, &a, 0.).unwrap().exp, 7.0.into());
+        assert_eq!(dropped_heart(&replayed, &a, 0.).unwrap().exp, 0.2.into());
+    }
 }

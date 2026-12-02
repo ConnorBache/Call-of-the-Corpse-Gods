@@ -58,7 +58,7 @@ pub fn paint(p: &mut Painter, s: &RunSummary, offset: usize, notice: &str) {
     p.text("Blessings received", 710, 295, 24, GOLD);
     p.text(
         &s.score
-            .map(|v| format!("{v:.0}"))
+            .map(|v| v.to_string())
             .unwrap_or_else(|| "Unknown".into()),
         710,
         345,
@@ -66,7 +66,7 @@ pub fn paint(p: &mut Painter, s: &RunSummary, offset: usize, notice: &str) {
         GOLD,
     );
     if s.score.is_none() {
-        let score_note = format!("{:.0} blessings recorded since tracking began. The earlier total is unknown; this run is not ranked.", s.observed_blessings);
+        let score_note = format!("{} blessings recorded since tracking began. The earlier total is unknown; this run is not ranked.", s.observed_blessings);
         for (i, line) in crate::manual::wrap(&score_note, 40).iter().enumerate() {
             p.text(line, 710, 425 + i as i32 * 23, 16, MUTED);
         }

@@ -241,7 +241,11 @@ pub fn validate_value(v: &Value) -> Result<()> {
     if let Some(s) = v.get("runStats") {
         req(
             num(&s["version"]) == Some(1.0)
-                && count(&s["blessingsReceived"])
+                && (if v["dangerHeartsBirth"] == true {
+                    num(&s["blessingsReceived"]).is_some_and(crate::progression::valid_blessing_total)
+                } else {
+                    count(&s["blessingsReceived"])
+                })
                 && s["blessingsComplete"].is_boolean()
                 && s["heartsComplete"].is_boolean(),
             "run statistics",

@@ -182,6 +182,10 @@ pub fn validate(run: &Run) -> Result<()> {
     crate::execute_rules::validate(run).map_err(StorageError)?;
     crate::combat_pack_rules::validate(run).map_err(StorageError)?;
     crate::loot_redesign::validate(run).map_err(StorageError)?;
+    if !run.danger_hearts_birth.is_missing() && !(run.danger_hearts_birth == crate::Field::Value(true)
+        && crate::apollyon::current(run)) {
+        return Err(StorageError("Invalid danger heart birth policy".into()));
+    }
     if !run.first_sight_grace_birth.is_missing() && !(run.first_sight_grace_birth == crate::Field::Value(true)
         && crate::apollyon::current(run)) {
         return Err(StorageError("Invalid first-sight melee grace policy".into()));

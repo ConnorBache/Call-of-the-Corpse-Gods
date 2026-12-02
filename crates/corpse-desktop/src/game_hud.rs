@@ -26,6 +26,7 @@ pub struct PackHud {
     pub heart_capacity: Option<u32>,
     pub potion_capacity: Option<u32>,
     pub items: Vec<ItemAction>,
+    pub targeting_amulet: Option<f64>,
     pub rings: Vec<String>,
     pub shards: u32,
     pub ring_capacity: Option<u32>,
@@ -36,6 +37,7 @@ pub struct PackHud {
 pub struct ItemAction {
     pub source: QuickSource,
     pub label: String,
+    pub amulet: bool,
     pub arrows: Option<u32>,
     pub reserve: Option<(f64,f64)>,
     pub tier: Option<u8>,
@@ -98,26 +100,32 @@ pub fn observe(run: &Run) -> PackHud {
         if let Some(mask)=run.inventory.iter().find(|i|corpse_core::ahvamitt::is_mask(i)) {
             let cooldown=corpse_core::ahvamitt::cooldown(run);
             out.items.push(ItemAction{source:QuickSource::Item(mask.id),label:"Ahvamitt Teleport".into(),
-                arrows:None,reserve:None,tier:None,hint:Some(if cooldown==0{"Ready".into()}else{format!("{cooldown} turns")})});
+                amulet:false,arrows:None,reserve:None,tier:None,hint:Some(if cooldown==0{"Ready".into()}else{format!("{cooldown} turns")})});
         }
     }
     for i in run.inventory.iter().filter(|i| corpse_core::borge::is_shard(i) && is_quick_item(run,i)) {
         out.items.push(ItemAction{source:QuickSource::Item(i.id),label:crate::pack::ground_name(run,i),
-            arrows:None,reserve:None,tier:None,hint:Some("Throw".into())});
+            amulet:false,arrows:None,reserve:None,tier:None,hint:Some("Throw".into())});
     }
     if corpse_core::dreamwalking::unlocked(run)||corpse_core::dreamwalking::active(run) {
         let active=corpse_core::dreamwalking::active(run);
         out.items.push(ItemAction{source:QuickSource::Dreamwalk,label:if active&&!corpse_core::dreamwalking::unlocked(run){"Wake Up".into()}else{"Dreamwalk".into()},
-            arrows:None,reserve:None,tier:None,hint:Some(if active{"ON"}else{"OFF"}.into())});
+            amulet:false,arrows:None,reserve:None,tier:None,hint:Some(if active{"ON"}else{"OFF"}.into())});
     }
     for bow in [true,false] {
         for i in run.inventory.iter().filter(|i| corpse_core::projectiles::is_bow(i)==bow && is_quick_item(run,i)
             &&!corpse_core::ahvamitt::is_mask(i)&&!corpse_core::borge::is_shard(i)) {
-            let label=if bow {"Bow".into()} else {crate::pack::ground_name(run,i)};
+            let label=if bow {"Bow".into()} else {
+                let full=crate::pack::ground_name(run,i);
+                match full.strip_suffix(" Amulet") {
+                    Some(effect)=>format!("{effect} Am."),
+                    None=>full,
+                }
+            };
             let tier=if !bow && corpse_core::revision52_amulet_tiers::enabled(run) {
                 corpse_core::revision52_amulet_tiers::profile(run,i).map(|p|p.tier)
             } else {None};
-            out.items.push(ItemAction{source:QuickSource::Item(i.id),label,arrows:bow.then_some(arrows as u32),
+            out.items.push(ItemAction{source:QuickSource::Item(i.id),label,amulet:!bow,arrows:bow.then_some(arrows as u32),
                 reserve:resource_ui::amulet_reserve(i,revision),tier,
                 hint:None});
         }
@@ -318,7 +326,8 @@ pub fn paint_resources(p:&mut Painter,v:&View,t:Tracks,now:f64) {
         p.condition_meter_tinted(m,x,y,w,status_tint(&m.name,m.duration,now));
     }
     let level = format!("LVL {:.0}",v.level);
-    let value = format!("Blessings {:.0} / {:.0}",v.blessings,v.blessing_goal);
+    let value = format!("Blessings {} / {:.0}",
+        format!("{:.2}", v.blessings).trim_end_matches('0').trim_end_matches('.'), v.blessing_goal);
     let bar_x=r.0+96;
     p.text(&level,r.0+10,54,12,INK);
     let fraction = if v.blessing_goal > 0. { (v.blessings / v.blessing_goal).clamp(0.,1.) } else { 1. };
@@ -512,6 +521,12 @@ pub fn divine_name_width(a:&crate::ability_ui::AbilityView,rail:i32)->i32 {
         rail-69-nightmare_extra_width(a.indicator)-if reserve&&a.id=="kative-cogworks"{COGWORKS_RESERVE_OFFSET}else if reserve&&a.indicator.is_some(){28}else{0}
     }else{rail-17}
 }
+const AIM_DOT: [u8;3] = [111,238,118];
+fn item_name_width(item:&ItemAction,rail:i32)->i32 { rail-if item.amulet{74}else{68} }
+fn paint_amulet_aim_dot(p:&mut Painter,x:i32,y:i32) {
+    p.rect(x-5,y-1,5,3,AIM_DOT);
+    p.rect(x-4,y-2,3,5,AIM_DOT);
+}
 pub fn right_slot(row:Rect)->Rect {Rect(row.0+row.2-53,row.1+(row.3-13)/2,48,13)}
 fn tier_suffix(tier:Option<u8>)->String{
     match tier {Some(n) if n>1=>format!(" +{}",n-1),_=>String::new()}
@@ -520,7 +535,7 @@ fn tier_suffix(tier:Option<u8>)->String{
 pub fn ability_label_size(p:&Painter,v:&View,t:Tracks)->u16 {
     let role=crate::typography_ui::Role::Primary;
     let mut names=v.abilities.iter().map(|a|(a.name.clone(),divine_name_width(a,t.divine.2))).collect::<Vec<_>>();
-    names.extend(v.pack_hud.items.iter().map(|a|(format!("{}{}",a.label,tier_suffix(a.tier)),t.items.2-68)));
+    names.extend(v.pack_hud.items.iter().map(|a|(format!("{}{}",a.label,tier_suffix(a.tier)),item_name_width(a,t.items.2))));
     group_name_size(p,role,&names,11)
 }
 pub fn god_at(t:Tracks,count:usize,x:i32,y:i32)->Option<usize> {
@@ -538,14 +553,16 @@ pub fn paint_item_rail(p:&mut Painter,v:&View,t:Tracks,size:u16) {
     let slots=t.item_geometry();
     let offset=p.item_rail_offset.min(v.pack_hud.items.len().saturating_sub(slots.count));
     let role=crate::typography_ui::Role::Primary;
-    let width=r.2-68;
     for (i,a) in v.pack_hud.items.iter().skip(offset).take(t.item_rows()).enumerate(){
         let row=slots.row(i);
         let y=row.1;
         if p.item_hover==Some(i) {paint_hover_focus(p,row);}
         let Rect(x,my,w,h)=right_slot(row);
-        let name=fitted_name(p,role,&a.label,&tier_suffix(a.tier),width,size);
+        let name=fitted_name(p,role,&a.label,&tier_suffix(a.tier),item_name_width(a,r.2),size);
         p.text(&name,r.0+7,y+(row.3-size as i32)/2,size,INK);
+        if a.amulet && v.pack_hud.targeting_amulet.is_some_and(|id| a.source==QuickSource::Item(id)) {
+            paint_amulet_aim_dot(p,x-1,my+h/2);
+        }
         if let Some((current,max))=a.reserve {
             resource_ui::paint_bar(p,"",&format!("{current:.0}/{max:.0}"),x,my,w,h,game_color(&p.profile,"ui.colors.energy"),current/max.max(1.),9);
         } else {
@@ -714,6 +731,46 @@ mod tests {
     }
 
     #[test]
+    fn active_amulet_aim_uses_compact_label_and_paints_only_its_dot() {
+        let mut run=sample();
+        let fire=run.inventory.last().unwrap().id;
+        let other=run.next_id;
+        run.next_id+=1.;
+        run.inventory.push(corpse_core::revision50_amulet_effects::make_amulet_for_revision(
+            corpse_core::revision50_amulet_effects::Effect::Firebolt,other,52.).unwrap());
+        let mut v=crate::observe::observe(&run);
+        let idx=|id|v.pack_hud.items.iter().position(|a|a.source==QuickSource::Item(id)).unwrap();
+        let (row_a,row_b)=(idx(fire),idx(other));
+        assert_eq!(v.pack_hud.items[row_a].label,"Firebolt Am.");
+        assert_eq!(crate::pack::ground_name(&run,run.inventory.last().unwrap()),"Firebolt Amulet");
+        let crate::pack::PackAction::Target(target)=activate_quick(&run,QuickSource::Item(fire)) else {
+            panic!("Firebolt must enter targeting");
+        };
+        let mut p=Painter::new();
+        p.resize(1280,720);
+        p.set_responsive_canvas(true);
+        let t=p.hud_tracks();
+        let ink=|p:&Painter,i| {
+            let Rect(x,y,_,h)=right_slot(t.item_geometry().row(i));
+            let pixel=p.logical_damage_rect(x-4,y+h/2,1,1).unwrap();
+            let at=(pixel.y*1280+pixel.x)*4;
+            p.pixels[at..at+3]==AIM_DOT
+        };
+        for (target, expected, dot) in [
+            (Some(target),Some(fire),true),
+            (Some(crate::pack::PackTarget::Throw(fire)),None,false),
+            (None,None,false),
+        ] {
+            crate::sync_item_preview(&mut v,&run,target.as_ref());
+            assert_eq!(v.pack_hud.targeting_amulet,expected);
+            assert!(v.hover.is_none(),"aim marker is independent of map cursor");
+            paint_item_rail(&mut p,&v,t,11);
+            assert_eq!(ink(&p,row_a),dot);
+            assert!(!ink(&p,row_b));
+        }
+    }
+
+    #[test]
     fn hud_rename_amulet_labels_keep_the_engine_effects() {
         let r=sample();
         for (effect,old,new) in [("teleportation","Amulet of Teleportation","Vanish Amulet"),("obstruction","Amulet of Obstruction","Wall Amulet")] {
@@ -738,9 +795,12 @@ mod tests {
             (p.measure_text_role(Role::Primary,&a.name,11)/width as f64,a.name)
         }).collect::<Vec<_>>();
         w.sort_by(|a,b|b.0.total_cmp(&a.0)); eprintln!("Divine names past width at size 11: {:?}",w.iter().filter(|a|a.0>1.).collect::<Vec<_>>());
-        let item_names=["Vanish Amulet +8","Wall Amulet +8","Lightning Amulet +8","Beckoning Amulet +8","Ahvamitt Teleport","Shard of the Borge",
-            "Firebolt Amulet +8","Poison Amulet +8","Iceblast Amulet +8","Blinking Amulet +8","Discord Amulet +8","Roots Amulet +8","Floods Amulet +8"];
-        let mut w=item_names.into_iter().map(|a|(p.measure_text_role(Role::Primary,a,11)/(t.items.2-68)as f64,a)).collect::<Vec<_>>();
+        let item_names=["Vanish Am. +8","Wall Am. +8","Lightning Am. +8","Beckoning Am. +8","Ahvamitt Teleport","Shard of the Borge",
+            "Firebolt Am. +8","Poison Am. +8","Iceblast Am. +8","Blinking Am. +8","Discord Am. +8","Roots Am. +8","Floods Am. +8"];
+        let mut w=item_names.into_iter().map(|a|{
+            let width=t.items.2-if a.contains(" Am."){74}else{68};
+            (p.measure_text_role(Role::Primary,a,11)/width as f64,a)
+        }).collect::<Vec<_>>();
         w.sort_by(|a,b|b.0.total_cmp(&a.0));eprintln!("Item names past width at size 11: {:?}",w.iter().filter(|a|a.0>1.).collect::<Vec<_>>());
         let floor_width=p.frame().sidebar-p.frame().map.2-28;
         for n in ["! Potion of Fire Immunity (diluted)","! Potion of Teleportation (diluted)","; Blessed Hemomancer <heart> (marked)","; Blessed Ichor Leviathan <heart>","; Greater Pale Screamer <heart>"] {
@@ -951,7 +1011,7 @@ mod tests {
         assert_eq!(view.total_abilities,15);
         assert_eq!(view.abilities.iter().filter(|a|a.indicator.is_some()||a.fortunes.is_some()).count(),7);
         for name in ["'Till Death","Hunter","Shadow cloak","Erase"] {assert!(view.abilities.iter().any(|a|a.name==name));}
-        for name in ["Vanish Amulet","Wall Amulet"] {assert!(view.pack_hud.items.iter().any(|a|a.label==name));}
+        for name in ["Vanish Am.","Wall Am."] {assert!(view.pack_hud.items.iter().any(|a|a.label==name));}
         assert_eq!(view.pack_hud.items[0].label,"Ahvamitt Teleport");
         assert_eq!(view.pack_hud.items[1].label,"Shard of the Borge");
         assert_eq!(view.pack_hud.items[2].label,"Dreamwalk");

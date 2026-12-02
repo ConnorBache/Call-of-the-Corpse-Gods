@@ -92,6 +92,7 @@ fn clone_anchor_state(run:&Run)->Run {
             power_rings_birth: run.power_rings_birth.clone(),
             no_water_stamps_birth: run.no_water_stamps_birth.clone(),
             first_sight_grace_birth: run.first_sight_grace_birth.clone(),
+            danger_hearts_birth: run.danger_hearts_birth.clone(),
             unspeak_cooldowns_birth: run.unspeak_cooldowns_birth.clone(),
             encounter_density_birth: run.encounter_density_birth.clone(),
             apollyon_route_birth: run.apollyon_route_birth.clone(),

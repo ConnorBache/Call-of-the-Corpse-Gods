@@ -19,12 +19,21 @@ entries move down one tier. Other minions can debut on steps 3–5 as T1.
 An entry that reaches T4 leaves the ordinary pool. Groups retain their
 normal placement, habitat, pair and same-floor restrictions.
 
-For each active tier on that floor, all recipes have the same total
-base heart reward: the largest natural heart total of any recipe in
-that tier. A weaker-paying recipe makes up the difference on its
-first heart-bearing member. This leaves ordinary blessing multipliers
-unchanged, including the Epidite. The preview miniboss pays its future
-T1 rate.
+For current Apollyon runs, each monster name has one fixed base heart.
+Its rating pays **0.2 Blessings and 2 Energy per danger point**. Hearts
+give no stat bonuses, and there is no leader bonus, per-heart minimum,
+or rounding to a whole Blessing. A pack's payout is the sum of its
+members' hearts; recipes in a tier can now pay different totals.
+Ratings use the game's authored encounter danger for ordinary species,
+and fixed supplemental ratings for Mercuria's fauna and Zillennia's
+separately named grades. These ratings model baseline danger, not
+situational difficulty for a particular build. Epidite blessings and
+Borge quest provenance still apply after a heart drops. Heartless
+creatures still drop nothing.
+
+Older saves and replays retain the original equal-total tier rule: the
+largest natural reward in each pool set the target, and the first eligible
+heart made up any difference.
 
 ## Complexity
 
@@ -34,6 +43,6 @@ per recipe (≤12), and F=40 authoring floors. New-floor planning scans
 O(R·S) time and O(R+S·M) scratch, S≤10 including the miniboss; habitat
 and fixed-machine discovery additionally scan the existing floor map.
 The existing population pass still owns the larger per-anchor placement
-and reachability cost. Reward assignment visits each spawned member
-once. Death looks up one fixed condition key before the usual heart
-drop. No new per-turn scan or RNG.
+and reachability cost. Legacy reward assignment visits each spawned member once. Current drops instead
+use the shared name-to-danger index described in the complexity ledger.
+No new per-turn scan or RNG.

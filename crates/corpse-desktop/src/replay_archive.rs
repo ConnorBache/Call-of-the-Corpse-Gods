@@ -8,7 +8,7 @@ fn stem(run: &Run, timestamp: &str) -> Result<String, String> {
         return Err("Replay date must be YYYY-MM-DD".into());
     }
     let depth = if run.status == "won" { 0. } else { corpse_core::fast_mode::display_depth(run,run.depth) };
-    Ok(format!("{date}-{:.0}-{depth:.0}", run.run_stats.as_ref().map_or(0., |stats| stats.blessings_received)))
+    Ok(format!("{date}-{}-{depth:.0}", run.run_stats.as_ref().map_or(0., |stats| stats.blessings_received)))
 }
 
 /// Serialize elsewhere once. O(B + D) I/O for B bytes and D occupied names;

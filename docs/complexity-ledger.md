@@ -2816,3 +2816,13 @@ once on a matching scripted census or at most four attempts on the same
 geometry; the outer bounded geometry search remains unchanged. Retry scratch
 includes at most two candidate population snapshots sharing immutable prior
 floors through Arc. This changes no per-tick costs.
+
+### R52 proportional heart rewards
+
+The first current-run drop or preview indexes **N** fixed authored monster
+names (and total **L** name bytes) in expected O(N + L) time and O(N)
+retained entries, using the existing parsed catalogs and a fixed supplemental
+list. Each later live preview or death hashes one name and builds one heart:
+expected O(l) time and O(l) output for **l** name bytes, no scan, RNG, or
+new work on turns without a drop or preview. Legacy tier assignment remains
+linear in the spawned actor count; current runs skip that pass.

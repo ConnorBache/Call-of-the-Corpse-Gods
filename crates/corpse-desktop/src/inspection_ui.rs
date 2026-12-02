@@ -797,7 +797,12 @@ fn heart(r: &Run, a: &Actor) -> String {
     if a.heartless.value_or(false) {
         return "Heart: none".into();
     }
-    let Ok(i) = corpse_core::inventory::heart_for_revision(a, 0., r.simulation_revision.value_or(29.)) else {
+    let reward = if r.danger_hearts_birth.value_or(false) {
+        corpse_core::inventory::dropped_heart(r, a, 0.)
+    } else {
+        corpse_core::inventory::heart_for_revision(a, 0., r.simulation_revision.value_or(29.))
+    };
+    let Ok(i) = reward else {
         return "Heart reward is not yet supported natively.".into();
     };
     let blessings = i.exp.value_or(0.);
@@ -823,7 +828,13 @@ fn heart(r: &Run, a: &Actor) -> String {
             }
         }
     }
-    parts.push(format!("{} Energy", crate::stat_presentation::whole_number(i.energy.value_or(0.))));
+    let energy = i.energy.value_or(0.);
+    let energy = if r.danger_hearts_birth.value_or(false) {
+        energy.to_string()
+    } else {
+        crate::stat_presentation::whole_number(energy)
+    };
+    parts.push(format!("{energy} Energy"));
     format!("Heart: {}", parts.join(" · "))
 }
 fn stat_values(b: &PartialStats) -> [(&str, &Field<f64>); 8] {
@@ -2659,6 +2670,19 @@ mod tests {
     use super::*;
     fn base() -> Run {
         serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap()
+    }
+    #[test]
+    fn danger_heart_preview_matches_fractional_live_drop() {
+        let mut r = base();
+        r.danger_hearts_birth = true.into();
+        let actor = corpse_core::population::create_actor_revision(
+            "hemogoblin", 51., 4., 3., false, 52.,
+        ).unwrap();
+        let text = heart(&r, &actor);
+        assert_eq!(text, "Heart: 0.44 blessings · 4.4 Energy");
+        let mut heartless = actor;
+        heartless.heartless = true.into();
+        assert_eq!(heart(&r, &heartless), "Heart: none");
     }
     #[test]
     fn current_gas_inspector_reports_actual_lingering_refresh_floor() {

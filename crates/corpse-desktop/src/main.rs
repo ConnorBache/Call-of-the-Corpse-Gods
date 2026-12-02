@@ -4299,6 +4299,10 @@ fn aim_keyboard_tile(run:&corpse_core::Run,hover:Option<(usize,usize)>,key:Keyco
 /// keyboard aim changes. Clearing is unconditional, including cancel/reopen.
 fn sync_item_preview(view:&mut render::View,run:&corpse_core::Run,target:Option<&pack::PackTarget>){
     view.target_path.clear();view.target_area.clear();view.target_impact=None;view.target_color=None;
+    view.pack_hud.targeting_amulet=match target {
+        Some(target @ pack::PackTarget::UseAt(id)) if target.is_amulet(run)=>Some(*id),
+        _=>None,
+    };
     if let Some(target)=target {
         let aim=target.aim_preview(run,view.hover);
         view.target_path=aim.delivery;view.target_area=aim.area;view.target_impact=aim.impact;

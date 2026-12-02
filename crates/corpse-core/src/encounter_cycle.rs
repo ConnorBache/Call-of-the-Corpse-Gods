@@ -137,6 +137,7 @@ pub(crate) fn plan(r: &Run, f: &Floor, scripted_hint: Option<usize>) -> Result<C
     let floor=crate::fast_mode::display_depth(r,f.depth) as u32;
     let (water,mut banshee,machines)=population::cycle_candidates(f,52.)?;
     let limited = density_enabled(r);
+    let legacy_rewards = !r.danger_hearts_birth.value_or(false);
     let mut remaining = if limited {
         // Count reserved living setup occupants, bosses and the fixed nest population.
         // The first attempt cannot know the precise Verdania or optional Corn chamber count.
@@ -158,12 +159,13 @@ pub(crate) fn plan(r: &Run, f: &Floor, scripted_hint: Option<usize>) -> Result<C
     }).collect();
     let mut add=|p:&Prepared,value:f64,awake:bool|{
         hordes.push(HordeSpawn{kinds:p.entry.members.clone(),always_awake:if awake {true.into()} else {Field::Missing}});
-        rewards.push(value);
+        if legacy_rewards { rewards.push(value); }
     };
     if let Some(p)=bonus_boss {
-        let debut=floor+1;
-        let payout=entries.iter().filter(|e|e.entry.tier_on(debut)==Some(1))
-            .map(|e|e.reward).fold(p.reward,f64::max);
+        let payout = if legacy_rewards {
+            entries.iter().filter(|e|e.entry.tier_on(floor+1)==Some(1))
+                .map(|e|e.reward).fold(p.reward,f64::max)
+        } else { 0. };
         add(p,payout,true);
         remaining = remaining.saturating_sub(p.entry.members.len());
     }
@@ -177,7 +179,9 @@ pub(crate) fn plan(r: &Run, f: &Floor, scripted_hint: Option<usize>) -> Result<C
             let legal: Vec<_> = pool.iter().filter(|e| (!e.wet || water) && banshee + e.banshees <= 1
                 && (!limited || e.entry.members.len() <= remaining)).collect();
             if !legal.is_empty() {
-                let prize = pool.iter().map(|e|e.reward).fold(0.,f64::max);
+                let prize = if legacy_rewards {
+                    pool.iter().map(|e|e.reward).fold(0.,f64::max)
+                } else { 0. };
                 let chosen = legal[rng.integer(0, legal.len() as i32 - 1) as usize];
                 picked = Some((chosen, prize, advance));
                 break;
@@ -242,6 +246,7 @@ mod tests {
         let live=crate::startup::create_avatar_run("0-5-11:encounter-cycle-start").unwrap();
         let mut legacy=crate::replay::ReplayRecord::from_run(&live);
         legacy.encounter_density_birth=Field::Missing;
+        legacy.danger_hearts_birth=Field::Missing;
         let r=crate::replay::ReplaySession::create(legacy,false).unwrap().engine.run;
         assert!(current(&r));
         for f in &r.floors {
@@ -291,8 +296,8 @@ mod tests {
                     let mut hearts = 0.;
                     for a in &members {
                         if !a.heartless.value_or(false) {
-                            let mut heart = crate::inventory::heart_for_revision(a, 1., 52.).unwrap();
-                            apply_heart_reward(&r, a, &mut heart);
+                            assert!(!a.conditions.contains_key(REWARD));
+                            let heart = crate::inventory::dropped_heart(&r, a, 1.).unwrap();
                             hearts += heart.exp.value_or(0.);
                         }
                     }
@@ -315,6 +320,13 @@ mod tests {
             let observed = r.actors_at(f.depth).iter().filter(|a| counted_monster(a)).count();
             eprintln!("encounter population floor={floor} target={} actual={observed}", population_target(floor));
             assert_eq!(observed, population_target(floor), "floor {floor}");
+            for a in r.actors_at(f.depth).iter().filter(|a| a.hp > 0. && !a.heartless.value_or(false)
+                && !crate::dreamwalking::is_nightmare(a) && !crate::ahvamitt::is_actor(a)) {
+                assert!(!a.conditions.contains_key(REWARD));
+                let heart = crate::inventory::dropped_heart(&r, a, 0.)
+                    .unwrap_or_else(|e| panic!("floor {floor}, {}: {e:?}", a.name));
+                assert!(heart.exp.value_or(0.) > 0.);
+            }
             if floor % 5 == 4 {
                 let boss = roster().as_ref().unwrap().iter().find(|e| e.entry.miniboss_on(floor)).unwrap();
                 assert!(r.actors_at(f.depth).iter().any(|a| a.creature_kind.as_ref() == Some(&boss.entry.members[0])),

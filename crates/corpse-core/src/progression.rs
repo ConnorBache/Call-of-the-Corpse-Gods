@@ -176,6 +176,9 @@ pub fn level_up(r: &mut Run) {
     let p = r.player.clone();
     resources::record_loss(r, &p, "blessings", cost);
     r.exp -= cost;
+    if r.danger_hearts_birth.value_or(false) {
+        r.exp = blessing_hundredths(r.exp);
+    }
     r.level += 1.0;
     crate::divine_rescues::refill_on_level_up(r);
     if crate::revision50::enabled(r) {
@@ -223,20 +226,42 @@ pub fn level_up(r: &mut Run) {
         }
     }
 }
+fn blessing_hundredths(value: f64) -> f64 {
+    (value * 100.).round() / 100.
+}
+
+pub(crate) fn valid_blessing_total(value: f64) -> bool {
+    value.is_finite() && value >= 0. && (if value.fract() == 0. {
+        value <= 9_007_199_254_740_991.
+    } else {
+        value <= 9_007_199_254_740. && value == blessing_hundredths(value)
+    })
+}
+
 pub fn award(r: &mut Run, n: f64) {
+    let proportional = r.danger_hearts_birth.value_or(false);
     r.exp += n;
+    if proportional {
+        // Work at the reward's precision so repeated small hearts reach an exact
+        // level threshold, rather than missing it by one floating-point bit.
+        r.exp = blessing_hundredths(r.exp);
+    }
     let s = r.run_stats.get_or_insert_with(|| RunStatistics {
         version: 1.0,
         ..Default::default()
     });
-    if n < 0.0
-        || n.fract() != 0.0
-        || !n.is_finite()
-        || s.blessings_received + n > 9007199254740991.0
-    {
+    let total = s.blessings_received + n;
+    if proportional {
+        let exact = blessing_hundredths(total);
+        if !valid_blessing_total(n) || !valid_blessing_total(exact) {
+            s.blessings_complete = false;
+        } else {
+            s.blessings_received = exact;
+        }
+    } else if n < 0.0 || n.fract() != 0.0 || !n.is_finite() || total > 9_007_199_254_740_991. {
         s.blessings_complete = false;
     } else {
-        s.blessings_received += n;
+        s.blessings_received = total;
     }
 }
 #[cfg(test)]

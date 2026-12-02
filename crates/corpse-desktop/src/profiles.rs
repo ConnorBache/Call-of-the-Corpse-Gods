@@ -53,7 +53,7 @@ impl Profiles {
                 );
                 p.text(
                     &format!(
-                        "Blessings {:.0}   Turns {:.0}",
+                        "Blessings {}   Turns {:.0}",
                         s.observed_blessings, s.tick
                     ),
                     60,
@@ -101,7 +101,7 @@ impl Profiles {
                 }
                 p.text(
                     &format!(
-                        "{:>8.0}     {:<10}  {:>3.0}   {:>6.0}   {}",
+                        "{:>8}     {:<10}  {:>3.0}   {:>6.0}   {}",
                         r.summary.score.unwrap_or(0.),
                         r.summary.mode_label(),
                         r.summary.depth,
