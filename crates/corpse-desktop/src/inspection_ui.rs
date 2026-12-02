@@ -2672,14 +2672,14 @@ mod tests {
         serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap()
     }
     #[test]
-    fn danger_heart_preview_matches_fractional_live_drop() {
+    fn danger_heart_preview_matches_live_drop() {
         let mut r = base();
         r.danger_hearts_birth = true.into();
         let actor = corpse_core::population::create_actor_revision(
             "hemogoblin", 51., 4., 3., false, 52.,
         ).unwrap();
         let text = heart(&r, &actor);
-        assert_eq!(text, "Heart: 0.44 blessings · 4.4 Energy");
+        assert_eq!(text, "Heart: 1 blessing · 4.4 Energy");
         let mut heartless = actor;
         heartless.heartless = true.into();
         assert_eq!(heart(&r, &heartless), "Heart: none");

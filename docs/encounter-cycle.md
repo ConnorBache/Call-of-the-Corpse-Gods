@@ -20,9 +20,9 @@ An entry that reaches T4 leaves the ordinary pool. Groups retain their
 normal placement, habitat, pair and same-floor restrictions.
 
 For current Apollyon runs, each monster name has one fixed base heart.
-Its rating pays **0.2 Blessings and 2 Energy per danger point**. Hearts
-give no stat bonuses, and there is no leader bonus, per-heart minimum,
-or rounding to a whole Blessing. A pack's payout is the sum of its
+Its rating pays **2 Energy per danger point**. For Blessings, divide danger
+by 5, round to the nearest whole number (halves up), and enforce a minimum
+of 1 for each natural heart. Hearts give no stat bonuses or leader bonus. A pack's payout is the sum of its
 members' hearts; recipes in a tier can now pay different totals.
 Ratings use the game's authored encounter danger for ordinary species,
 and fixed supplemental ratings for Mercuria's fauna and Zillennia's

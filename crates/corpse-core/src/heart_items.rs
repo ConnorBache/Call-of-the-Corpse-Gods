@@ -104,9 +104,9 @@ pub fn dropped_heart(r: &Run, a: &Actor, id: f64) -> Result<Item, EngineError> {
         kind: "heart".into(),
         heart_creature_type: species.to_owned().into(),
         glyph: ";".into(),
-        // One danger point pays 0.2 Blessings and 2 Energy, without a
-        // per-heart minimum, cap, or integer rounding changing the ratio.
-        exp: (score / 50.).into(),
+        // Blessings are whole and each natural heart pays at least one.
+        // Energy keeps the unrounded danger ratio.
+        exp: (score / 50.).round().max(1.).into(),
         energy: (score / 5.).into(),
         ..Default::default()
     };
@@ -423,7 +423,7 @@ mod danger_heart_tests {
     }
 
     #[test]
-    fn danger_hearts_use_one_ratio_and_one_item_per_name() {
+    fn danger_hearts_use_one_rounded_payout_per_name() {
         let r = live();
         let rat = crate::population::create_actor_revision("rat", 101., 5., 5., false, 52.).unwrap();
         let mut variant = rat.clone();
@@ -435,7 +435,7 @@ mod danger_heart_tests {
         for (kind, rating) in crate::population::catalog().danger.iter() {
             let actor = crate::population::create_actor_revision(kind, 101., 5., 5., false, 52.).unwrap();
             let heart = dropped_heart(&r, &actor, 0.).unwrap();
-            assert!((heart.exp.value_or(0.) * 5. - rating).abs() < 1e-10, "{kind}");
+            assert_eq!(heart.exp.value_or(0.), (rating / 5.).round().max(1.), "{kind}");
             assert!((heart.energy.value_or(0.) / 2. - rating).abs() < 1e-10, "{kind}");
             assert!(heart.bonus.is_missing());
         }
@@ -472,6 +472,7 @@ mod danger_heart_tests {
         let item = r.ground.values().flat_map(|g| g.iter())
             .find(|g| g.item.id == predicted.id).unwrap().item.clone();
         assert_eq!(item, predicted);
+        r.level = 2.; // Keep this fixture below its next level threshold.
         r.player.energy = 0.;
         let hp_stats = r.player.stats.clone();
         let blessings = r.run_stats.as_ref().map_or(0., |s| s.blessings_received);
@@ -488,7 +489,7 @@ mod danger_heart_tests {
         let mut saved = crate::storage::deserialize(&crate::storage::serialize(&r).unwrap()).unwrap();
         assert_eq!(saved.exp, exp);
         saved.status = "won".into();
-        saved.run_id = "fractional-heart-score".to_string().into();
+        saved.run_id = "fixed-heart-score".to_string().into();
         let (profile, archived) = crate::profile::archive_run_record(
             &crate::profile::Profile::default(), &saved, false, None,
         ).unwrap();
@@ -498,7 +499,7 @@ mod danger_heart_tests {
     }
 
     #[test]
-    fn danger_hearts_sum_to_exact_level_threshold() {
+    fn danger_hearts_earlier_fractional_progress_reaches_exact_level_threshold() {
         let mut r = live();
         for _ in 0..10 { crate::progression::award(&mut r, 0.1); }
         assert_eq!(r.exp, 1.);
@@ -523,6 +524,6 @@ mod danger_heart_tests {
         let mut a = crate::population::create_actor_revision("rat", 101., 5., 5., false, 52.).unwrap();
         a.conditions.insert(crate::encounter_cycle::REWARD.into(), 7.);
         assert_eq!(dropped_heart(&legacy, &a, 0.).unwrap().exp, 7.0.into());
-        assert_eq!(dropped_heart(&replayed, &a, 0.).unwrap().exp, 0.2.into());
+        assert_eq!(dropped_heart(&replayed, &a, 0.).unwrap().exp, 1.0.into());
     }
 }
