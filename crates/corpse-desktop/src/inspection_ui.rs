@@ -764,18 +764,17 @@ fn crate_has_aquatic(a: &Actor) -> bool {
 }
 fn compact_condition(s: &statuses_ui::Status) -> String {
     let mut name = statuses_ui::display_name(&s.name).to_string();
-    if let Some((stat, n)) = name.split_once(' ') {
+    if let Some((stat, n)) = name.rsplit_once(' ') {
         if let Ok(n) = n.parse::<f64>() {
             let labels = match stat {
-                "offense" => Some(("Stronger attacks", "Weaker attacks")),
-                "defense" => Some(("Fortified", "More vulnerable")),
-                "accuracy" => Some(("Steadier aim", "Impaired aim")),
-                "dodge" => Some(("More evasive", "Less evasive")),
-                "dr" => Some(("Reinforced armor", "Weakened armor")),
-                "perception" => Some(("Keen senses", "Dulled senses")),
-                "stealth" => Some(("Better concealed", "More conspicuous")),
-                "maxEnergy" => Some(("Expanded Energy", "Reduced Energy")),
-                "maxHp" => Some(("Bolstered Health", "Reduced Health")),
+                "Defense" => Some(("Fortified", "More vulnerable")),
+                "Accuracy" => Some(("Steadier aim", "Impaired aim")),
+                "Dodge" => Some(("More evasive", "Less evasive")),
+                "Damage Reduction" => Some(("Reinforced armor", "Weakened armor")),
+                "Perception" => Some(("Keen senses", "Dulled senses")),
+                "Stealth" => Some(("Better concealed", "More conspicuous")),
+                "Max Energy" => Some(("Expanded Energy", "Reduced Energy")),
+                "Max HP" => Some(("Bolstered Health", "Reduced Health")),
                 _ => None,
             };
             if let Some((positive, negative)) = labels {
@@ -811,23 +810,10 @@ fn heart(r: &Run, a: &Actor) -> String {
         }
     )];
     if let Some(b) = i.bonus.as_ref() {
-        let mut values = stat_values(b).to_vec();
+        let mut values = stat_values(b);
         if let Some(d) = definition(a) {
-            let names = [
-                ("Offense", "offense"),
-                ("Defense", "defense"),
-                ("Accuracy", "accuracy"),
-                ("Dodge", "dodge"),
-                ("damage reduction", "dr"),
-                ("Perception", "perception"),
-                ("maximum Energy", "maxEnergy"),
-                ("maximum Health", "maxHp"),
-            ];
-            values.sort_by_key(|(name, _)| {
-                d.heart_order
-                    .iter()
-                    .position(|k| names.iter().any(|(label, key)| label == name && *key == k))
-                    .unwrap_or(usize::MAX)
+            values.sort_by_key(|(key, _)| {
+                d.heart_order.iter().position(|k| k.as_str() == *key).unwrap_or(usize::MAX)
             });
         }
         for (name, v) in values {
@@ -842,14 +828,14 @@ fn heart(r: &Run, a: &Actor) -> String {
 }
 fn stat_values(b: &PartialStats) -> [(&str, &Field<f64>); 8] {
     [
-        ("Offense", &b.offense),
-        ("Defense", &b.defense),
-        ("Accuracy", &b.accuracy),
-        ("Dodge", &b.dodge),
-        ("damage reduction", &b.dr),
-        ("Perception", &b.perception),
-        ("maximum Energy", &b.max_energy),
-        ("maximum Health", &b.max_hp),
+        ("offense", &b.offense),
+        ("defense", &b.defense),
+        ("accuracy", &b.accuracy),
+        ("dodge", &b.dodge),
+        ("dr", &b.dr),
+        ("perception", &b.perception),
+        ("maxEnergy", &b.max_energy),
+        ("maxHp", &b.max_hp),
     ]
 }
 /// Internal observed-actor formatter. Caller must already admit the actor by

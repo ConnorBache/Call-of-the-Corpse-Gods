@@ -2184,11 +2184,7 @@ fn supply_note(run:&Run,item:&Item)->String {
         let stat=if corpse_core::fast_mode::enabled(run) {
             bonuses(inventory::effective_heart_rewards(run,item).bonus.as_ref(),None)
         }else{bonuses(item.bonus.as_ref(),item.base_bonus.as_ref())};
-        return if stat.is_empty(){"No stat bonus".into()}else{
-            stat.replace("maxHp","Max HP").replace("maxEnergy","Max Energy")
-                .replace(" dodge"," Dodge").replace(" accuracy"," Accuracy")
-                .replace(" perception"," Perception").replace(" dr"," DR")
-        };
+        return if stat.is_empty() { "No stat bonus".into() } else { stat };
     }
     if item.kind!="potion"{return String::new();}
     if corpse_core::revision50_potions::retired(run,item){return "Retired potion.".into();}
@@ -2388,8 +2384,11 @@ mod tests {
                 accuracy: 0.375.into(), dodge: 0.625.into(), dr: 0.75.into(), perception: 1.125.into(),
                 max_energy: 1.25.into(), max_hp: 1.375.into() }.into(), ..Default::default() };
         let before = i.clone(); let text = describe_item(&r, &i);
-        for value in ["+0 Damage", "+0 HP", "+0 accuracy", "+2 dodge", "+2 dr",
-            "+2 perception", "+2 maxEnergy", "+2 maxHp", "0.5 blessings · 3.5 energy"] {
+        let note = supply_note(&r, &i);
+        assert!(note.contains("+2 Max Energy") && note.contains("+2 Max HP"), "{note}");
+        assert!(!note.contains("maxEnergy") && !note.contains("maxHp"), "{note}");
+        for value in ["+0 Damage", "+0 HP", "+0 Accuracy", "+2 Dodge", "+2 Damage Reduction",
+            "+2 Perception", "+2 Max Energy", "+2 Max HP", "0.5 blessings · 3.5 energy"] {
             assert!(text.contains(value), "missing {value}: {text}");
         }
         assert_eq!(i, before);
@@ -2685,6 +2684,10 @@ mod tests {
         for n in -200..=200 {
             text=text.replace(&format!("{n:+} defense"), &format!("{:+} HP",n*6));
             text=text.replace(&format!("{n:+} offense"), &format!("{n:+} Damage"));
+            for (key, label) in [("accuracy", "Accuracy"), ("dodge", "Dodge"), ("dr", "Damage Reduction"),
+                ("perception", "Perception"), ("maxEnergy", "Max Energy"), ("maxHp", "Max HP")] {
+                text=text.replace(&format!("{n:+} {key}"), &format!("{n:+} {label}"));
+            }
         }
         text.replace("Releases gas that confuses creatures for 8 turns, refreshed by exposure. Movement goes in a random direction; bumping an attackable enemy attacks it. Dilution reduces gas volume.", "Releases confusion gas.")
     }

@@ -149,10 +149,13 @@ pub fn inspect_description(revision: f64, status: &Status) -> String {
         "I Came For You" => "The linked target can be sensed through telepathy.",
         s if s.starts_with("Remember: ") => "Temporarily copies an ability from another creature.",
         s if s.starts_with("HP ") => "Temporarily changes Health.",
+        s if s.starts_with("Damage Reduction ") => "Temporarily changes damage reduction.",
         s if s.starts_with("Damage ") => "Temporarily changes attack Damage.",
-        s if s.starts_with("accuracy ") => "Temporarily changes attack accuracy.",
-        s if s.starts_with("dodge ") => "Temporarily changes dodge.",
-        s if s.starts_with("perception ") => "Temporarily changes perception.",
+        s if s.starts_with("Accuracy ") => "Temporarily changes attack accuracy.",
+        s if s.starts_with("Dodge ") => "Temporarily changes dodge.",
+        s if s.starts_with("Perception ") => "Temporarily changes perception.",
+        s if s.starts_with("Max HP ") => "Temporarily changes maximum HP.",
+        s if s.starts_with("Max Energy ") => "Temporarily changes maximum Energy.",
         _ => status.name.as_str(),
     };
     if let Some(turns) = status.duration {
@@ -498,13 +501,23 @@ pub fn observe(run: &Run, actor: &Actor) -> Vec<Status> {
             duration: None,
         });
     }
+    let current_units = run.simulation_revision.value_or(29.) >= 50.;
+    let player_units = half_here::owner_id(run,actor)==run.player.id || condition(actor,"miniMe")!=0.;
+    let damage_factor = if player_units { 1. } else {
+        actor.conditions.get("weaponOffenseMultiplier").copied().unwrap_or(1.) * 0.5
+    };
     for (key, value) in &actor.conditions {
         if let Some(stat) = key.strip_prefix("buff:") {
             let n = combat::integer_stat(*value);
             if n != 0. {
                 let ticks = condition(actor, &format!("buffTicks:{stat}"));
+                let (label, amount) = match (current_units, stat) {
+                    (true, "offense") => ("Damage", crate::stat_presentation::damage_bonus(run,n*damage_factor)),
+                    (true, "defense") => ("HP", n*6.),
+                    _ => (crate::stat_presentation::label(stat), n),
+                };
                 out.push(Status {
-                    name: format!("{stat} {}{n}", if *value > 0. { "+" } else { "" }),
+                    name: format!("{label} {amount:+}"),
                     duration: (ticks > 0.).then_some(ticks),
                 });
             }
@@ -516,29 +529,6 @@ pub fn observe(run: &Run, actor: &Actor) -> Vec<Status> {
                 name: format!("Remember: {name}"),
                 duration: Some((*value - run.tick).max(0.)),
             });
-        }
-    }
-    // O(S) bounded label projection, O(L) output for each changed label. Historical
-    // observation fixtures retain their original units; simulation is never changed.
-    if run.simulation_revision.value_or(29.) >= 50. {
-        let player_units=half_here::owner_id(run,actor)==run.player.id
-            || condition(actor,"miniMe")!=0.;
-        let damage_factor=if player_units {1.} else {
-            actor.conditions.get("weaponOffenseMultiplier").copied().unwrap_or(1.)*0.5
-        };
-        for status in &mut out {
-            if let Some((key,n))=status.name.split_once(' ') {
-                if let Ok(n)=n.parse::<f64>() {
-                    let converted=match key {
-                        "offense"=>Some(("Damage",crate::stat_presentation::damage_bonus(run,n*damage_factor))),
-                        "defense"=>Some(("HP",n*6.)),
-                        _=>None,
-                    };
-                    if let Some((label,value))=converted {
-                        status.name=format!("{label} {value:+}");
-                    }
-                }
-            }
         }
     }
     out
@@ -798,6 +788,25 @@ mod tests {
 mod revision51_display_unit_tests {
     use super::*;
     #[test]
+    fn stat_buff_labels_and_right_click_help_use_full_names() {
+        let mut run: Run = serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        for (id, name, help) in [
+            ("maxHp", "Max HP", "Temporarily changes maximum HP."),
+            ("maxEnergy", "Max Energy", "Temporarily changes maximum Energy."),
+            ("dr", "Damage Reduction", "Temporarily changes damage reduction."),
+            ("accuracy", "Accuracy", "Temporarily changes attack accuracy."),
+        ] {
+            run.player.conditions.insert(format!("buff:{id}"), 4.);
+            run.player.conditions.insert(format!("buffTicks:{id}"), 3.);
+            let before = run.clone();
+            let statuses = observe(&run, &run.player);
+            let status = statuses.iter().find(|s| s.name == format!("{name} +4"))
+                .unwrap_or_else(|| panic!("missing {name}: {statuses:?}"));
+            assert_eq!(inspect_description(52., status), format!("{help}\n3 turns remaining."));
+            assert_eq!(run, before);
+        }
+    }
+    #[test]
     fn current_status_units_are_contextual_and_legacy_observations_unchanged() {
         let mut run:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
         run.player.conditions.insert("buff:defense".into(),3.);
@@ -805,8 +814,8 @@ mod revision51_display_unit_tests {
         run.player.conditions.insert("buff:offense".into(),5.);
         run.simulation_revision=48.0.into();
         let legacy=observe(&run,&run.player);
-        assert!(legacy.iter().any(|s|s.name=="defense +3"));
-        assert!(legacy.iter().any(|s|s.name=="offense +5"));
+        assert!(legacy.iter().any(|s|s.name=="Defense +3"));
+        assert!(legacy.iter().any(|s|s.name=="Damage +5"));
         run.simulation_revision=50.0.into();
         let before=run.clone();
         let player=observe(&run,&run.player);

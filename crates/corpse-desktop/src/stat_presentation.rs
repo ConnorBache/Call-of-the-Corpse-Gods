@@ -10,13 +10,28 @@ pub fn whole_number(value: f64) -> String {
 /// Current HP labels use whole units without depicting a living fraction as zero.
 /// O(1), display only: exact HP, bar proportions and death thresholds are untouched.
 pub fn current_health(hp: f64) -> f64 { hp.ceil().max(0.) }
+/// Player-facing labels only; serialized keys and command inputs are unchanged.
+pub fn label(key: &str) -> &str {
+    match key {
+        "offense" => "Damage",
+        "defense" => "Defense",
+        "accuracy" => "Accuracy",
+        "dodge" => "Dodge",
+        "dr" => "Damage Reduction",
+        "perception" => "Perception",
+        "stealth" => "Stealth",
+        "maxEnergy" => "Max Energy",
+        "maxHp" => "Max HP",
+        _ => key,
+    }
+}
 /// O(1). Input is already rounded by its mechanic; never round before conversion.
 /// Damage is the player's nominal melee bonus, not final damage or a ranged bonus.
 pub fn bonus(key: &str, value: f64) -> (&str, f64) {
     match key {
         "offense" | "Offense" => ("Damage", value),
         "defense" | "Defense" => ("HP", value * 6.),
-        _ => (key, value),
+        _ => (label(key), value),
     }
 }
 /// Signed nominal Damage display only; preserve fractional simulation bonuses.
@@ -47,7 +62,9 @@ pub fn enemy_damage_revision(actor: &Actor, revision: f64) -> f64 {
         assert_eq!(bonus("offense", 4.), ("Damage", 4.));
         assert_eq!(bonus("defense", -3.), ("HP", -18.));
         assert_eq!(bonus("defense", 0.5), ("HP", 3.));
-        assert_eq!(bonus("dr", 4.), ("dr", 4.));
+        assert_eq!(bonus("dr", 4.), ("Damage Reduction", 4.));
+        assert_eq!(bonus("maxHp", 4.), ("Max HP", 4.));
+        assert_eq!(bonus("maxEnergy", 4.), ("Max Energy", 4.));
     }
     #[test] fn enemy_damage_uses_its_own_attack_coefficients() {
         let mut a=Actor::default();a.stats.offense=4.;
