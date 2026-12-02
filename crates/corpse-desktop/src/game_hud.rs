@@ -99,7 +99,7 @@ pub fn observe(run: &Run) -> PackHud {
     if revision>=34. {
         if let Some(mask)=run.inventory.iter().find(|i|corpse_core::ahvamitt::is_mask(i)) {
             let cooldown=corpse_core::ahvamitt::cooldown(run);
-            out.items.push(ItemAction{source:QuickSource::Item(mask.id),label:"Ahvamitt Teleport".into(),
+            out.items.push(ItemAction{source:QuickSource::Item(mask.id),label:corpse_core::ahvamitt::MASQUE_NAME.into(),
                 amulet:false,arrows:None,reserve:None,tier:None,hint:Some(if cooldown==0{"Ready".into()}else{format!("{cooldown} turns")})});
         }
     }
@@ -676,7 +676,7 @@ mod tests {
         assert_eq!(observe(&r).items[0].label,"Shard of the Borge");
         r.inventory.push(corpse_core::ahvamitt::mask_for_revision(40000.,52.));
         let actions=observe(&r).items;
-        assert_eq!(actions[0].label,"Ahvamitt Teleport");
+        assert_eq!(actions[0].label,"Masque of the Trickster");
         assert!(matches!(activate_quick(&r,actions[0].source),crate::pack::PackAction::Command(Command::Ability{id,..}) if id==corpse_core::ahvamitt::TELEPORT_ID));
         assert!(matches!(activate_quick(&r,actions[2].source),crate::pack::PackAction::Command(Command::Ability{id,..}) if id==corpse_core::dreamwalking::DREAMWALK_ID));
         let shard=&actions[1];
@@ -817,7 +817,7 @@ mod tests {
             (p.measure_text_role(Role::Primary,&a.name,11)/width as f64,a.name)
         }).collect::<Vec<_>>();
         w.sort_by(|a,b|b.0.total_cmp(&a.0)); eprintln!("Divine names past width at size 11: {:?}",w.iter().filter(|a|a.0>1.).collect::<Vec<_>>());
-        let item_names=["Vanish Am. +8","Wall Am. +8","Lightning Am. +8","Beckoning Am. +8","Ahvamitt Teleport","Shard of the Borge",
+        let item_names=["Vanish Am. +8","Wall Am. +8","Lightning Am. +8","Beckoning Am. +8","Masque of the Trickster","Shard of the Borge",
             "Firebolt Am. +8","Poison Am. +8","Iceblast Am. +8","Blinking Am. +8","Discord Am. +8","Roots Am. +8","Floods Am. +8"];
         let mut w=item_names.into_iter().map(|a|{
             let width=t.items.2-if a.contains(" Am."){74}else{68};
@@ -1034,7 +1034,7 @@ mod tests {
         assert_eq!(view.abilities.iter().filter(|a|a.indicator.is_some()||a.fortunes.is_some()).count(),7);
         for name in ["'Till Death","Hunter","Shadow cloak","Erase"] {assert!(view.abilities.iter().any(|a|a.name==name));}
         for name in ["Vanish Am.","Wall Am."] {assert!(view.pack_hud.items.iter().any(|a|a.label==name));}
-        assert_eq!(view.pack_hud.items[0].label,"Ahvamitt Teleport");
+        assert_eq!(view.pack_hud.items[0].label,"Masque of the Trickster");
         assert_eq!(view.pack_hud.items[1].label,"Shard of the Borge");
         assert_eq!(view.pack_hud.items[2].label,"Dreamwalk");
         assert_eq!(view.pack_hud.rings.len(),13);
