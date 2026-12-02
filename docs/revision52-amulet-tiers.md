@@ -1,6 +1,19 @@
 # Revision 52 amulet birth tiers
 
-## Mechanics and compatibility
+## Current Apollyon damage curves
+
+New runs use fixed per-upgrade gains from the first upgrade through +99.
+Here `N` is the displayed bonus (stored tier minus one): Lightning
+`50 + 4N`, Firebolt `80 + 6N`, Iceblast `30 + 3N`, and Poison `6 + N`
+per normal turn for 20 turns. Costs, reserve capacity, projectile patterns,
+and utility curves do not change. Existing runs and recorded replays keep
+the original table below. The run-born policy also selects the matching
+validation range for a saved Poison tick, without re-reading the source item.
+
+The four arithmetic replacements in a profile are O(1) time and space.
+No new world scans or input-dependent work are added.
+
+## Historical mechanics and compatibility
 
 Unreleased simulation revision **52 exactly** adds immutable amulet birth tiers. Floors 1–4 produce Tier 1; 5–9 Tier 2; 10–14 Tier 3; successive five-floor bands continue through Tier 8 on 35–39 and Tier 9 on 40. Canonical item names are `Tier X Amulet of Y`. Newly created loot receives its birth-floor tier after the existing subtype draw, with no extra RNG, ID, count or subtype-weight changes. The twelve subtype entries remain unchanged. The early-floor schedule and special-reward/unique-bow budgets are retained.
 

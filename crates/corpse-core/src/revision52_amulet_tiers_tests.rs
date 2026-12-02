@@ -410,3 +410,65 @@ fn a_tier_two_beckon_refreshes_and_consumes_two_enemy_actions() {
     assert!(!crate::beckoning_skip::consume(&mut r,100.));
     assert!(validate_run(&r).is_ok());
 }
+
+#[test]
+fn linear_amulet_damage_is_exact_for_every_upgrade_and_keeps_costs() {
+    let mut r = room();
+    magick_mode(&mut r);
+    r.linear_amulet_damage_birth = true.into();
+    for (key, base, step) in [("lightning", 50., 4.), ("firebolt", 80., 6.),
+        ("iceblast", 30., 3.), ("poison", 6., 1.)] {
+        r.inventory = vec![amulet(key, 1, 901.)];
+        let reserve = r.inventory[0].amulet_state.clone();
+        for tier in 1..=UPGRADE_MAX_TIER {
+            let item = &r.inventory[0];
+            let p = profile(&r, item).unwrap();
+            assert_eq!(p.tier, tier);
+            assert_eq!(p.direct_damage + p.periodic_damage, base + step * f64::from(tier-1));
+            assert_eq!(item.amulet_state, reserve);
+            if key == "poison" { assert_eq!(p.duration, Some(20.)); }
+            if tier < UPGRADE_MAX_TIER { assert_eq!(upgrade(&mut r, 901.).unwrap(), Some(tier+1)); }
+        }
+    }
+}
+
+#[test]
+fn linear_amulet_damage_applies_at_cast_and_saved_poison_uses_the_same_rate() {
+    for (key, damage) in [("lightning", 82.), ("firebolt", 128.), ("iceblast", 54.), ("poison", 14.)] {
+        let mut r = room();
+        magick_mode(&mut r);
+        r.linear_amulet_damage_birth = true.into();
+        r.inventory.push(amulet(key, 9, 901.));
+        enemy(&mut r, 100., 14., 10.);
+        cast(&mut r, 901., 14., 10.);
+        if key == "poison" {
+            let a = engine::actor(&r, 100.).unwrap();
+            assert_eq!(engine::condition(a, effects::POISON_DAMAGE), damage);
+            assert!(valid_condition_for_run(&r, effects::POISON_DAMAGE, 105.));
+            assert!(!valid_condition_for_run(&r, effects::POISON_DAMAGE, 106.));
+            let s = crate::temporal::Snapshot::capture(&r);
+            let restored = crate::temporal::Snapshot::from_value(s.value().unwrap()).unwrap();
+            assert_eq!(restored.state.linear_amulet_damage_birth, Field::Value(true));
+            assert_eq!(engine::condition(engine::actor(&restored.state, 100.).unwrap(), effects::POISON_DAMAGE), damage);
+        } else {
+            assert_eq!(hp(&r, 100.), 1000. - damage, "{key}");
+        }
+    }
+}
+
+#[test]
+fn linear_amulet_damage_run_policy_roundtrips_and_preserves_legacy_replays() {
+    let r = crate::startup::create_avatar_run("0-5-11:linear-amulet-damage").unwrap();
+    assert_eq!(r.linear_amulet_damage_birth, Field::Value(true));
+    let restored = crate::storage::deserialize(&crate::storage::serialize(&r).unwrap()).unwrap();
+    assert_eq!(restored.linear_amulet_damage_birth, Field::Value(true));
+    let mut record = crate::replay::ReplayRecord::from_run(&r);
+    let replayed = crate::replay::ReplaySession::create(record.clone(), false).unwrap().engine.run;
+    assert_eq!(replayed.linear_amulet_damage_birth, Field::Value(true));
+    record.linear_amulet_damage_birth = Field::Missing;
+    let legacy = crate::replay::ReplaySession::create(record, false).unwrap().engine.run;
+    assert!(legacy.linear_amulet_damage_birth.is_missing());
+    let item = amulet("firebolt", 9, 901.);
+    assert_eq!(profile(&replayed, &item).unwrap().direct_damage, 128.);
+    assert_eq!(profile(&legacy, &item).unwrap().direct_damage, DAMAGE[8][1]);
+}

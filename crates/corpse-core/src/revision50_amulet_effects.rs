@@ -74,7 +74,7 @@ pub fn item_spec_for_revision(item: &Item, revision: f64) -> Option<AmuletSpec> 
 }
 pub fn condition_key(key: &str) -> bool { matches!(key, POISON_DAMAGE | ACID_TURNS | ACID_PENALTY) }
 pub fn validate_statuses(r:&Run)->Result<(),String> {
-    let valid=|a:&Actor| a.conditions.get(POISON_DAMAGE).is_none_or(|v|crate::revision52_amulet_tiers::valid_condition(POISON_DAMAGE,*v,r.simulation_revision.value_or(29.)))
+    let valid=|a:&Actor| a.conditions.get(POISON_DAMAGE).is_none_or(|v|crate::revision52_amulet_tiers::valid_condition_for_run(r,POISON_DAMAGE,*v))
         && a.conditions.get(ACID_TURNS).is_none_or(|v|v.is_finite()&&*v>=0.&&*v<=6.&&v.fract()==0.)
         && a.conditions.get(ACID_PENALTY).is_none_or(|v|*v==5.||*v==10.);
     if !valid(&r.player)||!r.actors.values().all(|actors|actors.iter().all(valid)) {

@@ -149,7 +149,7 @@ pub fn validate_value(v: &Value) -> Result<()> {
     if let Some(phase)=v.get("fastActionPhase").filter(|v|!v.is_null()) {
         req(revision>=52. && one(phase,&["haste","normal"]) && v["phase"]=="normal", "Fast action phase")?;
     }
-    req(revision_ability_fields(v, revision, if revision==52. && v["compressedDepths"]==true && v["lootRedesignBirth"]==true {crate::revision52_amulet_tiers::UPGRADE_MAX_TIER} else {crate::revision52_amulet_tiers::MAX_TIER}), "revision-specific ability, reserve or trail")?;
+    req(revision_ability_fields(v, revision, if revision==52. && v["compressedDepths"]==true && v["lootRedesignBirth"]==true {crate::revision52_amulet_tiers::UPGRADE_MAX_TIER} else {crate::revision52_amulet_tiers::MAX_TIER}, v["linearAmuletDamageBirth"]==true), "revision-specific ability, reserve or trail")?;
     req(
         optional(v, "veridianSapHarvested", Value::is_boolean),
         "Veridian sap flag",
@@ -1121,7 +1121,7 @@ mod creature_identity_admission_tests {
 /// S=Value nodes, G=grant/reserve IDs, A=72 catalog rows, L=ID bytes, K=max
 /// additional grants on one item (prefix duplicate checks). No serialization.
 /// Covers nested carried items/pilots/planes without treating arbitrary text as IDs.
-fn revision_ability_fields(v: &Value, revision: f64, amulet_limit:u8) -> bool {
+fn revision_ability_fields(v: &Value, revision: f64, amulet_limit:u8, linear_damage:bool) -> bool {
     /// O(ID bytes), exact identifier tests only.
     fn admitted(id: &str, revision: f64) -> bool {
         (id != crate::progression::WEAVE_ID || revision >= 41.0)
@@ -1171,7 +1171,7 @@ fn revision_ability_fields(v: &Value, revision: f64, amulet_limit:u8) -> bool {
                     crate::balance52::condition_key(k) && (revision != 52.
                         || !v.as_f64().is_some_and(|n|crate::balance52::valid_condition(k,n))))) {return false;}
                 if value.as_object().is_some_and(|conditions|conditions.iter().any(|(k,v)|
-                    !v.as_f64().is_some_and(|n|crate::revision52_amulet_tiers::valid_condition_with_limit(k,n,revision,amulet_limit)))) {return false;}
+                    !v.as_f64().is_some_and(|n|crate::revision52_amulet_tiers::valid_condition_with_limit(k,n,revision,amulet_limit,linear_damage)))) {return false;}
                 if revision==52. && value.as_object().is_some_and(|conditions|conditions.iter().any(|(k,v)|
                     crate::revision52_enemy_followups::condition_key(k)
                         && !v.as_f64().is_some_and(|n|crate::revision52_enemy_followups::valid_condition(k,n)))) {return false;}
@@ -1179,9 +1179,9 @@ fn revision_ability_fields(v: &Value, revision: f64, amulet_limit:u8) -> bool {
                     ["acquired:","unequipped:","remembered:"].iter().any(|prefix| k.strip_prefix(prefix).is_some_and(|id|!admitted(id,revision)))
                 })) { return false; }
             }
-            revision_ability_fields(value,revision,amulet_limit)
+            revision_ability_fields(value,revision,amulet_limit,linear_damage)
         }),
-        Value::Array(values) => values.iter().all(|x|revision_ability_fields(x,revision,amulet_limit)),
+        Value::Array(values) => values.iter().all(|x|revision_ability_fields(x,revision,amulet_limit,linear_damage)),
         _ => true,
     }
 }
