@@ -124,10 +124,26 @@ mod footer_tests {
         }
     }
 }
+const ROOTS_CURRENT: &str = "Fungal roots cross the floor.";
+const ROOTS_REMEMBERED: &str = "Fungal roots crossed the floor.";
+
+/// Preserve the observed root sentence, even when it ends mixed tile prose.
+/// O(L) for L bytes of detached text, including shifting a trailing suffix.
+fn question_inspection_text(text: &mut String) {
+    if let Some(roots) = [ROOTS_CURRENT, ROOTS_REMEMBERED].iter().find(|&&roots| text.ends_with(roots)) {
+        let uncertain = text[..text.len() - roots.len()].trim_end();
+        if !uncertain.is_empty() && !uncertain.ends_with('?') {
+            text.insert(uncertain.len(), '?');
+        }
+    } else {
+        crate::hallucination_ui::question(text);
+    }
+}
+
 /// Detached observation uncertainty, never canonical log or inventory text.
 fn question_report(r:&mut Report){
  if r.identity_known{return;}
- let q=crate::hallucination_ui::question;q(&mut r.title);q(&mut r.scene);for line in &mut r.lines{q(line);}for line in &mut r.item_hover{q(line);}
+ let q=question_inspection_text;q(&mut r.title);q(&mut r.scene);for line in &mut r.lines{q(line);}for line in &mut r.item_hover{q(line);}
  if let Some(c)=r.creature.as_mut(){for text in [&mut c.title,&mut c.description,&mut c.scene,&mut c.behavior,&mut c.resources,&mut c.conditions,&mut c.your_attack,&mut c.their_attack,&mut c.abilities,&mut c.ability_details,&mut c.heart,&mut c.bow_shot]{q(text);}}
 }
 pub fn apply_hallucination(r:&mut Report,phase:usize){if let Some(cache)=r.hallucination.clone(){if r.title==cache[phase].title{return;}let open=r.details_open;*r=cache[phase].clone();r.details_open=open;r.hallucination=Some(cache);}}
@@ -543,8 +559,8 @@ fn terrain_copy_parts(f: &Floor, o: &vision::ObservedCell) -> TerrainCopy {
             ),
             (
                 h.roots.value_or(false),
-                "Fungal roots cross the floor.",
-                "Fungal roots crossed the floor.",
+                ROOTS_CURRENT,
+                ROOTS_REMEMBERED,
             ),
             (
                 h.ichor.value_or(false),

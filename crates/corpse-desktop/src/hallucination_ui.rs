@@ -141,9 +141,16 @@ mod tests {
   let roots=|v:&crate::render::View|v.cells.iter().filter(|c|c.y==4&&(5..=7).contains(&c.x))
    .map(|c|(c.x,c.glyph.clone(),c.fg,c.bg,c.hallucination.is_some())).collect::<Vec<_>>();
   let expected=roots(&sober);assert_eq!(expected.len(),3);assert!(expected.iter().all(|c|c.1=="─"&&!c.4));
+  let inspect_sober=crate::inspection_ui::observe_tile(&r,5,4);
+  assert!(inspect_sober.scene.ends_with("Fungal roots cross the floor."));
   r.player.conditions.insert("hallucinating".into(),100.);let before=r.clone();let mut v=crate::observe::observe(&r);
+  let mut inspect=crate::inspection_ui::observe_tile(&r,5,4);
   let mut identities=std::collections::HashSet::new();
-  for phase in 0..VARIANTS {apply_view(&mut v,phase);assert_eq!(roots(&v),expected);
+  for phase in 0..VARIANTS {
+   apply_view(&mut v,phase);assert_eq!(roots(&v),expected);
+   crate::inspection_ui::apply_hallucination(&mut inspect,phase);
+   assert!(inspect.scene.ends_with("Fungal roots cross the floor."));
+   assert!(inspect.lines[0].ends_with("Fungal roots cross the floor."));
    identities.insert(v.cells.iter().find(|c|c.actor_id==Some(100.)).unwrap().label.clone());}
   assert!(identities.len()>1,"ordinary actors still hallucinate");assert_eq!(r,before);
  }
