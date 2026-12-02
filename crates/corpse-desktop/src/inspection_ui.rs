@@ -4276,6 +4276,35 @@ fn attacks(r: &Run, a: &Actor) -> (Attack, Attack) {
         project_attack(&view, &projected, &view.player),
     )
 }
+/// Reuse unrounded Health damage endpoints and current Health. Counts are
+/// landed ordinary hits at the displayed matchup, not attempts or attack turns.
+fn melee_kill_forecast(a: &Attack, yours: bool, minimum: f64, maximum: f64) -> String {
+    if a.defender_hp <= 0. {
+        return String::new();
+    }
+    let subject = if yours { "You kill it" } else { "They kill you" };
+    if a.strike.chance <= 0. || a.strike.maximum <= 0. {
+        return if yours { " You cannot kill it with this melee attack." }
+            else { " They cannot kill you with this melee attack." }.into();
+    }
+    if maximum <= 0. {
+        return " Hit count varies as Hanged drains Energy.".into();
+    }
+    let best = (a.defender_hp / maximum).ceil().max(1.);
+    let count = if minimum <= 0. {
+        format!("at least {best:.0} {}", if best == 1. { "hit" } else { "hits" })
+    } else {
+        let worst = (a.defender_hp / minimum).ceil().max(best);
+        if best == worst {
+            format!("{best:.0} {}", if best == 1. { "hit" } else { "hits" })
+        } else {
+            format!("{best:.0}–{worst:.0} hits")
+        }
+    };
+    let conditional = if a.hanged_energy.is_some() { " at current Hanged protection" } else { "" };
+    format!(" {subject} in {count}{conditional}.")
+}
+
 fn format_hover_melee(a: &Attack, yours: bool) -> String {
     use crate::creature_abilities_ui::hover::percent;
     if let Some(reason) = a.reason.as_deref() {
@@ -4293,7 +4322,7 @@ fn format_hover_melee(a: &Attack, yours: bool) -> String {
         return format_attack(a, yours);
     }
     if a.strike.maximum <= 0. {
-        return "0% HP/hit.".into();
+        return format!("0% HP/hit.{}", melee_kill_forecast(a, yours, 0., 0.));
     }
     let mut n = [a.strike.minimum, a.strike.maximum];
     let mut energy = String::new();
@@ -4306,7 +4335,8 @@ fn format_hover_melee(a: &Attack, yours: bool) -> String {
     }
     let (lo, hi) = (percent(n[0], a.defender_max_hp), percent(n[1], a.defender_max_hp));
     let damage = if lo == hi { hi } else { format!("{}–{hi}", lo.trim_end_matches('%')) };
-    format!("{:.0}% hit · {damage} HP/hit{energy}.", a.strike.chance.clamp(0., 1.) * 100.)
+    let count = melee_kill_forecast(a, yours, n[0], n[1]);
+    format!("{:.0}% hit · {damage} HP/hit{energy}.{count}", a.strike.chance.clamp(0., 1.) * 100.)
 }
 
 fn format_attack(a: &Attack, yours: bool) -> String {
@@ -4449,22 +4479,22 @@ fn format_attack(a: &Attack, yours: bool) -> String {
         let low = corpse_core::hanged::split(a.defender_hp, energy - paid[0], a.strike.minimum);
         let high = corpse_core::hanged::split(a.defender_hp, energy - paid[1], a.strike.maximum);
         let subject = if yours { "You hit them" } else { "They hit you" };
-        return format!("{subject} {hit}% of the time for {}–{} damage. With Hanged, this hit removes {}–{} HP and {}–{} main energy.",
+        let count = melee_kill_forecast(a, yours, low.hp, high.hp);
+        return format!("{subject} {hit}% of the time for {}–{} damage. With Hanged, this hit removes {}–{} HP and {}–{} main energy.{count}",
             crate::stat_presentation::whole_number(a.strike.minimum), crate::stat_presentation::whole_number(a.strike.maximum),
             crate::stat_presentation::whole_number(low.hp.min(a.defender_hp)), crate::stat_presentation::whole_number(high.hp.min(a.defender_hp)),
             crate::stat_presentation::whole_number(low.energy + paid[0]), crate::stat_presentation::whole_number(high.energy + paid[1]));
     }
-    let hits = (a.defender_hp.max(0.) / a.strike.maximum).ceil();
-    let count = format!("{hits} {}", if hits == 1. { "hit" } else { "hits" });
+    let count = melee_kill_forecast(a, yours, a.strike.minimum, a.strike.maximum);
     let range = format!(
         "{}–{}%",
         percent(a.strike.minimum),
         percent(a.strike.maximum)
     );
     if yours {
-        format!("You hit {hit}% of the time and deal {range} of their health per hit. At best, you could kill them in {count}.")
+        format!("You hit {hit}% of the time and deal {range} of their health per hit.{count}")
     } else {
-        format!("They hit you {hit}% of the time and deal {range} of your health per hit. At best, they could kill you in {count}.")
+        format!("They hit you {hit}% of the time and deal {range} of your health per hit.{count}")
     }
 }
 
@@ -4475,6 +4505,51 @@ mod monster_hover_render_tests;
 #[cfg(test)]
 mod hover_tests {
     use super::*;
+    #[test]
+    fn melee_kill_forecast_uses_current_health_and_landed_damage() {
+        let mut attack = Attack {
+            strike: Strike { chance: 0.4, minimum: 6., maximum: 12. },
+            defender_hp: 25., defender_max_hp: 100., ..Default::default()
+        };
+        assert_eq!(format_hover_melee(&attack, true), "40% hit · 6–12% HP/hit. You kill it in 3–5 hits.");
+        assert_eq!(format_hover_melee(&attack, false), "40% hit · 6–12% HP/hit. They kill you in 3–5 hits.");
+        assert!(format_attack(&attack, true).ends_with("You kill it in 3–5 hits."));
+        attack.defender_hp = 6.;
+        assert!(format_hover_melee(&attack, true).ends_with("You kill it in 1 hit."));
+        attack.strike.minimum = 0.;
+        assert!(format_hover_melee(&attack, false).ends_with("They kill you in at least 1 hit."));
+        attack.strike.chance = 0.;
+        assert!(format_hover_melee(&attack, true).ends_with("You cannot kill it with this melee attack."));
+        attack.strike.maximum = 0.;
+        assert_eq!(format_hover_melee(&attack, false), "0% HP/hit. They cannot kill you with this melee attack.");
+    }
+
+    #[test]
+    fn live_creature_card_uses_both_actual_melee_matchups() {
+        let mut run = crate::non_euclidean_ui::tests::scene();
+        run.simulation_revision = 52.0.into();
+        run.player.hp = 31.;
+        run.player.stats.accuracy = 100.;
+        let mut rat = corpse_core::population::create_actor_revision("rat", 891., 11., 10., false, 52.).unwrap();
+        rat.state = "hunting".into();
+        rat.hp = 17.;
+        let (your, their) = attacks(&run, &rat);
+        let details = creature(&run, &rat, None);
+        let card = details.creature_card.unwrap();
+        for (text, attack, subject) in [
+            (card.your_melee, your, "You kill it"),
+            (card.enemy_melee, their, "They kill you"),
+        ] {
+            assert!(attack.strike.minimum > 0. && attack.strike.chance > 0., "{attack:?}");
+            let best = (attack.defender_hp / attack.strike.maximum).ceil();
+            let worst = (attack.defender_hp / attack.strike.minimum).ceil();
+            let expected = if best == worst {
+                format!("{subject} in {best} {}.", if best == 1. { "hit" } else { "hits" })
+            } else { format!("{subject} in {best}–{worst} hits.") };
+            assert!(text.ends_with(&expected), "{text:?} did not end with {expected:?}");
+        }
+    }
+
     #[test]
     fn revision52_enemy_melee_heading_is_shared_without_changing_special_previews() {
         assert_eq!(ENEMY_MELEE_HEADING, "Enemy melee");
