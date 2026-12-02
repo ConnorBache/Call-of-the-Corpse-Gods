@@ -115,7 +115,9 @@ pub fn observe(run: &Run) -> PackHud {
     for bow in [true,false] {
         for i in run.inventory.iter().filter(|i| corpse_core::projectiles::is_bow(i)==bow && is_quick_item(run,i)
             &&!corpse_core::ahvamitt::is_mask(i)&&!corpse_core::borge::is_shard(i)) {
-            let label=if bow {"Bow".into()} else {
+            let label=if bow {
+                if i.ranged_weapon.as_ref().is_some_and(|k|k=="composite-bow") {"Composite Bow".into()} else {"Bow".into()}
+            } else {
                 let full=crate::pack::ground_name(run,i);
                 match full.strip_suffix(" Amulet") {
                     Some(effect)=>format!("{effect} Am."),
@@ -728,6 +730,26 @@ mod tests {
                 assert!(p.pixels[at..end]==blank.pixels[at..end],"placeholder ink at row {row}");
             }
         }
+    }
+
+    #[test]
+    fn composite_bow_pickup_replaces_bow_label_without_losing_arrows() {
+        let mut r=sample();
+        let id=r.next_id;
+        r.next_id+=1.;
+        let item=corpse_core::equipment::make_equipment("Composite bow",id).unwrap();
+        assert_eq!(crate::pack::ground_name(&r,&item),"Composite Bow");
+        let (x,y,depth)=(r.player.x,r.player.y,r.depth);
+        r.ground_at_mut(depth).push(corpse_core::GroundItem{x,y,item,..Default::default()});
+        assert_ne!(corpse_core::inventory::collect_underfoot(&mut r,20.).unwrap(),0);
+        let hud=observe(&r);
+        let ranged_rows=hud.items.iter().filter(|a|a.arrows.is_some()).collect::<Vec<_>>();
+        assert_eq!(ranged_rows.len(),1);
+        assert_eq!(ranged_rows[0].source,QuickSource::Item(id));
+        assert_eq!(ranged_rows[0].label,"Composite Bow");
+        assert_eq!(ranged_rows[0].arrows,Some(8));
+        assert!(matches!(activate_quick(&r,ranged_rows[0].source),
+            crate::pack::PackAction::Target(crate::pack::PackTarget::Shoot(bow)) if bow==id));
     }
 
     #[test]

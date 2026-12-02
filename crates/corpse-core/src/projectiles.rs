@@ -307,9 +307,10 @@ pub fn command(r: &mut Run, c: &Command) -> Result<Option<bool>, EngineError> {
             .position(crate::inventory::is_arrow)
             .unwrap();
         let arrow = crate::inventory::take_one(r, ammo);
+        let bow_name = if r.composite_bow_upgrade_birth.value_or(false) { &display_name } else { &item.name };
         log(
             r,
-            format!("You fire an arrow from {}.", item.name),
+            format!("You fire an arrow from {bow_name}."),
             "player",
         );
         crate::events::actor_event(

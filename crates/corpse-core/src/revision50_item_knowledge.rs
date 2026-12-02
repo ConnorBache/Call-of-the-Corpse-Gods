@@ -52,6 +52,9 @@ pub fn display_name(r: &Run, item: &Item) -> String {
 }
 fn base_display_name(r: &Run, item: &Item) -> String {
     if !crate::revision50::enabled(r) { return item.name.clone(); }
+    if r.composite_bow_upgrade_birth.value_or(false) && crate::unique_composite_bow::is_composite(item) {
+        return "Composite Bow".into();
+    }
     if crate::ahvamitt::is_mask(item) { return crate::ahvamitt::MASQUE_NAME.into(); }
     if let Some(name) = crate::revision52_amulet_tiers::display_name(r,item) { return name; }
     if let Some(name) = crate::revision50_rings::display_name(item)

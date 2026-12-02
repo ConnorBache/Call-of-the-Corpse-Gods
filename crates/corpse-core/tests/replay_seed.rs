@@ -46,6 +46,7 @@ fn record(seed: &str, mode: &str) -> ReplayRecord {
         no_water_stamps_birth: Field::Missing,
         first_sight_grace_birth: Field::Missing,
         danger_hearts_birth: Field::Missing,
+        composite_bow_upgrade_birth: Field::Missing,
         unspeak_cooldowns_birth: Field::Missing,
         encounter_density_birth: Field::Missing,
         apollyon_route_birth: Field::Missing,

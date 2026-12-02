@@ -143,7 +143,7 @@ fn select_loadout(r: &mut Run) -> Result<(), String> {
     for (item, _) in &selected {
         let mut acquired = item.clone();
         if revision50 { crate::revision50_ability_energy::acquire_item_for_revision(&mut r.player, &mut acquired, r.simulation_revision.value_or(29.))?; }
-        r.inventory.push(acquired);
+        crate::inventory::store_new_item(r, acquired);
     }
     if let Some(before) = before {
         crate::equipment::settle_removed(r, before).map_err(|e|e.0)?;

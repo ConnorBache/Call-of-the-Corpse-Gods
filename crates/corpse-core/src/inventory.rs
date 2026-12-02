@@ -98,6 +98,26 @@ pub fn take_one(r: &mut Run, index: usize) -> Item {
         r.inventory.remove(index)
     }
 }
+/// Admit a new (non-stacking) item after validation. Replacing a standard bow
+/// costs O(I+D) time for I carried items and D cosmetic display ranks, with no
+/// auxiliary allocation. Both bow variants use the existing loose arrow pool.
+pub(crate) fn store_new_item(r: &mut Run, item: Item) {
+    if r.composite_bow_upgrade_birth.value_or(false) && crate::unique_composite_bow::is_composite(&item) {
+        let ordinary = |i: &Item| crate::projectiles::is_bow(i) && !crate::unique_composite_bow::is_composite(i);
+        if let Some(index) = r.inventory.iter().position(ordinary) {
+            let previous = r.inventory[index].id;
+            if let Some(order) = r.inventory_display_order.as_mut() {
+                if let Some(id) = order.iter_mut().find(|id| **id == previous) { *id = item.id; }
+            }
+            r.inventory[index] = item;
+            r.inventory.retain(|i| !ordinary(i));
+            crate::health_dirty::invalidate(r);
+            return;
+        }
+    }
+    r.inventory.push(item);
+}
+
 /// O(G(I+B)) category admission plus full equipment settlement per jewelry pickup;
 /// G ground entries, I carried entries, B blessings. Stable order, O(G) output.
 pub fn collect_underfoot(r: &mut Run, capacity: f64) -> Result<usize, EngineError> {
@@ -168,7 +188,7 @@ pub fn collect_underfoot(r: &mut Run, capacity: f64) -> Result<usize, EngineErro
                 crate::revision50_ability_energy::acquire_item_for_revision(&mut r.player, &mut item, r.simulation_revision.value_or(29.))
                     .map_err(EngineError)?;
             }
-            r.inventory.push(item);
+            store_new_item(r, item);
         }
         if let Some(before) = before { equipment::settle_removed(r, before)?; }
         if r.simulation_revision.value_or(29.) >= 52. && e.item.kind == "heart" && taken > 0. {

@@ -33,3 +33,11 @@ Native tests additionally cover offhand/ring/both-hands equip commands, actual n
 Core capability is authoritative. Tinker and Fury/Dream crafting now follow the admitted core capability helpers. Tinker selection uses the shared eligibility query and emits a single targeted command without resource/RNG mutation; core still rejects any unsupported selected grant transactionally. Some consumable/tool/projectile effects are still rejected transactionally by core. The selected-item panel preserves source descriptions even for those effects; descriptions are reference rules, not a claim that every native effect executes. The active engine does not admit unsupported equipment grants. Ability/inventory mechanics coverage is documented separately in `abilities-inventory-complexity.md`.
 
 Release-integration regression: potion Throw and Tree Tap Use now expose their completed native engine commands. Unknown tools retain explicit unsupported-use messaging. Two desktop tests cover all17 potion/sap effect labels and supported/unknown tools. This changes only action availability projection (O(number of actions)); execution remains in the independently verified potion/godbeast modules. See validation/pack-completed-actions.log.
+
+In new Apollyon runs a collected Composite Bow replaces any carried standard
+bow, retaining the collected weapon's identity and the separate arrow pool.
+This adds O(I + D) work and O(1) scratch only for a successfully collected
+Composite Bow (I carried items, D cosmetic display ranks). Ground and Pack
+details show “Composite Bow”, and the quick rail shows the same name with
+its ordinary arrow counter. Neither shooting nor bow-generation rules change.
+Existing saves and recordings retain their original pickup behavior.

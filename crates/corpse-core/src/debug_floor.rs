@@ -216,7 +216,7 @@ fn take_revision50(r: &mut Run, at: usize) -> Result<bool, String> {
     r.player = player;
     if let Some(index) = merge {
         r.inventory[index].quantity = (crate::inventory::quantity(&r.inventory[index]) + crate::inventory::quantity(&item)).into();
-    } else { r.inventory.push(item); }
+    } else { crate::inventory::store_new_item(r, item); }
     crate::equipment::settle_removed(r, before).map_err(|e|e.0)?;
     loadout_changed(r);
     Ok(true)

@@ -166,3 +166,53 @@ fn debug_and_synthetic_deep_starts_share_the_dungeon_budget() {
     let synthetic = crate::playtest::create_run_revision("0-5-11:r50-deep-public","Unblessed",false,6,crate::playtest::PROFILE,51.).unwrap();
     assert_eq!(world_bows(&synthetic),1); assert_eq!(synthetic.composite_bow_generated,true.into());
 }
+
+#[test]
+fn live_composite_bow_replaces_starter_on_step_and_uses_same_arrows() {
+    let mut run = crate::startup::create_avatar_run("0-5-11:composite-bow-upgrade").unwrap();
+    let (x, y, depth) = (run.player.x, run.player.y, run.depth);
+    let (dx, dy) = [(1., 0.), (0., 1.), (-1., 0.), (0., -1.)].into_iter()
+        .find(|(dx, dy)| crate::engine::passable(&run, x+dx, y+dy))
+        .expect("ordinary entrance neighbor");
+    run.actors_at_mut(depth).clear();
+    run.ground_at_mut(depth).clear();
+    let id = run.next_id;
+    run.next_id += 1.;
+    let bow = crate::equipment::make_equipment("Composite bow", id).unwrap();
+    run.composite_bow_generated = true.into();
+    let old_id = run.inventory.iter().find(|i| crate::projectiles::is_bow(i)).unwrap().id;
+    let arrows = run.inventory.iter().find(|i| crate::inventory::is_arrow(i)).unwrap().clone();
+    run.inventory_display_order = vec![old_id, arrows.id].into();
+    run.ground_at_mut(depth).push(GroundItem{x:x+dx,y:y+dy,item:bow.clone(),..Default::default()});
+
+    let mut legacy = run.clone();
+    legacy.composite_bow_upgrade_birth = Field::Missing;
+    let step = crate::Command::Move{dx,dy};
+    assert!(crate::engine::dispatch(&mut legacy, &step).unwrap().took_turn);
+    assert!(legacy.inventory.iter().any(|i| i.id == old_id));
+    assert!(legacy.inventory.iter().any(|i| i.id == id));
+
+    assert!(crate::engine::dispatch(&mut run, &step).unwrap().took_turn);
+    assert_eq!(run.inventory.iter().filter(|i| crate::projectiles::is_bow(i)).collect::<Vec<_>>(), vec![&bow]);
+    assert!(run.inventory.iter().any(|i| i == &arrows));
+    assert_eq!(run.inventory_display_order.as_ref().unwrap(), &[id, arrows.id]);
+    assert_eq!(crate::revision50_item_knowledge::display_name(&run, &bow), "Composite Bow");
+    assert!(crate::engine::dispatch(&mut run, &crate::Command::Shoot{id,x,y}).unwrap().took_turn);
+    assert_eq!(run.inventory.iter().filter(|i| crate::inventory::is_arrow(i)).map(crate::inventory::quantity).sum::<f64>(),
+        crate::inventory::quantity(&arrows)-1.);
+}
+
+#[test]
+fn composite_bow_upgrade_birth_round_trips_generated_replay_and_save() {
+    let run = crate::startup::create_avatar_run("0-5-11:composite-bow-record").unwrap();
+    assert!(run.composite_bow_upgrade_birth.value_or(false));
+    let restored = crate::storage::deserialize(&crate::storage::serialize(&run).unwrap()).unwrap();
+    assert_eq!(restored.composite_bow_upgrade_birth, Field::Value(true));
+    let mut record = crate::replay::ReplayRecord::from_run(&run);
+    assert_eq!(record.composite_bow_upgrade_birth, Field::Value(true));
+    let session = crate::replay::ReplaySession::create(record.clone(), false).unwrap();
+    assert_eq!(session.engine.run.composite_bow_upgrade_birth, Field::Value(true));
+    record.composite_bow_upgrade_birth = Field::Missing;
+    let legacy = crate::replay::ReplaySession::create(record, false).unwrap();
+    assert_eq!(legacy.engine.run.composite_bow_upgrade_birth, Field::Missing);
+}
