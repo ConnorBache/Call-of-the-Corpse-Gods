@@ -2345,10 +2345,10 @@ fn hover_bounds(
 }
 /// Paint the passive, bottom-right gameplay card. It creates no input region.
 pub fn paint_hover(report: &Report, p: &mut Painter) {
-    paint_hover_card(report,p,None)
+    paint_hover_card(report,p,None,None)
 }
 pub fn paint_pinned_hover(report: &Report, p: &mut Painter, anchor:modal_ui::DetailAnchor) {
-    paint_hover_card(report,p,Some(anchor))
+    paint_hover_card(report,p,Some(anchor),None)
 }
 struct HoverCard<'a> {
     bounds: Rect,
@@ -2359,10 +2359,18 @@ struct HoverCard<'a> {
 }
 
 pub fn pinned_hover_bounds(report:&Report,p:&Painter,anchor:modal_ui::DetailAnchor)->Option<Rect> {
-    hover_card_layout(report,p,Some(anchor)).map(|card|card.bounds)
+    hover_card_layout(report,p,Some(anchor),None).map(|card|card.bounds)
 }
 
-fn hover_card_layout<'a>(report: &'a Report, p: &Painter, anchor:Option<modal_ui::DetailAnchor>) -> Option<HoverCard<'a>> {
+pub fn paint_ground_hover(report:&Report,p:&mut Painter,row:Rect) {
+    paint_hover_card(report,p,None,Some(row));
+}
+
+pub fn ground_hover_bounds(report:&Report,p:&Painter,row:Rect)->Option<Rect> {
+    hover_card_layout(report,p,None,Some(row)).map(|card|card.bounds)
+}
+
+fn hover_card_layout<'a>(report: &'a Report, p: &Painter, anchor:Option<modal_ui::DetailAnchor>,row:Option<Rect>) -> Option<HoverCard<'a>> {
     let fixture_card;
     let creature = report.creature.as_ref().filter(|c| c.hover_available);
     let c = if let Some(c) = creature { c }
@@ -2384,7 +2392,9 @@ fn hover_card_layout<'a>(report: &'a Report, p: &Painter, anchor:Option<modal_ui
         &fixture_card
     } else { return None; };
     let pinned=anchor.is_some();
-    let max_width = anchor.map_or_else(|| modal_ui::hover_bounds_painter(p, 0).2, |a| a.enemy_bounds(p, 1).2);
+    let max_width = if row.is_some() {
+        modal_ui::hover_bounds_painter(p,0).2.min(p.frame().map.2)
+    } else {anchor.map_or_else(||modal_ui::hover_bounds_painter(p,0).2,|a|a.enemy_bounds(p,1).2)};
     let card = c.creature_card.as_ref();
     let flavor = if card.is_some_and(|v| v.administrator) { crate::creature_abilities_ui::hover::ADMIN_FLAVOR } else { &c.description };
     let mut natural = p.widest_text_line(Role::Tooltips, &c.title, 18)
@@ -2400,9 +2410,11 @@ fn hover_card_layout<'a>(report: &'a Report, p: &Painter, anchor:Option<modal_ui
         for text in &feature.mechanics { measure(text); }
     }}
     let hover_width = (natural + 30 + if pinned { 28 } else { 0 }).min(max_width);
-    let place = |p: &Painter, height: i32| anchor.map_or_else(
-        || modal_ui::compact_hover_bounds(p, hover_width, height),
-        |a| a.place(p, hover_width, height.clamp(1,620)));
+    let place = |p: &Painter, height: i32| if let Some(row)=row {
+        modal_ui::ground_hover_bounds(p,row,hover_width,height)
+    } else {anchor.map_or_else(
+        ||modal_ui::compact_hover_bounds(p,hover_width,height),
+        |a|a.place(p,hover_width,height.clamp(1,620)))};
     if hover_width <= 30 { return None; }
     let line_height = role_line(p, Role::Tooltips, 15, 21);
     let mut rows: Vec<(String, [u8; 3], u16, i32)> = vec![];
@@ -2476,8 +2488,8 @@ fn hover_card_layout<'a>(report: &'a Report, p: &Painter, anchor:Option<modal_ui
     })
 }
 
-fn paint_hover_card(report: &Report, p: &mut Painter, anchor:Option<modal_ui::DetailAnchor>) {
-    let Some(HoverCard{bounds,title,rows,resources,resource_y})=hover_card_layout(report,p,anchor)
+fn paint_hover_card(report: &Report, p: &mut Painter, anchor:Option<modal_ui::DetailAnchor>,row:Option<Rect>) {
+    let Some(HoverCard{bounds,title,rows,resources,resource_y})=hover_card_layout(report,p,anchor,row)
         else { paint_item_hover(report,p); return; };
     let pinned=anchor.is_some();
     let Rect(x,y,w,h)=bounds;
@@ -2492,7 +2504,9 @@ fn paint_hover_card(report: &Report, p: &mut Painter, anchor:Option<modal_ui::De
     paint_prose_role(
         p,
         Role::Tooltips,
-        &if pinned {p.fit_text_role(Role::Tooltips,&title,(w-53).max(1),18)} else {title},
+        &if pinned || row.is_some() {
+            p.fit_text_role(Role::Tooltips,&title,(w-if pinned {53}else{28}).max(1),18)
+        } else {title},
         x + 14,
         y + 12,
         18,

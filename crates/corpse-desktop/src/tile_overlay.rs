@@ -61,6 +61,11 @@ pub fn hover(p:&Painter,report:&crate::inspection_ui::Report)->Option<Hover>{
  if !crate::inspection_ui::hover_available(report){return None;}let r=crate::modal_ui::hover_bounds_painter(p,i32::MAX/4);
  p.logical_damage_rect(r.0,r.1,r.2,r.3).map(|bounds|Hover{report:report.clone(),bounds})
 }
+pub fn ground_hover(p:&Painter,report:&crate::inspection_ui::Report,row:crate::modal_ui::Rect)->Option<Hover>{
+ let rect=crate::inspection_ui::ground_hover_bounds(report,p,row)?;
+ logical(p,rect).map(|bounds|Hover{report:report.clone(),bounds})
+}
+
 #[cfg(test)]mod tests{
  use super::*;
  #[test]fn unchanged_empty_overlay_has_no_marks(){let p=Painter::new();let mut t=Tracker::default();t.commit(Frame::default());assert!(t.changes(&p,&Frame::default()).is_empty());}
@@ -228,4 +233,38 @@ pub fn upload_plan(p:&Painter,force_full:bool)->UploadPlan{
   let before=plan.eligibility.compared_layers;plan.replace_view(Some(&v),&v,&p);keys.mark_changes(Some(keys),&p,&v,&mut plan);plan.finish_damage(&mut p);
   assert!(plan.eligibility.compared_layers>before,"next command must compare existing indexed layers");assert!(p.tile_mask.is_empty(),"unchanged second frame should not be forced full by panel initialization");
  }
+}
+
+#[cfg(test)]
+#[test]
+fn ground_card_hovers_in_line_stays_inside_map_and_clears_the_old_area() {
+    use crate::modal_ui::Rect as UiRect;
+    let mut p=Painter::new();
+    p.resize(2160,1200);
+    p.set_responsive_canvas(true);
+    let map=p.frame().map;
+    let row=UiRect(map.0+map.2,map.1+map.3/3,120,18);
+    let report=crate::inspection_ui::Report {
+        feature_hover:Some(crate::inspection_ui::FeatureHover {
+            title:"Saidribee corpse".into(),description:"Will resurrect in 82–181 turns.".into(),mechanics:vec![]
+        }),..Default::default()
+    };
+    let bounds=crate::inspection_ui::ground_hover_bounds(&report,&p,row).unwrap();
+    assert_eq!(bounds.0+bounds.2,map.0+map.2);
+    assert_eq!(bounds.1,row.1);
+    assert!(bounds.0>=map.0&&bounds.1+bounds.3<=map.1+map.3);
+    let bottom=UiRect(row.0,map.1+map.3-20,row.2,18);
+    let flipped=crate::inspection_ui::ground_hover_bounds(&report,&p,bottom).unwrap();
+    assert_eq!(flipped.1+flipped.3,bottom.1+bottom.3);
+    let original=p.pixels.clone();
+    crate::inspection_ui::paint_ground_hover(&report,&mut p,row);
+    let hover=ground_hover(&p,&report,row).unwrap();
+    let b=hover.bounds;
+    assert_ne!(original,p.pixels);
+    assert!(p.pixels.chunks_exact(4).zip(original.chunks_exact(4)).enumerate()
+        .all(|(i,(after,before))|after==before||(i%p.width>=b.x&&i%p.width<b.right()
+            &&i/p.width>=b.y&&i/p.width<b.bottom())));
+    let mut track=Tracker::default();
+    track.commit(Frame{hover:Some(hover),..Default::default()});
+    assert!(track.changes(&p,&Frame::default()).contains(&b));
 }

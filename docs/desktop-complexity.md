@@ -125,3 +125,9 @@ creature card layout and hover damage tracking. Past Dream projects only its
 saved anchor and checks displayed occupants in O(V) for V rendered cells, only
 when an anchor is present. Its shimmer repaints one tile per color change with
 O(1) animation bookkeeping and stores no hidden terrain or actor state.
+
+Passive On the Floor cards use the hit-tested roster row's exact item index,
+not a second coordinate-only search. They reuse the same sight-gated copy and
+text wrapping as other inspection cards. The card anchors inside the map and
+its exact painted bounds drive retained redraw; the anchor calculation is
+O(1) after existing roster layout and text measurement.

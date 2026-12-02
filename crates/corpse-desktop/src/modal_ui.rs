@@ -162,6 +162,16 @@ pub fn compact_hover_bounds(p:&Painter,width:i32,height:i32)->Rect {
     let h=height.clamp(0,620.min((bottom-2*margin).max(0)));
     Rect((vw-margin-w).max(0),(bottom-margin-h).max(0),w,h)
 }
+/// Place a passive ground card directly left of its row and within the map.
+pub fn ground_hover_bounds(p:&Painter,row:Rect,width:i32,height:i32)->Rect {
+    let map=p.frame().map;
+    let width=width.clamp(0,map.2.max(0));
+    let height=height.clamp(0,map.3.clamp(0,620));
+    let bottom=map.1+map.3;
+    let top=if row.1+height<=bottom {row.1}else{row.1+row.3-height};
+    Rect(map.0+map.2-width,top.clamp(map.1,bottom-height),width,height)
+}
+
 /// Placement of a right-click detail. The source row stays uncovered;
 /// tall cards that would run off-screen flip to the source's bottom edge.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -2675,6 +2675,8 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                                 let index=content.hit(mouse_x,mouse_y,painter.enemy_list_offset);
                                 painter.enemy_hover=index.and_then(|i|render::enemy_list::Content::actor(v,i));
                                 painter.ground_hover=index.and_then(|i|render::enemy_list::Content::ground(v,i));
+                                painter.ground_hover_row=index.and_then(|i|Some((render::enemy_list::Content::ground_index(v,i)?,
+                                    content.visible_row(i,painter.enemy_list_offset)?)));
                                 cosmetic_dirty=true;continue;
                             }
                         }
@@ -3252,8 +3254,18 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                                     row.kind==render::enemy_list::GroundKind::Corpse && (row.x,row.y)==point))
                                     .and_then(|row|context_detail::corpse_hover(&r.run,row))
                             } else {None};
-                            let transient_hover=if show_hover {corpse_hover.as_ref().or_else(||
-                                hover_report.as_ref().filter(|_|hover_tile.is_some()))} else {None};
+                            let floor_row_hover=if show_hover && pending_item.is_none() && pending_ability.is_none() {
+                                painter.ground_hover_row.and_then(|(i,anchor)|{
+                                    let row=current_view.ground_entities.get(i)?;
+                                    context_detail::ground_hover(&r.run,row,current_view.terrain_snapshot.as_deref())
+                                        .map(|report|(report,anchor))
+                                })
+                            } else {None};
+                            let transient_hover=if show_hover {
+                                floor_row_hover.as_ref().map(|(report,row)|(report,Some(*row)))
+                                    .or_else(||corpse_hover.as_ref().or_else(||hover_report.as_ref()
+                                        .filter(|_|hover_tile.is_some())).map(|report|(report,None)))
+                            } else {None};
                             let report=footer_inspection(&r.run,hover_tile,hover_report.as_ref(),
                                 &mut avatar_inspection,current_view.terrain_snapshot.as_deref(),next_hallucination_phase);
                             let paint_notice=inspection_ui::footer_text(&notice,report);
@@ -3270,7 +3282,8 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                                     if dirty{pack.refresh(&r.run);pack.configure(&painter,painter.frame().map.tuple());}
                                     Some(pack.paint_state(&painter))
                                 }else{None};
-                                let hover_state=transient_hover.and_then(|report|tile_overlay::hover(&painter,report));
+                                let hover_state=transient_hover.and_then(|(report,row)|row.map_or_else(
+                                    ||tile_overlay::hover(&painter,report),|row|tile_overlay::ground_hover(&painter,report,row)));
                                 let shutter_state=history.as_ref().and_then(|lines|chronicle_overlay::bounds_painter(&painter,&shutter,now,reduced,lines.len()).and_then(|(x,y,w,h)|painter.logical_damage_rect(x,y,w,h)).map(|bounds|tile_overlay::Shutter{bounds,offset:shutter.offset}));
                                 let mut panels=Vec::new();
                                 if let Some(choice)=&loot_choice{let b=choice.bounds(&painter);panels.extend(painter.logical_damage_rect(b.0,b.1,b.2,b.3));}
@@ -3318,7 +3331,10 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                                 pack.paint_action_marks(&mut painter,&effects.cues,now);
                             }
                             effects::paint_inventory_hud(&mut painter,current_view,&effects.cues,now,inventory);
-                            if let Some(report)=transient_hover {inspection_ui::paint_hover(report,&mut painter);}
+                            if let Some((report,row))=transient_hover {
+                                if let Some(row)=row {inspection_ui::paint_ground_hover(report,&mut painter,row);}
+                                else {inspection_ui::paint_hover(report,&mut painter);}
+                            }
                             if inspecting {
                                 creature_offset = creature_offset.min(
                                     cached_view
@@ -4517,7 +4533,8 @@ mod native_drawable_contract_tests {
 /// O(C+A+T²) for observed-only hit resolution and existing card text layout.
 /// Reused after mouse input, world replacement and resizing, without world reads.
 fn refresh_panel_hover(p:&mut Painter,v:&render::View,point:Option<(i32,i32)>,allowed:bool)->bool{
-    let old=(p.enemy_hover,p.ground_hover,p.ability_hover,p.item_hover,p.ring_hover,p.god_hover,p.enemy_list_offset);
+    let old=(p.enemy_hover,p.ground_hover,p.ability_hover,p.item_hover,p.ring_hover,p.god_hover,p.enemy_list_offset,p.ground_hover_row);
+    let mut ground_row=None;
     let (enemy,ground,ability,item,ring,god)=point.filter(|_|allowed).map_or((None,None,None,None,None,None),|(x,y)|{
         let(cw,ch,ox,oy)=p.map_layout(v.width,v.height);
         let layout=render::enemy_list::Layout::resolve_frame(&p.profile,ox,p.frame());
@@ -4529,6 +4546,8 @@ fn refresh_panel_hover(p:&mut Painter,v:&render::View,point:Option<(i32,i32)>,al
         }else{None};
         let (enemy,ground)=if layout.rows.contains(x,y){
             let index=content.hit(x,y,p.enemy_list_offset);
+            ground_row=index.and_then(|i|Some((render::enemy_list::Content::ground_index(v,i)?,
+                content.visible_row(i,p.enemy_list_offset)?)));
             (index.and_then(|i|render::enemy_list::Content::actor(v,i)),index.and_then(|i|render::enemy_list::Content::ground(v,i)))
         }else{(from_map,map_ground.map(|i|{let g=&v.ground_entities[i];(g.x,g.y)}))};
         let reveal=from_map.and_then(|id|v.creatures.iter().position(|a|a.id.to_bits()==id).map(|i|i+v.ground_entities.len()))
@@ -4543,7 +4562,8 @@ fn refresh_panel_hover(p:&mut Painter,v:&render::View,point:Option<(i32,i32)>,al
     });
     p.enemy_hover=enemy;p.ground_hover=ground;p.ability_hover=ability;
     p.item_hover=item;p.ring_hover=ring;p.god_hover=god;
-    old!=(p.enemy_hover,p.ground_hover,p.ability_hover,p.item_hover,p.ring_hover,p.god_hover,p.enemy_list_offset)
+    p.ground_hover_row=ground_row;
+    old!=(p.enemy_hover,p.ground_hover,p.ability_hover,p.item_hover,p.ring_hover,p.god_hover,p.enemy_list_offset,p.ground_hover_row)
 }
 #[cfg(test)]
 mod refreshed_hover_tests {

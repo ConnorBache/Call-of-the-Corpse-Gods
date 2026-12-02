@@ -78,6 +78,31 @@ pub fn corpse_hover(run:&Run,row:&crate::render::enemy_list::GroundEntity)->Opti
     })
 }
 
+/// Ground rows are already sight-gated. Keep the exact selected item, even
+/// when the player is simultaneously standing on its square.
+pub fn ground_hover(run:&Run,row:&crate::render::enemy_list::GroundEntity,
+    terrain:Option<&corpse_core::vision::TerrainObservation>)->Option<inspection_ui::Report> {
+    use crate::render::enemy_list::GroundKind;
+    if row.kind==GroundKind::Corpse {return corpse_hover(run,row);}
+    let (title,description)=match row.kind {
+        GroundKind::Item=>{
+            let Detail::Text{title,copy,..}=Detail::ground(run,row)? else{return None;};
+            let copy=copy.strip_prefix(&title).and_then(|s|s.strip_prefix('\n')).unwrap_or(&copy);
+            (title,copy.trim().to_owned())
+        },
+        GroundKind::Stair|GroundKind::Vent=>{
+            let detail=terrain.map_or_else(||inspection_ui::observe_tile(run,row.x,row.y),
+                |t|inspection_ui::observe_tile_with_terrain(run,row.x,row.y,t));
+            (row.name.clone(),detail.scene)
+        },
+        GroundKind::Corpse=>unreachable!(),
+    };
+    Some(inspection_ui::Report {
+        feature_hover:Some(inspection_ui::FeatureHover {title,description,mechanics:Vec::new()}),
+        ..Default::default()
+    })
+}
+
 // The Mote introductions in Connor's Augmented Apollyon Rulebook, pp. 13–44.
 fn god_description(name: &str) -> Option<&'static str> {
     Some(match name {
@@ -240,7 +265,14 @@ mod tests {
         for kind in [GroundKind::Stair,GroundKind::Corpse,GroundKind::Vent] {
             assert!(Detail::ground(&r,&row(kind,ring.id,x as usize,y as usize)).is_none());
         }
-        let detail=Detail::ground(&r,&row(GroundKind::Item,ring.id,x as usize,y as usize)).unwrap();
+        let ring_row=row(GroundKind::Item,ring.id,x as usize,y as usize);
+        let hover=ground_hover(&r,&ring_row,None).unwrap().feature_hover.unwrap();
+        assert_eq!(hover.title,pack::ground_name(&r,&ring));
+        assert!(!hover.description.contains("Invisibility"));
+        let legacy_hover=ground_hover(&legacy,&row(GroundKind::Item,potion.id,x as usize,y as usize),None)
+            .unwrap().feature_hover.unwrap();
+        assert!(legacy_hover.description.contains("Might be:"));
+        let detail=Detail::ground(&r,&ring_row).unwrap();
         let p=Painter::new();
         let carried=Detail::carried(&r,&ring,true);
         let Detail::Text{title,copy,..}=&carried else { panic!("not a ring"); };
