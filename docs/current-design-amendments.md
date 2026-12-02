@@ -330,7 +330,9 @@ Native automatic resolution uses actual occupied drawable pixels, including DPI,
 without multiplying pixel density twice; explicit manual preferences remain.
 
 Bestiary records seen and unread species across saves in a local profile-side
-file. Unknown pages show the book background and question mark. A newly seen
+file. Undiscovered creatures appear as `?` in the roster. Their neutral page
+shows one shared blurred facsimile with no real name, depth, text, or artwork.
+A newly seen
 species adds purple “Bestiary Pages Added!” to Chronicle; unread entries show a
 yellow exclamation. Only visible apparent identities count, not hidden/sensed or
 hallucinated true species. Persistence failures must not silently overwrite data.

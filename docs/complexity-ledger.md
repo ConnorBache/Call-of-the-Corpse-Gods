@@ -1258,8 +1258,13 @@ O(log S). Input file reads are capped at 1 MiB; malformed files are preserved.
 Recent Chronicle composition is O(L + B*L), where L is the bounded recent log
 length and B is discovery batches in this application session (bounded by C).
 Expanded history insertion is O(H + B*H), H archived messages. No canonical Run
-or tracked command log is mutated. Unknown-page paint retains ordinary sheet
-background/navigation and does not decode creature art or emit secret prose.
+or tracked command log is mutated. Locked roster rows emit a fixed `?`.
+Their page uses depth-neutral paper and one shared, blurred facsimile generated
+from invented ink marks, not a filtered rendering of real data. On first use,
+six separable sliding box passes generate the fixed 505×352 mask in O(M)
+time and scratch for M mask pixels; its O(M) RGBA result is cached. Subsequent
+locked paints only composite that mask in O(P) time and O(1) scratch for P
+covered framebuffer pixels; no secret art load, layout, or text rendering.
 Bounds are analytical, not measured timings; run desktop bestiary_progress and
 manual discovery_privacy tests, plus full workspace tests and render captures.
 

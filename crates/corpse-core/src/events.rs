@@ -199,7 +199,12 @@ pub fn actor_event(
                 travel(r,a,key,style,&cells,if physical{Delivery::Projectile}else{Delivery::Magic},
                     glyph.or(if key=="E61"{Some("o")}else{None}));
             } else {cue(r,a,key,style,stage,&cells);}
-            if emission_serial()!=serial&&key=="E01"{set_glyph(key,stage,cells.last(),if label=="Vampire Bat"{"V"}else{"^"}.into());}
+            if emission_serial()!=serial&&key=="E01" {
+                let previous=if label=="Vampire Bat" { "V" } else if r.simulation_revision.value_or(29.)>=50. {
+                    crate::revision50_creature_identity::BAT_GLYPH
+                } else { "^" };
+                set_glyph(key,stage,cells.last(),previous.into());
+            }
         }
         else if kind!="projectile" {cue(r,a,key,style,stage,&[endpoint]);}
         return;

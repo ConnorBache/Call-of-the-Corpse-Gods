@@ -186,7 +186,7 @@
       "id": "cave-bat",
       "kind": "cave-bat",
       "name": "Cave Bat",
-      "glyph": "^",
+      "glyph": "v",
       "color": "#aa91d4",
       "description": "A small bat flits through the air.",
       "naturalHistory": "Small flying mammals which populate the high-caves of the Flesh. They suckle from bleeding walls, and from dead creatures.",

@@ -328,8 +328,16 @@ fn actor_cell_presented(profile:&crate::appearance_profile::Profile,run:&Run,a:&
     if run.simulation_revision.value_or(29.) < 50. && kind == "blorb" && ["o", "B", "¤", "a"].contains(&glyph.as_str()) {
         glyph = "a".into();
     }
+    if run.simulation_revision.value_or(29.) >= 50. && glyph == "^"
+        && (kind == "cave-bat" || kind.is_empty() && corpse_core::enemy_traits::base_name(&a.name) == "Cave Bat")
+    {
+        // Existing saves may still carry the pre-update glyph before their next turn.
+        glyph = corpse_core::revision50_creature_identity::BAT_GLYPH.into();
+    }
     if corpse_core::monster_vampire::flying(a) {
-        glyph = "^".into();
+        glyph = if run.simulation_revision.value_or(29.) >= 50. {
+            corpse_core::revision50_creature_identity::BAT_GLYPH
+        } else { "^" }.into();
         fg = [227, 77, 85];
     }
     let mut arrow = String::new();
@@ -1108,6 +1116,24 @@ mod tests {
         assert_eq!(creature.glyph, "(≬)");
         assert!(c.heartless);
         assert!(c.superscript.is_empty());
+    }
+    #[test]
+    fn bats_use_lowercase_v_on_the_map_and_in_the_bestiary() {
+        let mut run = crate::non_euclidean_ui::tests::scene();
+        run.simulation_revision = 52.0.into();
+        // Simulate a current save made before the glyph update.
+        let bat = corpse_core::population::create_actor_revision("cave-bat", 88., 9., 10., false, 46.).unwrap();
+        assert_eq!(bat.glyph, "^");
+        let cell = actor_cell(&run, &bat, 79, &[], false);
+        assert_eq!(cell.glyph, "v");
+        assert_eq!(bat.glyph, "^", "rendering never mutates an actor");
+        let mut vampire = corpse_core::population::create_actor_revision("vampire", 89., 9., 10., false, 52.).unwrap();
+        assert_eq!(actor_cell(&run, &vampire, 79, &[], false).glyph, "V");
+        vampire.conditions.insert("monsterVampireBat".into(), 1.);
+        let transformed = actor_cell(&run, &vampire, 79, &[], false);
+        assert_eq!((transformed.glyph.as_str(), transformed.label.as_str()), ("v", "Vampire Bat"));
+        let manual = crate::manual::Manual::new();
+        assert_eq!(manual.catalog.entries.iter().find(|e| e.id == "cave-bat").unwrap().glyph, "v");
     }
     #[test]
     fn mini_me_uses_orange_avatar_ink_without_changing_the_player() {

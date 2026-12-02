@@ -8,6 +8,7 @@ fn actor(kind:&str,revision:f64)->Actor {
 #[test]
 fn revision50_creature_identity_defaults_and_legacy_versions_are_exact() {
     for (kind,name,glyph,color) in [
+        ("cave-bat","Cave Bat","v","#aa91d4"),
         ("blorb","Blorb","b",identity::BLORB_COLOR),
         ("bear","Bear","B",identity::BEAR_COLOR),
         ("dire-bear","Dire Bear","B",identity::DIRE_BEAR_COLOR),
@@ -41,7 +42,7 @@ fn revision50_creature_identity_defaults_and_legacy_versions_are_exact() {
 }
 #[test]
 fn revision50_creature_identity_renames_only_cosmetics_and_preserves_custom_appearance() {
-    for kind in ["banshee","short-saidri","long-saidri","saidri-guardian","pale:Birther","pale:Greater Birther","chimera","sphinx","blorb","bear","dire-bear","bastidion","hemogoblin-inventor","yeti","samara","pale:Biter","pale:Greater Biter","pale:Breather","pale:Greater Breather"] {
+    for kind in ["cave-bat","banshee","short-saidri","long-saidri","saidri-guardian","pale:Birther","pale:Greater Birther","chimera","sphinx","blorb","bear","dire-bear","bastidion","hemogoblin-inventor","yeti","samara","pale:Biter","pale:Greater Biter","pale:Breather","pale:Greater Breather"] {
         let old=actor(kind,46.);let mut renamed=old.clone();identity::apply_actor(&mut renamed);
         let mut expected=old.clone();expected.name=renamed.name.clone();expected.glyph=renamed.glyph.clone();expected.color=renamed.color.clone();
         assert_eq!(renamed,expected,"non-cosmetic mutation for {kind}");

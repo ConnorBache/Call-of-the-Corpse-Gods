@@ -2,6 +2,8 @@
 use crate::render::{Painter, Picture};
 #[path = "manual_ranges.rs"]
 mod effect_ranges;
+#[path = "manual_censor.rs"]
+mod censor;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -221,6 +223,13 @@ impl Manual {
     pub fn preview_all(&mut self) { self.preview = true; }
     pub fn mark_viewed(&mut self) { if let Some(id)=self.ids().get(self.selected).cloned() {self.progress.view(&id);} }
     fn unlocked(&self,id:&str)->bool {self.preview || self.progress.seen(id)}
+    fn roster_label(&self, id: &str) -> std::borrow::Cow<'_, str> {
+        if !self.unlocked(id) {
+            return "?".into();
+        }
+        self.catalog.entries.iter().find(|e| e.id == id)
+            .map_or_else(|| "?".into(), |entry| crate::display_names::present(&entry.name))
+    }
     pub fn ids(&self) -> &[String] { &self.ordered_ids }
     pub fn step(&mut self, delta: i32) {
         self.selected = (self.selected as i32 + delta)
@@ -293,12 +302,21 @@ impl Manual {
     }
     fn paint_page(&mut self, p: &mut Painter, color_depth: f64) {
         self.scroll = 0;
-        let theme = Theme::at_depth(color_depth);
+        let selected = self.ids().get(self.selected).is_some();
+        let unlocked = self.ids().get(self.selected).is_some_and(|id| self.unlocked(id));
+        // First-appearance color is also a spoiler. Locked selections share
+        // the same neutral paper as well as an identical anonymous folio.
+        let theme = Theme::at_depth(if unlocked { color_depth } else { 0. });
         let ink = theme.ink;
         let paper = theme.paper;
         p.clip = None;
         p.clear(paper);
-        if self.entry().is_some_and(|e|self.unlocked(&e.id)) {self.prepare_art();} else {self.art=None;}
+        if unlocked {
+            self.prepare_art();
+        } else {
+            self.art = None;
+            self.void_field = None;
+        }
         p.prose_contrast_outline = false;
         // One uniform full-screen field; no scenery, noise, texture or animated backdrop.
         p.rect(16, 28, 4, 44, theme.accent);
@@ -316,19 +334,22 @@ impl Manual {
         p.prose("›", 128, 710, 18, ink, false);
         let first = self.selected.saturating_sub(10);
         for (i, id) in self.ids().iter().enumerate().skip(first).take(23) {
-            if let Some(e) = self.catalog.entries.iter().find(|e| &e.id == id) {
-                let y = 153 + (i - first) as i32 * 24;
-                if i == self.selected {
-                    p.rect(INDEX_LEFT, y - 3, INDEX_RIGHT - INDEX_LEFT, 24, ink);
-                }
-                let name=if self.unlocked(id){crate::display_names::present(&e.name)}else{"".into()};
-                p.prose(
-                    &name,
-                    INDEX_LEFT + INDEX_LABEL_PAD,
-                    y,
-                    INDEX_LABEL_SIZE,
-                    if i == self.selected { theme.selected_ink } else { ink }, false);
+            let y = 153 + (i - first) as i32 * 24;
+            if i == self.selected {
+                p.rect(INDEX_LEFT, y - 3, INDEX_RIGHT - INDEX_LEFT, 24, ink);
             }
+            p.prose(
+                &self.roster_label(id),
+                INDEX_LEFT + INDEX_LABEL_PAD,
+                y,
+                INDEX_LABEL_SIZE,
+                if i == self.selected { theme.selected_ink } else { ink }, false);
+        }
+        if selected && !unlocked {
+            censor::paint(p);
+            paint_footer(p, ink);
+            self.paint_storage_error(p, ink);
+            return;
         }
         let Some(mut entry) = self.entry().cloned() else {
             p.prose(
@@ -490,12 +511,6 @@ impl Manual {
             }
         }
 
-        if !self.unlocked(&entry.id) {
-            paint_footer(p,ink);
-            self.paint_storage_error(p,ink);
-            p.prose_contrast_outline=false;
-            return;
-        }
         self.paint_storage_error(p,ink);
         if entry.id == "bastidion" { entry.conditional_depths = birth_depths(&entry, self.simulation_revision); }
         // Detached presentation copy: never change source spawn ranges or stat lookup depths.
@@ -1841,6 +1856,48 @@ corpse_core::population::fungus_revision(d as u32, revision).unwrap()
 #[cfg(test)]
 mod discovery_privacy_tests {
     use super::*;
+    fn folio_pixels(p: &Painter) -> Vec<u8> {
+        let rect = p.logical_damage_rect(240, 20, 1018, 710).unwrap();
+        p.pixels.chunks_exact(p.width * 4).skip(rect.y).take(rect.h)
+            .flat_map(|row| &row[rect.x * 4..(rect.x + rect.w) * 4]).copied().collect()
+    }
+
+    #[test]
+    fn unknown_roster_uses_question_marks_and_one_censored_folio() {
+        let mut manual = Manual::new();
+        assert!(manual.ids().len() > 80);
+        assert!(manual.ids().iter().all(|id| manual.roster_label(id) == "?"));
+        let mut p = Painter::new();
+        assert!(manual.select_id("rat"));
+        manual.paint(&mut p);
+        let locked = folio_pixels(&p);
+        let paper = Theme::at_depth(0.).paper;
+        let shades: std::collections::BTreeSet<_> = locked.chunks_exact(4)
+            .map(|pixel| pixel[0]).collect();
+        assert!(shades.contains(&paper[0]) && shades.len() > 50,
+            "the undiscovered folio has a strong gradient, not a blank page or solid boxes");
+        for id in ["dragon", "zillennia:timeless", "saidribee-queen"] {
+            assert!(manual.select_id(id));
+            assert_ne!(manual.depth, 0);
+            manual.paint(&mut p);
+            assert_eq!(folio_pixels(&p), locked, "unknown {id} leaked an identity or depth");
+            assert!(manual.art.is_none() && manual.void_field.is_none());
+        }
+
+        manual.progress.discover(["zillennia:timeless"]);
+        assert_ne!(manual.roster_label("zillennia:timeless"), "?");
+        assert_eq!(manual.roster_label("dragon"), "?");
+        assert!(manual.select_id("zillennia:timeless"));
+        manual.paint(&mut p);
+        assert_ne!(folio_pixels(&p), locked);
+        assert!(manual.art.is_some() && manual.void_field.is_some());
+
+        assert!(manual.select_id("dragon"));
+        manual.paint(&mut p);
+        assert_eq!(folio_pixels(&p), locked, "previously decoded art must not bleed through");
+        assert!(manual.art.is_none() && manual.void_field.is_none());
+    }
+
     #[test]
     fn locked_page_pixels_do_not_depend_on_secret_content() {
         let mut manual=Manual::new();let mut painter=Painter::new();

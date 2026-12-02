@@ -3,6 +3,7 @@
 use crate::{Actor, Item, Run};
 use std::borrow::Cow;
 
+pub const BAT_GLYPH: &str = "v";
 pub const BLORB_COLOR: &str = "#28703c";
 pub const BEAR_COLOR: &str = "#a47c55";
 pub const DIRE_BEAR_COLOR: &str = "#000000";
@@ -54,6 +55,7 @@ pub fn apply_actor(a: &mut Actor) {
     let name=crate::enemy_traits::base_name(&a.name);
     let kind=a.creature_kind.as_ref().map(String::as_str).unwrap_or(name);
     let defaults = match kind {
+        "cave-bat" | "Cave Bat" => Some((&["^"][..], BAT_GLYPH, &[][..], "#aa91d4")),
         "blorb" | "Blorb" => Some((&["o","B","¤","a"][..], "b", &["#b1a286"][..], BLORB_COLOR)),
         "bear" | "Bear" => Some((&["u"][..], "B", &["#a47c55"][..], BEAR_COLOR)),
         "dire-bear" | "Dire Bear" => Some((&["U"][..], "B", &["#e0a368","#bc9164"][..], DIRE_BEAR_COLOR)),
