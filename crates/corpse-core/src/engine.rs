@@ -366,6 +366,7 @@ fn validate_supported_for(r: &Run, pending_falls: &[f64]) -> Result<(), EngineEr
                     "creatureFeedingInterruptedAt",
                     "monsterUnseenTurns",
                     "monsterSurprisedThrough",
+                    FIRST_SIGHT_TICK,
                     "monsterRecoverySleep",
                     "monsterAllyRest",
                     "bestiaryTraitsInitialized",
@@ -573,6 +574,7 @@ pub fn dispatch(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineError
             | Command::Wait
             | Command::Pickup
             | Command::Rally { .. }
+            | Command::ClearRally
             | Command::Ally { .. }
             | Command::Use { .. }
             | Command::UseAt { .. }
@@ -681,6 +683,10 @@ fn dispatch_inner(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineErr
             r.rally = Some(RunRally { x: *x, y: *y });
         }
         return finish(r, false);
+    }
+    if matches!(c,Command::ClearRally) {
+        r.rally=None;
+        return finish(r,false);
     }
     if let Command::Ally { id } = c {
         if crate::abilities::normal_allies_enabled(r) { return finish(r, false); }
@@ -1279,6 +1285,7 @@ fn move_actor_step(
     }
     if id != r.player.id && crate::portals::same_position(r,&r.player,x,y) && crate::dreamwalking::same_plane(r,&a,&r.player) {
         if confused && !movement_only && a.state != "ally" {
+            if first_sight_bump_blocked(r, &a, r.player.id) { return Ok(true); }
             if !crate::monster_statuses::try_hemophilia_episode(r, id).map_err(EngineError)? {
                 attack(r, id, r.player.id, 1.0)?;
             }
@@ -1752,7 +1759,8 @@ pub(crate) fn fast_followup(r: &mut Run, id: f64, before: &Actor, cache: &mut Pa
         return Ok(());
     }
     if let Some(b)=quarry.as_ref().filter(|b|crate::portals::actor_distance(r,&a,b)<=std::f64::consts::SQRT_2) {
-        if !crate::monster_statuses::try_hemophilia_episode(r,id).map_err(EngineError)? {attack(r,id,b.id,1.)?;}
+        if !first_sight_bump_blocked(r, &a, b.id)
+            && !crate::monster_statuses::try_hemophilia_episode(r,id).map_err(EngineError)? {attack(r,id,b.id,1.)?;}
         return Ok(());
     }
     let target=if a.state=="stalking" && a.conditions.contains_key("stalkGoalX") {
@@ -1776,6 +1784,23 @@ pub(crate) fn fast_followup(r: &mut Run, id: f64, before: &Actor, cache: &mut Pa
 
 /// One complete NPC action. Normal-only upkeep/rest stays outside bonus actions;
 /// Fast adds at most one move-or-melee follow-up, never another full turn.
+// Kept in enemy conditions for snapshot/replay parity. Tick equality covers
+// both Fast follow-ups and a full Haste action within the same world turn.
+const FIRST_SIGHT_TICK: &str = "monsterFirstSightTick";
+
+pub(crate) fn mark_first_sight(tick: f64, a: &mut Actor, saw_before: bool, sees_now: bool) {
+    if sees_now && !saw_before {
+        a.conditions.insert(FIRST_SIGHT_TICK.into(), tick);
+    } else if a.conditions.get(FIRST_SIGHT_TICK).is_some_and(|at| *at != tick) {
+        a.conditions.shift_remove(FIRST_SIGHT_TICK);
+    }
+}
+
+pub(crate) fn first_sight_bump_blocked(r: &Run, a: &Actor, target: f64) -> bool {
+    r.first_sight_grace_birth.value_or(false) && target == r.player.id
+        && a.conditions.get(FIRST_SIGHT_TICK) == Some(&r.tick)
+}
+
 pub(crate) fn surprise_response_blocked(r:&Run,a:&Actor)->bool {
     r.simulation_revision.value_or(29.)>=52. && !a.dead.value_or(false) && a.hp>0. && a.conditions.get("monsterSurprisedThrough").is_some_and(|until|*until>=r.tick)
 }
@@ -1882,6 +1907,7 @@ fn actor_action_inner(r: &mut Run, id: f64, bonus: bool, paralyzed: &[f64], cach
             .collect();
         let mut detected_target: Option<Actor> = None;
         let mut detected_player = false;
+        let saw_player = condition(&a, "seesPlayer") > 0.;
         a.conditions.insert("seesPlayer".into(), 0.0);
         for p in &hostiles {
             bump(r, "sightTests", 1.0);
@@ -1898,6 +1924,9 @@ fn actor_action_inner(r: &mut Run, id: f64, bonus: bool, paralyzed: &[f64], cach
             if p.id == r.player.id {
                 a.conditions
                     .insert("seesPlayer".into(), if detected { 1.0 } else { 0.0 });
+                if r.first_sight_grace_birth.value_or(false) {
+                    mark_first_sight(r.tick, &mut a, saw_player, detected);
+                }
                 if detected {
                     detected_player = true;
                 }
@@ -2005,8 +2034,10 @@ fn actor_action_inner(r: &mut Run, id: f64, bonus: bool, paralyzed: &[f64], cach
                     crate::portals::actor_distance(r,&a,p) <= std::f64::consts::SQRT_2
                 })
             {
-                if !crate::monster_statuses::try_hemophilia_episode(r, id).map_err(EngineError)? {
-                    attack(r, id, quarry.as_ref().unwrap().id, 1.0)?;
+                let target = quarry.as_ref().unwrap().id;
+                if !first_sight_bump_blocked(r, &a, target)
+                    && !crate::monster_statuses::try_hemophilia_episode(r, id).map_err(EngineError)? {
+                    attack(r, id, target, 1.0)?;
                 }
             } else if let Some(t) = a.last_seen.as_ref() {
                 if crate::revision51_stairs::at_chase_exit(r,&a,t.x,t.y) {
@@ -4536,6 +4567,7 @@ fn monster_ai_turn_target_inner(
         })
         .map(|b| b.id);
     if let Some(v) = victim {
+        if bump_only && first_sight_bump_blocked(r, &a, v) { return Ok(true); }
         if !movement_only
             && !crate::monster_statuses::try_hemophilia_episode(r, id).map_err(EngineError)?
         {
@@ -5480,5 +5512,87 @@ mod ichor_immunity_tests {
         let mut r=room();r.simulation_revision=51.0.into();
         r.player.abilities.push("grisha-entropy".into());
         packet(&mut r,"ichor");assert_eq!(r.player.hp,500.);
+    }
+}
+
+#[cfg(test)]
+mod first_sight_tests {
+    use super::*;
+
+    fn room(enabled: bool, enemy_x: f64) -> Run {
+        let mut run: Run = serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        run.simulation_revision = 52.0.into();
+        if enabled { run.first_sight_grace_birth = true.into(); }
+        run.player.x = 10.;
+        run.player.y = 10.;
+        run.player.hp = 1000.;
+        run.player.max_hp = 1000.;
+        run.player.base_max_hp = 1000.0.into();
+        run.player.stats.dodge = -1000.;
+        run.player.abilities.clear();
+        run.player.active.clear();
+        run.player.conditions.clear();
+        run.inventory.clear();
+        run.actors.values_mut().for_each(|actors| *actors = Default::default());
+        run.ground.values_mut().for_each(|items| *items = Default::default());
+        run.phase = "normal".to_string().into();
+        let floor = run.floor_mut().unwrap();
+        floor.tiles.fill("floor".into());
+        floor.lights.fill(100.);
+        floor.environment = Field::Missing;
+        floor.currents = Field::Missing;
+        floor.doors = Field::Missing;
+        floor.vents = Field::Missing;
+        let mut enemy = crate::population::create_actor_revision("rat", 800., enemy_x, 10., false, 52.).unwrap();
+        enemy.stats.accuracy = 10000.;
+        enemy.state = "hunting".into();
+        run.actors_at_mut(run.depth).push(enemy);
+        run
+    }
+
+    #[test]
+    fn first_sight_bump_waits_once_and_old_rules_still_attack() {
+        let mut r = room(true, 9.);
+        let hp = r.player.hp;
+        assert!(dispatch(&mut r, &Command::Wait).unwrap().took_turn);
+        let a = actor(&r, 800.).unwrap();
+        assert_eq!(a.conditions.get("seesPlayer"), Some(&1.));
+        assert_eq!((a.x, a.y), (9., 10.));
+        assert_eq!(r.player.hp, hp);
+        assert!(dispatch(&mut r, &Command::Wait).unwrap().took_turn);
+        assert!(r.player.hp < hp);
+        let mut legacy = room(false, 9.);
+        assert!(dispatch(&mut legacy, &Command::Wait).unwrap().took_turn);
+        assert!(legacy.player.hp < hp);
+    }
+
+    #[test]
+    fn first_sight_blocks_the_fast_followup_but_keeps_the_approach() {
+        let mut r = room(true, 8.);
+        let hp = r.player.hp;
+        let enemy = actor_mut_trusted(&mut r, 800.).unwrap();
+        enemy.abilities.push("enemy:beast:fast".into());
+        assert!(dispatch(&mut r, &Command::Wait).unwrap().took_turn);
+        assert_eq!((actor(&r, 800.).unwrap().x, actor(&r, 800.).unwrap().y),(9.,10.));
+        assert_eq!(r.player.hp, hp);
+        assert!(dispatch(&mut r, &Command::Wait).unwrap().took_turn);
+        assert!(r.player.hp < hp);
+    }
+
+    #[test]
+    fn first_sight_grace_reapplies_after_losing_sight() {
+        let mut r = room(true, 9.);
+        let hp = r.player.hp;
+        assert!(dispatch(&mut r, &Command::Wait).unwrap().took_turn);
+        r.player.x = 12.;
+        r.player.conditions.insert("invisible".into(), 4.);
+        assert!(dispatch(&mut r, &Command::Wait).unwrap().took_turn);
+        assert_eq!(actor(&r, 800.).unwrap().conditions.get("seesPlayer"), Some(&0.));
+        r.player.conditions.shift_remove("invisible");
+        let a = actor(&r, 800.).unwrap();
+        (r.player.x, r.player.y) = (a.x + 1., a.y);
+        assert!(dispatch(&mut r, &Command::Wait).unwrap().took_turn);
+        assert_eq!(actor(&r, 800.).unwrap().conditions.get("seesPlayer"), Some(&1.));
+        assert_eq!(r.player.hp, hp);
     }
 }

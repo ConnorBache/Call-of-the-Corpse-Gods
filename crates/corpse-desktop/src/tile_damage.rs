@@ -156,6 +156,10 @@ impl TilePlanner{
     && self.last_time.map(|t| mind_read_ink(f64::from_bits(t))) != Some(mind_read_ink(time)) {
    mark_mind_read(p, v, |rect| self.mark_native_rect(rect));
   }
+  use crate::persistent_ability_overlays::{past_dream_damage,past_dream_ink};
+  if v.ability_overlays.past_dream.is_some() && self.last_time.map(|t|past_dream_ink(f64::from_bits(t)))!=Some(past_dream_ink(time)) {
+   if let Some(rect)=past_dream_damage(p,v){ self.mark_native_rect(rect); }
+  }
   if let Some(rect)=crate::game_hud::status_animation_damage(p,v,self.last_time.map(f64::from_bits),time) {
    self.mark_native_rect(rect);
   }

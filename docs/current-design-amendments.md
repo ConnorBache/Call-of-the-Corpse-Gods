@@ -1206,3 +1206,12 @@ New Apollyon runs do not place the authored rectangular River Drake pools or the
 small paired water basins/channels (setup IDs 12, 48–51, and 101–108). Procedural
 lakes, rivers and coastlines, other encounter setups, and ordinary monster spawn
 rules remain available. Existing saves and replays keep their original generator.
+
+### First-sight bump grace
+
+In new Apollyon runs, an enemy that detects you after not detecting you at its
+previous sight check skips any ordinary bump attack on you for the rest of that
+world turn, including Fast and Haste follow-ups. It can still move or use a
+special or ranged ability. Losing sight and then detecting you again grants
+the same grace; remaining in sight does not. Older saves and replays retain
+their original behavior.

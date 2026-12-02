@@ -18,7 +18,7 @@ impl Layout {
             (&*a.cost, 14, [36, 223, 255], 4), (&*a.description, 16, INK, 10),
             (coverage, 13, MUTED, 8)];
         let natural = sections.iter().map(|(s,size,_,_)|
-            p.widest_text_line(Role::Tooltips, s, *size)).max().unwrap_or(1);
+            p.widest_text_line(Role::Tooltips, s, *size) + if *size == 21 {28} else {0}).max().unwrap_or(1);
         let (width,height)=anchor.capacity(p);
         let available_width = (width as f64 / DIALOG_SCALE).floor() as i32;
         let inner = natural.clamp(190,480).min((available_width - 2 * PAD).max(1));
@@ -27,7 +27,7 @@ impl Layout {
             if text.trim().is_empty() { continue; }
             let style = typography_ui::resolve(&p.profile, Role::Tooltips, RoleStyle::baseline(size as f64));
             let height = (style.font_size * style.line_height).ceil().max(style.font_size.ceil()) as i32;
-            for (i, text) in p.compact_text_rows(Role::Tooltips, text, inner, size).into_iter().enumerate() {
+            for (i, text) in p.compact_text_rows(Role::Tooltips, text, (inner-if size==21{28}else{0}).max(1), size).into_iter().enumerate() {
                 lines.push(Line { text, size, color, height, gap: if i == 0 && !lines.is_empty() { gap } else { 0 } });
             }
         }
@@ -49,6 +49,14 @@ impl Layout {
         offset.min(last_page)
     }
 }
+pub(super) fn click(p:&Painter,a:&AbilityView,anchor:DetailAnchor,
+    (x,y):(i32,i32),window:(u32,u32),left:bool)->bool {
+    let layout=Layout::resolve(p,a,anchor);
+    let b=Rect(0,0,layout.width,layout.height);
+    let (x,y)=p.logical_point_for_detail(b,anchor,x,y,window);
+    !b.contains(x,y) || left && crate::modal_ui::close_button(b).contains(x,y)
+}
+
 pub(super) fn bounds(p: &Painter, a: &AbilityView, anchor: DetailAnchor) -> Option<damage::Rect> {
     let layout = Layout::resolve(p,a,anchor);
     p.detail_damage_rect(Rect(0,0,layout.width,layout.height),anchor)
@@ -78,6 +86,7 @@ pub(super) fn paint(p: &mut Painter, a: &AbilityView, offset: usize, anchor: Det
         p.text_role(Role::Tooltips, arrows.trim(), layout.width - PAD - 22, layout.height - PAD - 12, 12, MUTED);
     }
     p.clip=prior_clip;
+    crate::modal_ui::paint_close(p,Rect(0,0,layout.width,layout.height));
     });
 }
 

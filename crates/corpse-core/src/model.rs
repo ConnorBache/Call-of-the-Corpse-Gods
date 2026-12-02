@@ -139,6 +139,7 @@ pub enum Command {
         x: f64,
         y: f64,
     },
+    ClearRally,
     Ally {
         id: f64,
     },

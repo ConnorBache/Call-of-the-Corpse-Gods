@@ -401,6 +401,7 @@ fn capture_supply_panels() {
         }
     }
     let grid=cursor_grid(&run).unwrap();
+    let observed=observe::observe(&run);
     let e=temporal::Engine::new(run).unwrap();
     std::fs::write(root.join("save.json"),crate::session_store::encode(&e,crate::session_store::Kind::Genuine).unwrap()).unwrap();
     let key=|k|Input::Key(k,Mod::NOMOD,false);
@@ -419,8 +420,36 @@ fn capture_supply_panels() {
         steps.push(Step::game("esc-close",vec![key(Keycode::Escape)]));
     }
     let gods=tracks.gods;
-    let mut god=Step::game("right-click-god",vec![Input::RightHud(gods.0+12,gods.1+8)]);god.context=Some(true);steps.push(god);
-    let mut close=Step::game("close-god-detail",vec![key(Keycode::Escape)]);close.context=Some(false);steps.push(close);
+    let god_in=|right| if right {Input::RightHud(gods.0+12,gods.1+8)} else {Input::ClickHud(gods.0+12,gods.1+8)};
+    let context=|label,input,show|{let mut step=Step::game(label,vec![input]);step.context=Some(show);step};
+    let detail=context_detail::Detail::god(&observed.god_labels[0].0).unwrap();
+    let b=detail.bounds(&p);
+    let close=modal_ui::close_button(b);
+    let px=p.detail_damage_rect(b,modal_ui::DetailAnchor::Dock).unwrap();
+    let native=|x:i32,y:i32|p.logical_point_for_canvas(
+        px.x as i32+((x-b.0) as f64*px.w as f64/b.2 as f64).round() as i32,
+        px.y as i32+((y-b.1) as f64*px.h as f64/b.3 as f64).round() as i32,
+        (3840,2160),true);
+    let (x,y)=native(close.0+close.2/2,close.1+close.3/2);
+    steps.push(context("right-click-god",god_in(true),true));
+    let (ix,iy)=native(b.0+18,b.1+b.3/2);
+    steps.push(context("right-click-inside-god",Input::RightHud(ix,iy),true));
+    steps.push(context("left-click-inside-god",Input::ClickHud(ix,iy),true));
+    steps.push(context("close-god-X",Input::ClickHud(x,y),false));
+    steps.push(context("left-click-god",god_in(false),true));
+    steps.push(context("right-click-map-dismisses-without-rally",Input::RightHud(4,200),false));
+    steps.push(context("reopen-god",god_in(true),true));
+    steps.push(context("left-click-map-dismisses-without-moving",Input::ClickHud(4,200),false));
+    for right in [false,true] {
+        let mut open=Step::game("open-pack-by-key",vec![key(Keycode::I)]);open.inventory=true;steps.push(open);
+        let click=if right {Input::RightHud(4,200)} else {Input::ClickHud(4,200)};
+        steps.push(Step::game("outside-pack-dismisses",vec![click]));
+    }
+    let row=p.game_ability_rect(0);
+    let mut ability=Step::game("open-ability",vec![Input::RightHud(row.0+12,row.1+row.3/2)]);
+    ability.ability_detail=Some(true);steps.push(ability);
+    let mut close=Step::game("right-click-outside-ability",vec![Input::RightHud(4,200)]);
+    close.ability_detail=Some(false);steps.push(close);
     let chronicle=p.hud_tracks().chronicle;
     let mut open=Step::game("click-chronicle",vec![Input::ClickHud(chronicle.0+4,chronicle.1+4)]);open.history=Some(true);steps.push(open);
     run_script(root.clone(),true,None,grid,steps);

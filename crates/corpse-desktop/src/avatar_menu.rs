@@ -33,6 +33,9 @@ pub const GODS: [God; 12] = [
 ];
 
 pub type Rect = (i32, i32, i32, i32);
+pub(crate) const PICKER_BODY: crate::modal_ui::Rect = crate::modal_ui::Rect(32,16,1216,764);
+
+pub fn picker_contains(x:i32,y:i32)->bool { PICKER_BODY.contains(x,y) }
 pub fn contains((x,y,w,h): Rect, px:i32, py:i32)->bool { px>=x && px<x+w && py>=y && py<y+h }
 pub fn slot_rect(slot:usize)->Rect { (608, 384 + slot as i32 * 65, 572, 56) }
 pub fn card_rect(id:usize)->Rect { (58 + (id%3) as i32*394, 140 + (id/3) as i32*133, 374, 114) }
@@ -168,7 +171,12 @@ impl Selection {
         if let Some(next)=next {picker.selected=next;picker.notice.clear();}
     }
     pub fn click(&mut self,x:i32,y:i32,seed:&mut String) {
-        if contains(CANCEL,x,y) {self.close();} else if let Some(id)=card_at(x,y) {self.choose(id,seed);}
+        if !picker_contains(x,y) || contains(CANCEL,x,y)
+            || crate::modal_ui::close_button(PICKER_BODY).contains(x,y) {
+            self.close();
+        } else if let Some(id)=card_at(x,y) {
+            self.choose(id,seed);
+        }
     }
     pub fn hover(&mut self,x:i32,y:i32)->bool {
         let Some(picker)=self.picker.as_mut() else{return false;};
@@ -200,6 +208,7 @@ impl Selection {
     pub fn paint_picker(&self, p: &mut Painter) {
         let Some(picker) = &self.picker else { return; };
         p.clear(INK);
+        crate::modal_ui::paint_close(p,PICKER_BODY);
         p.prose(&format!("REPLACE {}", GODS[self.gods[picker.slot]].name), 56, 31, 40, PAPER, true);
         p.prose(&format!("God slot {}", picker.slot + 1), 58, 80, 25, MUTED, false);
         for (id, god) in GODS.iter().enumerate() {

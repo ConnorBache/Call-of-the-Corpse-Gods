@@ -4,7 +4,9 @@ use corpse_core::{Run, vision};
 use crate::render::{Painter, View};
 use crate::perception_ui::Edge;
 #[derive(Clone,Debug,Default,PartialEq,Eq)]
-pub struct Overlays { pub entropy:Vec<Edge>, pub mind_read:Vec<Edge>, pub riptide:Vec<(usize,usize)>, pub threads:Vec<Thread> }
+pub struct Overlays { pub entropy:Vec<Edge>, pub mind_read:Vec<Edge>, pub riptide:Vec<(usize,usize)>, pub threads:Vec<Thread>, pub past_dream:Option<PastDream> }
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub struct PastDream { pub x:usize, pub y:usize, pub offset:bool }
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub struct Thread { pub cells:Vec<(usize,usize)>, pub color:[u8;3] }
 /// Portal metric setup O(H*K^3), then O(V*H*K + L*movement_probe) per
@@ -14,6 +16,14 @@ pub fn observe(run:&Run,o:Option<&vision::TerrainObservation>)->Overlays {
     let Some(f)=corpse_core::dreamwalking::floor_for(run,&run.player) else{return Overlays::default()};
     let(w,h)=(f.width(),f.height());
     let mut out=Overlays::default();
+    if run.player.active.iter().any(|id|id=="ursa-dream-of-time-gone-by")
+        && run.player.conditions.get("dreamDepth")==Some(&run.depth) {
+        if let (Some(&x),Some(&y))=(run.player.conditions.get("dreamX"),run.player.conditions.get("dreamY")) {
+            if let Some(at)=corpse_core::portals::cell(f,x,y) {
+                out.past_dream=Some(PastDream{x:at%w,y:at/w,offset:false});
+            }
+        }
+    }
     if run.player.active.iter().any(|s|s=="dawel-reverse-entropy") {
         let origins=corpse_core::half_here::origins(run);
         // Any shortest unobstructed portal-metric route ends in a straight
@@ -138,6 +148,18 @@ pub fn mark_mind_read(p: &Painter, v: &View, mut mark: impl FnMut(crate::render:
     }
 }
 
+pub fn past_dream_ink(now:f64)->[u8;3] {
+    let phase=std::f64::consts::TAU * now.rem_euclid(1640.)/1640.;
+    let light=(0.5 + phase.sin()*0.34 + (phase*3.).sin()*0.13).clamp(0.,1.);
+    [(100.+95.*light).round() as u8,(185.+63.*light).round() as u8,255]
+}
+
+pub fn past_dream_damage(p:&Painter,v:&View)->Option<crate::render::damage::Rect> {
+    let mark=v.ability_overlays.past_dream?;
+    let(cw,ch,ox,oy)=p.map_layout(v.width,v.height);
+    p.logical_damage_rect(ox+cw*mark.x as i32,oy+ch*mark.y as i32,cw,ch)
+}
+
 pub fn paint(p:&mut Painter,v:&View,now:f64){
     let layout = p.map_layout(v.width, v.height);
     let(cw,ch,ox,oy)=layout;let old=p.clip;
@@ -156,6 +178,16 @@ pub fn paint(p:&mut Painter,v:&View,now:f64){
         for i in 0..=n {p.rect(x0+(x1-x0)*i/n,y0+(y1-y0)*i/n,2,2,[55,140,255]);}
     }
     for thread in &v.ability_overlays.threads {paint_thread(p,(cw,ch,ox,oy),&thread.cells,thread.color,85);}
+    if let Some(mark)=v.ability_overlays.past_dream {
+        let(x,y)=(ox+cw*mark.x as i32,oy+ch*mark.y as i32);
+        if p.intersects_damage(x,y,cw,ch) {
+            let offset=if mark.offset {cw/3} else {0};
+            let height=if mark.offset {(ch*2/3).max(1)}else{ch};
+            p.clip=Some((x,y,cw,ch));
+            p.map_glyph('@', x+offset+1,y+1,cw-offset,height,[22,58,95]);
+            p.map_glyph('@', x+offset,y,cw-offset,height,past_dream_ink(now));
+        }
+    }
     p.clip=old;
 }
 #[cfg(test)] mod tests {
@@ -192,6 +224,32 @@ pub fn paint(p:&mut Painter,v:&View,now:f64){
         r.player.conditions.insert("cameTurns".into(),0.);assert!(observe(&r,Some(&o)).threads.is_empty());
         r.player.active.push("morae-bonded-by-unseen-threads".into());r.actors_at_mut(r.depth).last_mut().unwrap().hp=0.;assert!(observe(&r,Some(&o)).threads.is_empty());
     }
+    #[test] fn past_dream_renders_on_unseen_tiles_and_clears_when_anchor_ends(){
+        let mut r=run();
+        r.player.active.push("ursa-dream-of-time-gone-by".into());
+        for (key,val) in [("dreamX",3.),("dreamY",4.),("dreamDepth",r.depth)] {
+            r.player.conditions.insert(key.into(),val);
+        }
+        let overlays=observe(&r,None);
+        assert_eq!(overlays.past_dream,Some(PastDream{x:3,y:4,offset:false}));
+        let mut view=crate::observe::observe(&r);
+        view.cells.clear();
+        view.ability_overlays=overlays;
+        let mut p=Painter::new();
+        let unpainted=p.pixels.clone();
+        paint(&mut p,&view,0.);
+        assert_ne!(p.pixels,unpainted);
+        let first=p.pixels.clone();
+        p.pixels.copy_from_slice(&unpainted);
+        paint(&mut p,&view,330.);
+        assert_ne!(p.pixels,first);
+        assert!(past_dream_damage(&p,&view).is_some());
+        r.player.conditions.insert("dreamDepth".into(),r.depth+1.);
+        assert!(observe(&r,None).past_dream.is_none());
+        r.player.active.clear();
+        assert!(observe(&r,None).past_dream.is_none());
+    }
+
     #[test] fn entropy_visible_without_observation_and_removed_on_toggle(){
         let mut r=run();r.player.active.push("dawel-reverse-entropy".into());
         assert!(!observe(&r,None).entropy.is_empty());

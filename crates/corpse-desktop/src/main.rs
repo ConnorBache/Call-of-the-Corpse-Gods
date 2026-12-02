@@ -818,7 +818,9 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                 }
                 _=>None,
             };
-            if context_roster_row.zip(cached_view.as_ref()).is_some_and(|((i,_,_),v)|
+            if !help.active() && context_detail.is_none() && ability_detail.is_none() && tile_report.is_none()
+                && hazard_prompt.is_none() && history.is_none()
+                && context_roster_row.zip(cached_view.as_ref()).is_some_and(|((i,_,_),v)|
                 render::enemy_list::Content::ground_index(v,i).is_some_and(|idx|
                     matches!(v.ground_entities[idx].kind,render::enemy_list::GroundKind::Stair))) {
                 continue;
@@ -1028,10 +1030,70 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
             }
             if screen==Screen::Game && history.is_some(){
                 match &event {
-                    Event::MouseButtonDown{x,y,..}=>{if chronicle_overlay::header_hit_painter(&painter,*x,*y){shutter.close(start.elapsed().as_millis()as f64,reduced);}cosmetic_dirty=true;continue;},
+                    Event::MouseButtonDown{x,y,mouse_btn,..}=>{
+                        let now=start.elapsed().as_millis() as f64;
+                        let inside=chronicle_overlay::bounds_painter(&painter,&shutter,now,reduced,history.as_ref().unwrap().len())
+                            .is_some_and(|(l,t,w,h)|modal_ui::Rect(l,t,w,h).contains(*x,*y));
+                        use sdl2::mouse::MouseButton::{Left,Right};
+                        if matches!(mouse_btn,Left|Right) && (!inside || *mouse_btn==Left && chronicle_overlay::header_hit_painter(&painter,*x,*y)) {
+                            shutter.close(now,reduced);
+                        }
+                        cosmetic_dirty=true;continue;
+                    },
                     Event::MouseWheel{y,..}=>{shutter.scroll_for_height(*y,history.as_ref().unwrap().len(),painter.logical_height());cosmetic_dirty=true;continue;},
                     Event::MouseMotion{..}=>continue,
                     _=>{},
+                }
+            }
+            // A dismissal owns the press: do not move, rally or open a second panel underneath it.
+            use sdl2::mouse::MouseButton::{Left,Right};
+            if let Event::MouseButtonDown{x,y,mouse_btn:button @ (Left|Right),..}=event {
+                let left=button==Left;
+                let should_close=|bounds:modal_ui::Rect, (x,y):(i32,i32)|
+                    !bounds.contains(x,y) || left && modal_ui::close_button(bounds).contains(x,y);
+                if screen==Screen::Menu && avatar_selection.active() && !left {
+                    if !avatar_menu::picker_contains(x,y) {avatar_selection.close();dirty=true;}
+                    continue;
+                }
+                if screen==Screen::Game {
+                    let sheet=sheet_pointer.unwrap();
+                    let (rx,ry)=raw_pointer.unwrap();
+                    let window=canvas.window().size();
+                    if let Some((_,message))=&hazard_prompt {
+                        let b=painter.hazard_layout(message).0;
+                        if should_close(b,painter.logical_point_for_dock(b,rx,ry,window)) {
+                            hazard_prompt=None;dirty=true;
+                        }
+                        continue;
+                    }
+                    if let (Some((id,anchor)),Some(r))=(&ability_detail,&run) {
+                        let view=ability_ui::observe_detail(&r.run,id);
+                        if painter.ability_detail_dismissed(&view,*anchor,(rx,ry),window,left) {
+                            ability_detail=None;dirty=true;
+                        }
+                        continue;
+                    }
+                    if let Some(detail)=&context_detail {
+                        let point=if detail.uses_sheet_coordinates(){sheet}else{(x,y)};
+                        if detail.click_bounds(&painter,context_anchor).is_none_or(|bounds|should_close(bounds,point)) {
+                            context_detail=None;dirty=true;continue;
+                        }
+                        if !left {continue;}
+                    } else if let Some(report)=&tile_report {
+                        let b=inspection_ui::drawer_bounds(report,&painter);
+                        if !b.contains(sheet.0,sheet.1) || left && inspection_ui::close_hit_profile(report,&painter,sheet.0,sheet.1) {
+                            tile_report=None;dirty=true;continue;
+                        }
+                        if !left {continue;}
+                    } else if inspecting {
+                        if should_close(render::CREATURES_DOCK,sheet) {inspecting=false;dirty=true;}
+                        if !left || !inspecting {continue;}
+                    } else if inventory && pack_view.as_ref().is_some_and(|pack|{
+                        let (l,t,w,h)=pack.bounds();
+                        !modal_ui::Rect(l,t,w,h).contains(x,y)
+                    }) {
+                        inventory=false;dirty=true;continue;
+                    }
                 }
             }
             match event {
@@ -1863,13 +1925,9 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                             }
                             continue;
                         }
-                        let z=tracks.gods;
-                        if z.contains(x,y) {
-                            let i=(0..3).find(|&i|x<z.0+z.2*(i+1)/3).unwrap_or(2) as usize;
-                            if let Some((name,_))=view.god_labels.get(i) {
-                                context_detail=context_detail::Detail::god(name);dirty|=context_detail.is_some();
-                            }
-                            continue;
+                        if let Some(i)=game_hud::god_at(tracks,view.god_labels.len(),x,y) {
+                            context_detail=context_detail::Detail::god(&view.god_labels[i].0);
+                            painter.god_hover=None;dirty|=context_detail.is_some();continue;
                         }
                         let item_offset=painter.item_rail_offset.min(view.pack_hud.items.len().saturating_sub(tracks.item_rows()));
                         if let Some(i)=tracks.item_at(x,y,item_offset,view.pack_hud.items.len()) {
@@ -1905,13 +1963,15 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                             if let Some(cell) =
                                 view.cells.iter().rev().find(|c| c.x == tx && c.y == ty)
                             {
-                                if let Some(i)=cell.actor_id.filter(|_|!cell.controllable_ally).and_then(|id|view.creatures.iter().position(|a|a.id==id)) {
+                                let on_rally=r.run.rally.as_ref().is_some_and(|b|b.x==tx as f64 && b.y==ty as f64);
+                                if let Some(i)=cell.actor_id.filter(|_|!on_rally&&!cell.controllable_ally).and_then(|id|view.creatures.iter().position(|a|a.id==id)) {
                                     if let Some(detail)=context_detail::Detail::enemy(&r.run,view,i) {
                                         context_anchor=modal_ui::DetailAnchor::MapTile(modal_ui::Rect(ox+tx as i32*cw,oy+ty as i32*ch,cw,ch));
                                         context_detail=Some(detail);dirty=true;continue;
                                     }
                                 }
-                                let command = if cell.controllable_ally
+                                let command = if on_rally { Command::ClearRally }
+                                else if cell.controllable_ally
                                     && view
                                         .cells
                                         .iter()
@@ -2105,10 +2165,6 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                                 }
                                 continue;
                             }
-                            if ability_detail.is_some() {
-                                ability_detail = None;
-                                continue;
-                            }
                             if inventory {
                                 let view = pack_view
                                     .get_or_insert_with(|| pack::PackView::observe(&r.run));
@@ -2136,6 +2192,13 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                                 history=Some(bestiary_notices.history(&r.run).into_iter().filter(|line|!line.trim().is_empty()).collect());shutter.open(start.elapsed().as_millis()as f64,reduced);
                                 resting=None;travel=None;painter.chronicle_hover=false;
                                 cosmetic_dirty=true;continue;
+                            }
+                            if let Some((name,_))=cached_view.as_ref().and_then(|v|
+                                game_hud::god_at(painter.hud_tracks(),v.god_labels.len(),x,y).and_then(|i|v.god_labels.get(i))) {
+                                context_anchor=modal_ui::DetailAnchor::Dock;
+                                context_detail=context_detail::Detail::god(name);
+                                painter.god_hover=None;
+                                continue;
                             }
                             let view = observe::observe(&r.run);
                             if inspecting
@@ -3168,18 +3231,20 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                                 tile_plan.invalidate();
                                 tile_plan.replace_view(None,current_view,&painter);
                             }
-                            let corpse_timing = (!inventory && !inspecting && context_detail.is_none()
-                                && ability_detail.is_none() && history.is_none() && hover_tile.is_none())
-                                .then(|| painter.ground_hover.and_then(|point|current_view.ground_entities.iter().find(|row|
-                                    row.kind==render::enemy_list::GroundKind::Corpse && (row.x,row.y)==point)))
-                                .flatten().and_then(|row|context_detail::corpse_timing(&r.run,row));
-                            let paint_notice=corpse_timing.as_deref()
-                                .unwrap_or_else(|| {
-                                    let report = footer_inspection(&r.run, hover_tile, hover_report.as_ref(),
-                                        &mut avatar_inspection, current_view.terrain_snapshot.as_deref(),
-                                        next_hallucination_phase);
-                                    inspection_ui::footer_text(&notice, report)
-                                });
+                            let show_hover=!inventory&&!inspecting&&context_detail.is_none()&&ability_detail.is_none()
+                                &&history.is_none()&&tile_report.is_none()&&hazard_prompt.is_none();
+                            let corpse_hover=if show_hover && pending_item.is_none() && pending_ability.is_none() {
+                                let tile=hover_tile.filter(|_|hover_report.as_ref()
+                                    .and_then(|report|report.creature.as_ref()).is_none_or(|c|!c.hover_available));
+                                tile.or(painter.ground_hover).and_then(|point|current_view.ground_entities.iter().find(|row|
+                                    row.kind==render::enemy_list::GroundKind::Corpse && (row.x,row.y)==point))
+                                    .and_then(|row|context_detail::corpse_hover(&r.run,row))
+                            } else {None};
+                            let transient_hover=if show_hover {corpse_hover.as_ref().or_else(||
+                                hover_report.as_ref().filter(|_|hover_tile.is_some()))} else {None};
+                            let report=footer_inspection(&r.run,hover_tile,hover_report.as_ref(),
+                                &mut avatar_inspection,current_view.terrain_snapshot.as_deref(),next_hallucination_phase);
+                            let paint_notice=inspection_ui::footer_text(&notice,report);
                             let aim_notice = (pending_ability.is_some() && r.run.status == "playing" && !notice.is_empty())
                                 .then(|| (ability_aim_banner(&painter), notice.as_str()));
                             let ability_detail_view=ability_detail.as_ref().map(|(id,anchor)|(ability_ui::observe_detail(&r.run,id),*anchor));
@@ -3193,9 +3258,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                                     if dirty{pack.refresh(&r.run);pack.configure(&painter,painter.frame().map.tuple());}
                                     Some(pack.paint_state(&painter))
                                 }else{None};
-                                let hover_state=if !inventory&&!inspecting&&context_detail.is_none()&&ability_detail.is_none()&&history.is_none(){
-                                    hover_report.as_ref().zip(hover_tile).and_then(|(report,_)|tile_overlay::hover(&painter,report))
-                                }else{None};
+                                let hover_state=transient_hover.and_then(|report|tile_overlay::hover(&painter,report));
                                 let shutter_state=history.as_ref().and_then(|lines|chronicle_overlay::bounds_painter(&painter,&shutter,now,reduced,lines.len()).and_then(|(x,y,w,h)|painter.logical_damage_rect(x,y,w,h)).map(|bounds|tile_overlay::Shutter{bounds,offset:shutter.offset}));
                                 let mut panels=Vec::new();
                                 if let Some(choice)=&loot_choice{let b=choice.bounds(&painter);panels.extend(painter.logical_damage_rect(b.0,b.1,b.2,b.3));}
@@ -3243,11 +3306,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                                 pack.paint_action_marks(&mut painter,&effects.cues,now);
                             }
                             effects::paint_inventory_hud(&mut painter,current_view,&effects.cues,now,inventory);
-                            if !inventory&&!inspecting&&context_detail.is_none()&&ability_detail.is_none()&&history.is_none() {
-                                if let Some((report,_))=hover_report.as_ref().zip(hover_tile) {
-                                    inspection_ui::paint_hover(report,&mut painter);
-                                }
-                            }
+                            if let Some(report)=transient_hover {inspection_ui::paint_hover(report,&mut painter);}
                             if inspecting {
                                 creature_offset = creature_offset.min(
                                     cached_view
@@ -4081,7 +4140,7 @@ mod menu_seed_creation_tests {
 /// O(registered profile entries + cached cells) worst case; dream flag short-circuits O(1).
 /// Only redraw eligibility; no observation, simulation state or RNG access.
 fn cached_view_needs_idle_paint(v:&render::View,p:&appearance_profile::Profile)->bool {
-    v.dreamwalking || game_hud::enemy_burning_visible(v) || game_hud::status_burning_visible(v) || !v.ability_overlays.mind_read.is_empty()
+    v.dreamwalking || game_hud::enemy_burning_visible(v) || game_hud::status_burning_visible(v) || !v.ability_overlays.mind_read.is_empty() || v.ability_overlays.past_dream.is_some()
         || appearance_light::animated(p) || appearance_material::animated(p)
         || v.cells.iter().any(|c|!c.animations.is_empty()||c.pulse_speed!=0.||c.fire_flicker)
         || (p.number("path.animationSpeed")>0.&&!v.path.is_empty())
@@ -4294,7 +4353,7 @@ fn inspector_footer_falls_back_to_the_avatar_without_replacing_map_hover() {
     let direct = hover_tile_report(&r,x,y,None,terrain);
     let idle = footer_inspection(&r,None,None,&mut fallback,terrain,0).unwrap();
     assert_eq!(idle.scene, direct.scene);
-    assert!(idle.scene.starts_with("Your vessel stands on the stone tiles."), "{}", idle.scene);
+    assert!(idle.scene.starts_with("You stand on the stone tiles."), "{}", idle.scene);
     let unseen = inspection_ui::Report::default();
     assert_eq!(footer_inspection(&r,Some((0,0)),Some(&unseen),&mut fallback,terrain,0).unwrap().scene,"");
     assert!(footer_inspection(&r,Some((0,0)),None,&mut fallback,terrain,0).is_none());
@@ -4446,8 +4505,8 @@ mod native_drawable_contract_tests {
 /// O(C+A+T²) for observed-only hit resolution and existing card text layout.
 /// Reused after mouse input, world replacement and resizing, without world reads.
 fn refresh_panel_hover(p:&mut Painter,v:&render::View,point:Option<(i32,i32)>,allowed:bool)->bool{
-    let old=(p.enemy_hover,p.ground_hover,p.ability_hover,p.item_hover,p.ring_hover,p.enemy_list_offset);
-    let (enemy,ground,ability,item,ring)=point.filter(|_|allowed).map_or((None,None,None,None,None),|(x,y)|{
+    let old=(p.enemy_hover,p.ground_hover,p.ability_hover,p.item_hover,p.ring_hover,p.god_hover,p.enemy_list_offset);
+    let (enemy,ground,ability,item,ring,god)=point.filter(|_|allowed).map_or((None,None,None,None,None,None),|(x,y)|{
         let(cw,ch,ox,oy)=p.map_layout(v.width,v.height);
         let layout=render::enemy_list::Layout::resolve_frame(&p.profile,ox,p.frame());
         let content=layout.content_view(p,v);
@@ -4467,11 +4526,12 @@ fn refresh_panel_hover(p:&mut Painter,v:&render::View,point:Option<(i32,i32)>,al
         let offset=p.item_rail_offset.min(v.pack_hud.items.len().saturating_sub(tracks.item_rows()));
         let item=tracks.item_at(x,y,offset,v.pack_hud.items.len()).map(|i|i-offset);
         let ring=game_hud::ring_at(p,&v.pack_hud,x,y);
-        (enemy,ground,p.ability_inspect_at(v.abilities.len(),x,y),item,ring)
+        (enemy,ground,p.ability_inspect_at(v.abilities.len(),x,y),item,ring,
+            game_hud::god_at(tracks,v.god_labels.len(),x,y))
     });
     p.enemy_hover=enemy;p.ground_hover=ground;p.ability_hover=ability;
-    p.item_hover=item;p.ring_hover=ring;
-    old!=(p.enemy_hover,p.ground_hover,p.ability_hover,p.item_hover,p.ring_hover,p.enemy_list_offset)
+    p.item_hover=item;p.ring_hover=ring;p.god_hover=god;
+    old!=(p.enemy_hover,p.ground_hover,p.ability_hover,p.item_hover,p.ring_hover,p.god_hover,p.enemy_list_offset)
 }
 #[cfg(test)]
 mod refreshed_hover_tests {

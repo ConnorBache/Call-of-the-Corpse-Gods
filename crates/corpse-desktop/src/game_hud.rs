@@ -401,6 +401,7 @@ pub fn paint_footer(p:&mut Painter,v:&View,t:Tracks,notice:&str) {
             let rect=Rect(left,z.1,width,z.3);
             panel(p,rect);
             if let Some((name,color))=v.god_labels.get(i as usize) {
+                if p.god_hover==Some(i as usize) {paint_hover_focus(p,rect);}
                 p.rect(left+1,z.1+1,width-2,2,*color);
                 let name=p.fit_text_role(role,name,width-16,14);
                 p.text(&name,left+9,z.1+(z.3-14)/2,14,*color);
@@ -522,6 +523,12 @@ pub fn ability_label_size(p:&Painter,v:&View,t:Tracks)->u16 {
     names.extend(v.pack_hud.items.iter().map(|a|(format!("{}{}",a.label,tier_suffix(a.tier)),t.items.2-68)));
     group_name_size(p,role,&names,11)
 }
+pub fn god_at(t:Tracks,count:usize,x:i32,y:i32)->Option<usize> {
+    let z=t.gods;
+    if !z.contains(x,y) {return None;}
+    (0..count.min(3)).find(|&i|x<z.0+z.2*(i as i32+1)/3)
+}
+
 pub fn paint_item_rail(p:&mut Painter,v:&View,t:Tracks,size:u16) {
     let r=t.items;
     if !p.intersects_damage(r.0,r.1,r.2,r.3){return}
@@ -660,7 +667,7 @@ mod tests {
         assert!(matches!(activate_quick(&r,shard.source),crate::pack::PackAction::Target(crate::pack::PackTarget::Throw(40001.))));
     }
 
-    const WRONGSPACE_INSPECT: &str = "Your vessel stands over a transcendent zillennia <heart> beside a rally point on the wrongspace. A Hemogoblin Inventor <heart> lies on the wrongspace. A Long-legged Saidribee <heart> lies on the wrongspace.";
+    const WRONGSPACE_INSPECT: &str = "You stand over a transcendent zillennia <heart> beside a rally point on the wrongspace. A Hemogoblin Inventor <heart> lies on the wrongspace. A Long-legged Saidribee <heart> lies on the wrongspace.";
 
     #[test]
     fn inspector_footer_fits_the_wrongspace_witness_and_marks_overflow() {
@@ -826,11 +833,6 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let mut r=sample();
         r.dev=false;
-        for line in &mut r.log {
-            if line=="Creature and loot tuning is provisional and documented." {
-                *line="You enter the dungeon.".into();
-            }
-        }
         r.level=4.;
         r.exp=2.;
         // A staged late-build inventory on a compact generated floor. Do not

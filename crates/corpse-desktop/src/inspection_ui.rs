@@ -296,9 +296,11 @@ struct TerrainCopy {
     lone: String,
     overlays: Vec<String>,
 }
+const FLESH_ENTRANCE_SCENE: &str = "The Flesh Entrance leads to the surface.";
+
 impl TerrainCopy {
     fn lone_is_enduring(&self) -> bool {
-        matches!(self.name.as_str(),"Ice"|"Puddle"|"Hellfire"|"Bottomless pit")
+        matches!(self.name.as_str(),"Ice"|"Puddle"|"Hellfire"|"Bottomless pit"|crate::observe::FLESH_ENTRANCE)
     }
     fn caption(&self, occupied: Option<&str>) -> String {
         let lone = if occupied.is_none() || self.lone_is_enduring() {Some(self.lone.as_str())}else{None};
@@ -369,14 +371,14 @@ fn terrain_copy_parts(f: &Floor, o: &vision::ObservedCell) -> TerrainCopy {
         tile.unwrap()
     };
     let enduring_feature = o.hellfire && matches!(key, "up" | "down" | "chasm");
-    let key = if enduring_feature && o.entrance { "hellfire-entrance" }
+    let key = if o.entrance { "entrance" }
         else if enduring_feature { key }
         else if o.hellfire { "hellfire" } else if o.ice { "ice" } else if o.puddles { "puddle" } else { key };
     let (name, scene, memory) = match key {
         "ice" => ("Ice", "When a creature attempts to move off an ice tile, there is a 1/3 chance that it slips.", "ice"),
         "puddle" => ("Puddle", "a puddle sits on the ground.", "a puddle"),
         "hellfire" => ("Hellfire", "Hellfire is fire that never stops burning.", "Hellfire"),
-        "hellfire-entrance" => ("Blue entrance", "The blue entrance leads out of the Flesh.", "the blue entrance"),
+        "entrance" => (crate::observe::FLESH_ENTRANCE, FLESH_ENTRANCE_SCENE, "the Flesh Entrance"),
         "bloody-wall" => ("Bloody wall", "Blood coats the wall.", "a bloody wall"),
         "natural-wall" => (
             "Rock wall",
@@ -1206,6 +1208,7 @@ impl<'a> TileStack<'a> {
             Some("shallow-water") if bloody_water(o) => "shallow bloody water",
             Some("water")=>"deep water",Some("shallow-water")=>"shallow water",
             Some("chasm")=>"a chasm",Some("pit")=>"the bottomless pit",
+            Some("up") if o.entrance => "the Flesh Entrance",
             Some("up")=>"an upward stairway",Some("down")=>"a downward stairway",_=>"",
         };
         let flame = observed_flame(o);
@@ -1217,7 +1220,7 @@ impl<'a> TileStack<'a> {
                 "beacon"=>"a magical beacon","torch"=>"a wall torch",_=>"a brazier",
             }.into(),false);}
         }
-        if o.entrance {fixture("the blue entrance".into(),true);}
+        if o.entrance {fixture("the Flesh Entrance".into(),true);}
         if let Some(open)=o.door_open {fixture(if open {"an open door"} else {"a closed door"}.into(),true);}
         if o.grate {fixture("a grate".into(),true);}
         if o.bridge {fixture("a bridge".into(),true);}
@@ -1351,7 +1354,7 @@ impl<'a> TileStack<'a> {
         let has_atmosphere = self.flame.is_some() || self.gas.is_some();
         let atmosphere = self.creature_atmosphere();
         if self.space != TileSpace::Ground {
-            let verb = motion.verb();
+            let verb = motion.verb_for(subject);
             let location = self.space.creature_location(false);
             let objects = if below.is_empty() { String::new() } else {
                 let prep = if matches!(motion, SceneMotion::Lies) { "atop" } else { "over" };
@@ -1361,7 +1364,8 @@ impl<'a> TileStack<'a> {
             let fixture = if place.is_empty() { String::new() } else { format!(" beside {place}") };
             return self.finish(format!("{subject} {verb}{objects}{fixture}{}{location}.", atmosphere.trim_end_matches('.')));
         }
-        if let SceneMotion::Liquid { verb, place } = motion {
+        if let SceneMotion::Liquid { place, .. } = motion {
+            let verb = motion.verb_for(subject);
             let mut scene = format!("{subject} {verb} {place}");
             if !below.is_empty() { scene.push_str(&format!(" over {below}")); }
             if !self.fixtures.is_empty() {
@@ -1373,7 +1377,7 @@ impl<'a> TileStack<'a> {
         }
         let place = self.placement();
         if has_atmosphere && matches!(motion, SceneMotion::Stands | SceneMotion::Flies) {
-            let mut scene = format!("{subject} {}", motion.verb());
+            let mut scene = format!("{subject} {}", motion.verb_for(subject));
             if !below.is_empty() {
                 scene.push_str(&format!(" over {below}"));
                 if !self.fixtures.is_empty() && !place.is_empty() {
@@ -1391,11 +1395,11 @@ impl<'a> TileStack<'a> {
                 format!(" {} {place}", if self.fixtures.is_empty() { self.preposition() } else { "on" })
             };
             return self.finish(match motion {
-                SceneMotion::Lies => format!("{subject} lies atop {below}{positioning}{atmosphere}"),
+                SceneMotion::Lies => format!("{subject} {} atop {below}{positioning}{atmosphere}", motion.verb_for(subject)),
                 SceneMotion::Grows if !place.is_empty() => {
-                    format!("{subject} grows from {place} over {below}{atmosphere}")
+                    format!("{subject} {} from {place} over {below}{atmosphere}", motion.verb_for(subject))
                 }
-                _ => format!("{subject} {} over {below}{positioning}{atmosphere}", motion.verb()),
+                _ => format!("{subject} {} over {below}{positioning}{atmosphere}", motion.verb_for(subject)),
             });
         }
         let sentence = if !self.fixtures.is_empty() && !place.is_empty() {
@@ -1431,6 +1435,17 @@ impl SceneMotion {
             Self::Liquid { verb, .. } => verb,
         }
     }
+    fn verb_for(self, subject: &str) -> &'static str {
+        let verb = self.verb();
+        if subject != "You" {
+            return verb;
+        }
+        match verb {
+            "flies" => "fly",
+            "lies" => "lie",
+            _ => verb.strip_suffix('s').unwrap_or(verb),
+        }
+    }
     fn describe(self, subject: &str, terrain: &str) -> String {
         let (preposition, place) = match self {
             Self::Stands => ("on", terrain),
@@ -1439,12 +1454,17 @@ impl SceneMotion {
             Self::Lies => ("atop", terrain),
             Self::Liquid { place, .. } => ("", place),
         };
-        let verb = self.verb();
+        let verb = self.verb_for(subject);
         if preposition.is_empty() {
             return format!("{subject} {verb} {place}.");
         }
         if place.is_empty() {
-            return format!("{subject} {}.", if matches!(self, Self::Lies) { "lies here" } else { "is here" });
+            return if matches!(self, Self::Lies) {
+                format!("{subject} {verb} here.")
+            } else {
+                let be = if subject == "You" { "are" } else { "is" };
+                format!("{subject} {be} here.")
+            };
         }
         let article = if matches!(self, Self::Lies) && !["the ", "a ", "an "].iter().any(|p| place.starts_with(p)) {
             "the "
@@ -1521,22 +1541,22 @@ fn dream_tile_scene(
                     crate::creature_presentation::project_kind(r, actor, crate::hallucination_ui::kind(r, actor, phase))
                 } else { crate::creature_presentation::project(r, actor) };
             let shown = primary.filter(|p| p.id == actor.id).or(projected.as_ref()).unwrap_or(actor);
-            let subject = if actor.id == r.player.id { "Your vessel".into() } else { scene_subject(r, shown) };
+            let subject = if actor.id == r.player.id { "You".into() } else { scene_subject(r, shown) };
             let local = actor.x == x as f64 && actor.y == y as f64;
             let motion = if terrain_known && o.current && local { scene_motion(r, shown, o) }
                 else { scene_motion_without_terrain(r, shown) };
             let line = if local {
                 used_objects = true;
                 let fallback = if plane {
-                    format!("{subject} {}.", motion.verb())
+                    format!("{subject} {}.", motion.verb_for(&subject))
                 } else if stack.accompaniment.is_empty() && matches!(motion, SceneMotion::Lies) {
-                    format!("{subject} lies atop the ground.")
+                    format!("{subject} {} atop the ground.", motion.verb_for(&subject))
                 } else if stack.accompaniment.is_empty() {
-                    format!("{subject} {} here.", motion.verb())
+                    format!("{subject} {} here.", motion.verb_for(&subject))
                 } else { motion.describe(&subject, stack.accompaniment) };
                 stack.occupied(&subject, motion, &fallback)
             } else {
-                format!("{subject} {}{}.", motion.verb(), stack.space.creature_location(true))
+                format!("{subject} {}{}.", motion.verb_for(&subject), stack.space.creature_location(true))
             };
             let (line, _) = if local && terrain_known && o.current {
                 wall_feeding_line(r, actor, shown, &subject, line)
@@ -1608,7 +1628,6 @@ fn append_visible_features(scene:&mut String,o:&vision::ObservedCell) {
             "beacon"=>"A magical beacon glows here.","torch"=>"A wall torch flickers here.",_=>"A brazier is here.",
         });}
     }
-    if o.entrance {append_scene(scene,"The blue entrance leads out of the Flesh.");}
 }
 pub fn hover_available(report: &Report) -> bool {
     report.feature_hover.is_some() || !report.item_hover.is_empty()
@@ -1715,7 +1734,7 @@ fn observe_tile_inner(r: &Run, x: usize, y: usize, terrain: Option<&vision::Terr
                 stacked=licking||scene_sleeping(a)||!stack.local_items.is_empty()||!stack.corpses.is_empty()||!stack.fixtures.is_empty()||stack.gas.is_some()||stack.flame.is_some()||stack.steam;
             }
             if r.player.x==x as f64 && r.player.y==y as f64 && corpse_core::dreamwalking::same_plane(r,&r.player,a) {
-                append_scene(&mut detail.scene,"Your vessel is here too.");
+                append_scene(&mut detail.scene,"You are here too.");
             }
             if copy.lone_is_enduring() {
                 append_scene(&mut detail.scene,&copy.lone);
@@ -1817,8 +1836,8 @@ fn observe_tile_inner(r: &Run, x: usize, y: usize, terrain: Option<&vision::Terr
             let stack=TileStack::new(r,o,x,y,space,&ground,&[],0);
             if player {
                 let motion = scene_motion(r, &r.player, o);
-                let fallback = motion.describe("Your vessel", stack.accompaniment);
-                Some(stack.occupied("Your vessel",motion,&fallback))
+                let fallback = motion.describe("You", stack.accompaniment);
+                Some(stack.occupied("You",motion,&fallback))
             } else {
                 let objects = if !ground.is_empty() && stack.local_items.is_empty()
                     && stack.gas.is_none() && stack.flame.is_none() && !stack.steam
@@ -1884,7 +1903,7 @@ fn observe_tile_inner(r: &Run, x: usize, y: usize, terrain: Option<&vision::Terr
                 report.lines.push(description);
             }
             if player {
-                report.title = "Your vessel".into();
+                report.title = "You".into();
                 report.lines.push(format!(
                     "Health {:.0}/{} · Energy {}",
                     crate::stat_presentation::current_health(r.player.hp), r.player.max_hp, r.player.energy
@@ -2315,7 +2334,19 @@ pub fn paint_hover(report: &Report, p: &mut Painter) {
 pub fn paint_pinned_hover(report: &Report, p: &mut Painter, anchor:modal_ui::DetailAnchor) {
     paint_hover_card(report,p,Some(anchor))
 }
-fn paint_hover_card(report: &Report, p: &mut Painter, anchor:Option<modal_ui::DetailAnchor>) {
+struct HoverCard<'a> {
+    bounds: Rect,
+    title: String,
+    rows: Vec<(String,[u8;3],u16,i32)>,
+    resources: &'a [HoverResource],
+    resource_y: i32,
+}
+
+pub fn pinned_hover_bounds(report:&Report,p:&Painter,anchor:modal_ui::DetailAnchor)->Option<Rect> {
+    hover_card_layout(report,p,Some(anchor)).map(|card|card.bounds)
+}
+
+fn hover_card_layout<'a>(report: &'a Report, p: &Painter, anchor:Option<modal_ui::DetailAnchor>) -> Option<HoverCard<'a>> {
     let fixture_card;
     let creature = report.creature.as_ref().filter(|c| c.hover_available);
     let c = if let Some(c) = creature { c }
@@ -2335,10 +2366,7 @@ fn paint_hover_card(report: &Report, p: &mut Painter, anchor:Option<modal_ui::De
             ..Default::default()
         };
         &fixture_card
-    } else {
-        paint_item_hover(report,p);
-        return;
-    };
+    } else { return None; };
     let pinned=anchor.is_some();
     let max_width = anchor.map_or_else(|| modal_ui::hover_bounds_painter(p, 0).2, |a| a.enemy_bounds(p, 1).2);
     let card = c.creature_card.as_ref();
@@ -2355,11 +2383,11 @@ fn paint_hover_card(report: &Report, p: &mut Painter, anchor:Option<modal_ui::De
         measure(&feature.title); measure(&feature.description);
         for text in &feature.mechanics { measure(text); }
     }}
-    let hover_width = (natural + 30).min(max_width);
+    let hover_width = (natural + 30 + if pinned { 28 } else { 0 }).min(max_width);
     let place = |p: &Painter, height: i32| anchor.map_or_else(
         || modal_ui::compact_hover_bounds(p, hover_width, height),
         |a| a.place(p, hover_width, height.clamp(1,620)));
-    if hover_width <= 30 { return; }
+    if hover_width <= 30 { return None; }
     let line_height = role_line(p, Role::Tooltips, 15, 21);
     let mut rows: Vec<(String, [u8; 3], u16, i32)> = vec![];
     let mut offset = 36.max(12 + role_line(p, Role::Tooltips, 18, 24));
@@ -2425,8 +2453,18 @@ fn paint_hover_card(report: &Report, p: &mut Painter, anchor:Option<modal_ui::De
     }
     let row_bottom = rows.last().map_or(36, |row| row.3 + line_height);
     let meter_bottom = if c.hover_resources.is_empty() { 0 } else { resource_y + 26 };
-    let (x, y, w, h) = place(p, row_bottom.max(meter_bottom) + 10 + if pinned {18}else{0}).tuple();
-    if h <= 0 { return; }
+    let bounds=place(p, row_bottom.max(meter_bottom) + 10 + if pinned {18}else{0});
+    (bounds.3>0).then(||HoverCard {
+        bounds, title:c.title.clone(), rows, resource_y,
+        resources:creature.map_or(&[][..],|c|c.hover_resources.as_slice()),
+    })
+}
+
+fn paint_hover_card(report: &Report, p: &mut Painter, anchor:Option<modal_ui::DetailAnchor>) {
+    let Some(HoverCard{bounds,title,rows,resources,resource_y})=hover_card_layout(report,p,anchor)
+        else { paint_item_hover(report,p); return; };
+    let pinned=anchor.is_some();
+    let Rect(x,y,w,h)=bounds;
     let old = p.clip;
     p.clip = Some((x, y, w, h));
     // Source #151923f5 composited over the already-painted scene.
@@ -2438,7 +2476,7 @@ fn paint_hover_card(report: &Report, p: &mut Painter, anchor:Option<modal_ui::De
     paint_prose_role(
         p,
         Role::Tooltips,
-        &c.title,
+        &if pinned {p.fit_text_role(Role::Tooltips,&title,(w-53).max(1),18)} else {title},
         x + 14,
         y + 12,
         18,
@@ -2456,7 +2494,7 @@ fn paint_hover_card(report: &Report, p: &mut Painter, anchor:Option<modal_ui::De
         )
     }
     let cell = (w - 38) / 2;
-    for (i, r) in c.hover_resources.iter().enumerate() {
+    for (i, r) in resources.iter().enumerate() {
         let xx = x + 14 + i as i32 * (cell + 10);
         let yy = y + resource_y;
         if let Some(value) = r.value {
@@ -2485,6 +2523,7 @@ fn paint_hover_card(report: &Report, p: &mut Painter, anchor:Option<modal_ui::De
         }
     }
     if pinned {
+        modal_ui::paint_close(p,bounds);
         p.rect(x+1,y+h-20,w-2,19,p.profile.rgb("ui.colors.tooltip"));
         p.close_hint(x+14,y+h-17);
     }
@@ -2909,7 +2948,7 @@ mod tests {
         assert!(line.contains("swims through ichor."), "{line}");
         r.player.active.push("etill-phase-through".into());
         let line = observe_tile(&r, 10, 10).scene;
-        assert!(line.contains("Your vessel flies over the sand."), "{line}");
+        assert!(line.contains("You fly over the sand."), "{line}");
     }
 
     #[test]

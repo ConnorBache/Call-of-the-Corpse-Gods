@@ -94,12 +94,14 @@ impl Dialog {
                 Input::Consumed
             }
             Event::MouseButtonDown{x,y,mouse_btn:MouseButton::Left,..}=>{
-                if self.close(p).contains(x,y){return Input::Cancel;}
+                if self.close(p).contains(x,y)||!self.bounds(p).contains(x,y){return Input::Cancel;}
                 for i in 0..self.capacity(p) {
                     if self.row(p,i).contains(x,y){return Input::Confirm(self.rows[self.first(p)+i].command.clone());}
                 }
                 Input::Consumed
             }
+            Event::MouseButtonDown{x,y,mouse_btn:MouseButton::Right,..}
+                if !self.bounds(p).contains(x,y)=>Input::Cancel,
             _=>Input::Consumed,
         }
     }

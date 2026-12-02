@@ -91,7 +91,7 @@ mod tests {
         for (x,glyph,name,scene) in [
             (door-2,"<","Upstairs in hellfire","A stairway leads up."),
             (door-1,">","Downstairs in hellfire","A stairway leads deeper"),
-            (door,"Ω","Blue entrance in hellfire","The blue entrance leads out"),
+            (door,"Ω","Flesh Entrance in hellfire","The Flesh Entrance leads to the surface."),
         ] {
             let c=view.cells.iter().find(|c|c.x==x&&c.y==y&&c.fire).expect("fire overlay on stair");
             assert_eq!(c.glyph,glyph);
@@ -110,6 +110,35 @@ mod tests {
         r.floor_mut().unwrap().hellfire.as_mut().unwrap().fill(false);
         painter.game_at(&crate::observe::observe(&r),"",false,600.);
         assert_ne!(painter.pixels,burning);
+    }
+    #[test]
+    fn flesh_entrance_label_distinguishes_the_omega_from_ordinary_stairs() {
+        let mut r = scene();
+        r.simulation_revision = 52.0.into();
+        r.depth = 1.;
+        let f = std::sync::Arc::make_mut(&mut r.floors[0]);
+        let (w,y) = (f.width(), f.height()-2);
+        let door = w/2;
+        f.depth = 1.;
+        f.entrance = corpse_core::entrance::Entrance { x: door as f64, y: y as f64 }.into();
+        for (x,tile) in [(door-1,"up"),(door,"up"),(door+1,"down")] {
+            f.tiles[y*w+x] = tile.into();
+        }
+        r.player.x = door as f64;
+        r.player.y = (y-1) as f64;
+        for burning in [false, true] {
+            r.floor_mut().unwrap().hellfire.as_mut().unwrap()[y*w+door] = burning;
+            let view = crate::observe::observe(&r);
+            for (x,name) in [(door-1,"Upward Staircase"),(door,"Flesh Entrance"),(door+1,"Downward Staircase")] {
+                let row = view.ground_entities.iter().find(|row| row.x == x && row.y == y)
+                    .expect("stair in the visible floor list");
+                assert_eq!(row.name, name);
+                if x == door { assert_eq!(row.glyph, "Ω"); }
+            }
+            let inspected = crate::inspection_ui::observe_tile(&r,door,y);
+            assert_eq!(inspected.title, "Flesh Entrance");
+            assert!(inspected.scene.contains("The Flesh Entrance leads to the surface."), "{}", inspected.scene);
+        }
     }
     fn save(p: &crate::render::Painter, path: &std::path::Path) {
         let f=std::fs::File::create(path).unwrap(); let mut encoder=png::Encoder::new(f,p.width as u32,p.height as u32);

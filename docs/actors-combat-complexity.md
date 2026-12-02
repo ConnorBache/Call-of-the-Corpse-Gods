@@ -29,3 +29,7 @@ Post-death references use stable IDs with current-floor lookup first and cross-f
 Ally order control does one O(A) perfect/living actor lookup and then the same free-command observation work. Mini-Me offhand adds at most one secondary attack for each primary and cannot recursively offhand. Sphinx provocation performs a bounded condition update without RNG; first-provoker observation scans at most two player body origins plus ordinary LOS. Immutable capability validation checks all inferred source traits but runtime raw-list queries remain raw where the frozen source uses abilities.includes.
 
 21:40 bounded composition additions: habitat-stranded command preflight performs a habitat query and, when stranded, the existing haste/world phase rather than opening ordinary attack damage counters. It applies even to otherwise free commands; worst-case cost is therefore the same phase cost as a paid action. Direct lever interaction adds an O(1) adjacency check before the separately documented reward/placement helper. Offscreen Mini-Me admission performs the bounded starter-ID whitelist lookup per ability; terminal status callbacks relookup the current actor ID and skip a removed body rather than retaining a mutable actor across callbacks. These are source-order/correctness changes, not measured speed improvements.
+
+First-sight bump grace adds constant work to the existing player sight check
+and each ordinary bump attempt, with at most one tick marker per actor and no
+extra visibility checks, scans, or random draws.

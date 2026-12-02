@@ -36,6 +36,7 @@ pub fn paint(p:&mut Painter,lines:&[String],shutter:&Shutter,now:f64,reduced:boo
  let Some((_,_,_,h))=bounds_painter(p,shutter,now,reduced,lines.len())else{return;};
  let old_clip=p.clip;p.clip=Some((12,6,p.logical_width()-24,h));
  p.rect(12,6,p.logical_width()-24,h,[11,13,21]);p.border(12,6,p.logical_width()-24,h,[104,81,66]);
+ crate::modal_ui::paint_close(p,crate::modal_ui::Rect(12,6,p.logical_width()-24,h));
  p.text("CHRONICLE",28,15,22,[238,211,151]);p.rect(24,44,p.logical_width()-48,1,[83,68,59]);
  let footer=6+h-27;
  // The bottom rule travels with the shutter as it slides down over the map.

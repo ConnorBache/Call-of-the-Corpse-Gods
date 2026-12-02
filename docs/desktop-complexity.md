@@ -111,3 +111,17 @@ Transient cards, context sheets, the inspection drawer, choice cards and danger 
 The Inspector footer wraps its detached scene into up to three fixed-size lines, calibrated to the 206-character Wrongspace witness. It elides only the last visible row when there is another row; expanded inspection keeps the full text. The fixed logical panel and input/damage geometry are unchanged. Wrapping reuses the shared glyph measurements, O(T²) in the general helper and O(T) scratch for T text bytes.
 
 R52 bulk ability copy overrides only right-click body text. The editor snapshots that body without the live availability warning. Cold load parses a fixed 36-entry table; each lookup hashes the ability ID and copies visible text, with no new gameplay lookup or mutation. Carried amulet context sheets place the existing Drop and Throw actions below the visible description, reserving a fixed strip before computing wrapped row capacity. Paint and pointer mapping use the same rectangles; rings retain side actions and ground items remain read-only.
+
+Dismissible gameplay sheets share the painted close target and consume the
+dismissal press before world input. A press checks the top panel only: fixed
+bounds are O(1); measured context and ability sheets use their existing
+O(T²) wrapping and O(T) scratch for T prose bytes. This work runs on mouse
+press, not in the simulation. God hit testing examines at most three HUD
+slots and invalidates only their HUD region when focus changes.
+
+Corpse hover resolves at most one observed ground entity by tile with an O(G)
+scan of detached ground rows and existing exact actor-ID lookup. It reuses the
+creature card layout and hover damage tracking. Past Dream projects only its
+saved anchor and checks displayed occupants in O(V) for V rendered cells, only
+when an anchor is present. Its shimmer repaints one tile per color change with
+O(1) animation bookkeeping and stores no hidden terrain or actor state.

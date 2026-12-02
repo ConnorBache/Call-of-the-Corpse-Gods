@@ -43,7 +43,8 @@ fn avatar_menu_pointer_regions_slots_cards_cancel_and_gaps() {
         assert_eq!(card_at(x-1,y),None);assert_eq!(card_at(x+w,y),None);assert_eq!(card_at(x,y+h),None);
     }
     let mut s=Selection::default();let mut seed=String::new();s.open(0);
-    s.click(0,0,&mut seed);assert!(s.active());s.click(CANCEL.0,CANCEL.1,&mut seed);assert!(!s.active());
+    s.click(0,0,&mut seed);assert!(!s.active());s.open(0);s.click(CANCEL.0,CANCEL.1,&mut seed);assert!(!s.active());
+    s.open(0);let x=crate::modal_ui::close_button(crate::avatar_menu::PICKER_BODY);s.click(x.0+1,x.1+1,&mut seed);assert!(!s.active());
 }
 #[test]
 fn avatar_menu_distinct_choices_reject_duplicate_without_seed_mutation() {

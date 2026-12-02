@@ -101,7 +101,7 @@ const LEGACY_RAGELIGHT_DESCRIPTION:&str="When active, whenever you would die, in
 pub const FUTURE_FLOOR_DESCRIPTION:&str="Whenever you activate this ability or die, you are reset to when you last entered the floor. This can only be used once per floor.";
 pub fn display_description<'a>(run: &Run, id: &str, original: &'a str) -> &'a str {
     if id == "dawel-unspeak" && corpse_core::abilities::unspeak_cooldowns_enabled(run) {
-        return "Select an enemy. While active, it cannot use abilities with cooldowns. Upkeep is based on the target.";
+        return "Select an enemy. While active, it cannot use abilities with cooldowns.";
     }
     if corpse_core::combat_pack_rules::current(run) {
         match id {
@@ -727,8 +727,8 @@ fn observe_inner(r: &Run, id: &str) -> AbilityView {
     let paid = activation > 0. || upkeep > 0. || matches!(n,
         "Execute" | "Commandment" | "Never Surrender" | "Make Slippery" |
         "Erase Metaphysical" | "Nova" | "Unspeak" | "Rage at the Dying of the Light" | "See The Future");
-    let reserve = (id != "morae-see-the-future" && (paid || r50_uses_energy(id))).then(||reserve_summary(r,id)
-        .or_else(||r50(r).then(||"Reserve not configured".into()))).flatten();
+    let reserve = (id != "morae-see-the-future" && (paid || r50_uses_energy(id)))
+        .then(||reserve_summary(r,id)).flatten();
     if let Some(summary)=&reserve { cost=format!("{summary} · {cost}"); }
     let upkeep_due=(upkeep-corpse_core::abilities::prepaid_upkeep(r,&r.player,id)).max(0.);
     let negated = callable && corpse_core::abilities::ability_negated(r, p);
@@ -833,7 +833,7 @@ fn observe_inner(r: &Run, id: &str) -> AbilityView {
     if id == corpse_core::revision50_ability_energy::FUTURE_ID {
         row.description.push_str("\nSpends all your energy.");
     }
-    if let Some(reason)=activation_blocker.filter(|_|r50(r) && (!active || negated)) {
+    if let Some(reason)=activation_blocker.filter(|reason|r50(r) && (!active || negated) && reason != MISSING_RESERVE_BLOCK) {
         row.description.push_str(&format!("\nUnavailable: {reason}."));
     }
     row
@@ -888,6 +888,9 @@ fn format_reserve(actor: &corpse_core::Actor, id: &str, revision:f64) -> Option<
         format!("Reserve {}/{}",reserve.energy,reserve.capacity)
     } else {"Reserve invalid".into()})
 }
+// A missing reserve blocks use, but is not a player-facing configuration detail.
+const MISSING_RESERVE_BLOCK:&str="This ability cannot be activated";
+
 /// Mirrors atomic core split payment and Future's own-reserve/player drain.
 pub fn payment_blocker(r: &Run, id: &str, cost: f64) -> Option<String> {
     if !r50(r) {return (r.player.energy<cost).then(||format!("Needs {cost:.0} energy"));}
@@ -905,7 +908,7 @@ pub fn payment_blocker(r: &Run, id: &str, cost: f64) -> Option<String> {
     }
     plan.err().map(|error|match error {
         EnergyError::MissingReserve if id == FUTURE_ID=>"Cannot save this state".into(),
-        EnergyError::MissingReserve=>"Reserve not configured".into(),
+        EnergyError::MissingReserve=>MISSING_RESERVE_BLOCK.into(),
         EnergyError::InsufficientEnergy=>format!("Reserve and player energy cannot cover {cost:.0} energy"),
         _=>"Ability energy configuration is invalid".into(),
     })
@@ -1376,6 +1379,7 @@ mod revision50_ui_tests {
                 "See The Future" => "Futuresight",
                 "Are You Sure About That?" => "Redirect",
                 "Dream of Time Gone By" => "Past Dream",
+                "Waking Nightmares" => "Nightmare",
                 "Bonded By Unseen Threads" => "Scarlet Threads",
                 _ => a.name.as_str(),
             };
@@ -1390,16 +1394,26 @@ mod revision50_ui_tests {
             };
             assert!(row.description.starts_with(display_text(expected).as_ref()),"{}: {}",a.id,row.description);
         }
-        assert_eq!(observe(&r,"numo-implant-thought").cost,"Reserve not configured · 15 NRG + action");
+        assert_eq!(observe(&r,"numo-implant-thought").cost,"15 NRG + action");
         assert!(crate::observe::ability_needs_target_for_run(&r,"pelian-fated-duel"));
         assert!(craft_rows(&r).is_empty());
         r.simulation_revision=46.0.into();assert_eq!(observe(&r,"numo-implant-thought").cost,"30 NRG + action");
+    }
+    #[test] fn unspeak_cooldown_description_omits_upkeep_note() {
+        let r=corpse_core::startup::create_avatar_run("7-4-2:unspeak-copy").unwrap();
+        assert!(corpse_core::abilities::unspeak_cooldowns_enabled(&r));
+        let text=observe_detail(&r,"dawel-unspeak").description;
+        assert!(text.contains("it cannot use abilities with cooldowns"));
+        assert!(!text.contains("Upkeep is based on the target"));
     }
     #[test] fn reserve_projection_uses_actual_capacity_and_preserves_state() {
         let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
         r.simulation_revision=50.0.into();r.offers.clear();r.player.energy=0.;
         let id="numo-implant-thought";
-        assert_eq!(payment_blocker(&r,id,15.).as_deref(),Some("Reserve not configured"));
+        assert_eq!(payment_blocker(&r,id,15.).as_deref(),Some(MISSING_RESERVE_BLOCK));
+        let detail=observe_detail(&r,id);
+        assert_eq!(detail.cost,"15 NRG + action");
+        assert!(!detail.description.contains("Unavailable:"));
         corpse_core::revision50_ability_energy::initialize_reserve(&mut r.player,id,31.,16.).unwrap();
         let before=r.clone();let row=observe(&r,id);
         assert_eq!(row.cost,"Reserve 16/31 · 15 NRG + action");

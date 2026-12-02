@@ -17,6 +17,14 @@ impl Rect {
     }
 }
 /// Full in-run menus dock to the same inset corner of the dungeon map.
+/// Shared top-right target for dismissible panel chrome.
+pub fn close_button(Rect(x,y,w,_):Rect)->Rect { Rect(x+w-38,y+8,30,28) }
+
+pub fn paint_close(p:&mut Painter,bounds:Rect) {
+    let Rect(x,y,_,_)=close_button(bounds);
+    p.text("×",x+7,y,22,p.profile.rgb("ui.colors.primary"));
+}
+
 pub fn map_menu_area(map:Rect)->Rect {
     let margin=12.min(map.2/4).min(map.3/4).max(0);
     Rect(map.0+margin,map.1+margin,(map.2-2*margin).max(1),(map.3-2*margin).max(1))

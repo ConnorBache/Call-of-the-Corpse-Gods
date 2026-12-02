@@ -359,6 +359,7 @@ pub struct Painter {
     pub ability_hover: Option<usize>,
     pub item_hover: Option<usize>,
     pub ring_hover: Option<usize>,
+    pub god_hover: Option<usize>,
     pub chronicle_hover: bool,
     pub prose_contrast_outline: bool,
     /// Temporary call-scoped backing rectangle, never retained scene metadata.
@@ -417,6 +418,7 @@ impl Painter {
             ability_hover: None,
             item_hover: None,
             ring_hover: None,
+            god_hover: None,
             chronicle_hover: false,
             prose_contrast_outline: false,
             pack_map_occlusion: None,
@@ -2191,10 +2193,10 @@ impl Painter {
             }
         });
     }
-    fn hazard_layout(&self, message: &str) -> (crate::modal_ui::Rect, Vec<String>) {
+    pub(crate) fn hazard_layout(&self, message: &str) -> (crate::modal_ui::Rect, Vec<String>) {
         use crate::typography_ui::Role;
-        let width = self.widest_text_line(Role::Tooltips, message, 18).saturating_add(48).clamp(250, HAZARD_DOCK.2);
-        let lines = self.compact_text_rows(Role::Tooltips, message, width - 48, 18);
+        let width = self.widest_text_line(Role::Tooltips, message, 18).saturating_add(76).clamp(250, HAZARD_DOCK.2);
+        let lines = self.compact_text_rows(Role::Tooltips, message, width - 76, 18);
         let height = 59 + lines.len().min(6) as i32 * 24;
         (crate::modal_ui::Rect(HAZARD_DOCK.0, HAZARD_DOCK.1, width, height), lines)
     }
@@ -2222,9 +2224,14 @@ impl Painter {
         }
         self.text("[Y] Yes    [N] No",x+24,y+h-28,18,GOLD);
         self.clip=clip;
+        crate::modal_ui::paint_close(self,bounds);
     }
     pub fn ability_detail(&mut self, a: &crate::ability_ui::AbilityView, offset: usize, anchor: crate::modal_ui::DetailAnchor) {
         ability_dialog::paint(self, a, offset, anchor);
+    }
+    pub fn ability_detail_dismissed(&self,a:&crate::ability_ui::AbilityView,anchor:crate::modal_ui::DetailAnchor,
+        raw:(i32,i32),window:(u32,u32),left:bool)->bool {
+        ability_dialog::click(self,a,anchor,raw,window,left)
     }
     pub fn ability_detail_damage(&self, a: &crate::ability_ui::AbilityView, anchor: crate::modal_ui::DetailAnchor) -> Option<damage::Rect> {
         ability_dialog::bounds(self, a, anchor)
@@ -2375,6 +2382,7 @@ impl Painter {
         self.rect(337, 125, 636, 579, [11, 13, 21]);
         self.border(337, 125, 636, 579, [53, 55, 68]);
         self.text("Creatures", 361, 146, 28, GOLD);
+        crate::modal_ui::paint_close(self,CREATURES_DOCK);
         self.clip = Some((349, 190, 612, 466));
         let mut y = 196;
         for a in view.creatures.iter().skip(offset) {

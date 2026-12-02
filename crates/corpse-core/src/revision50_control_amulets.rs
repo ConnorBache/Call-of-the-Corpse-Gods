@@ -355,14 +355,25 @@ fn discord_action(r:&mut Run,id:f64,haste:bool,fast:bool)->Result<bool,EngineErr
         if a.dead.value_or(false)||a.hp<=0.||crate::dreamwalking::inert(r,&a)||crate::revision50_nightmares::is_decoy(&a) {return Ok(false)}
         let own=discordant(r,&a);
         if !own&&!std::iter::once(&r.player).chain(r.actors_at(r.depth)).any(|b|b.hp>0.&&!b.dead.value_or(false)&&discordant(r,b)&&discord_hostility(r,&a,b)) {return Ok(false)}
-        let target=std::iter::once(&r.player).chain(r.actors_at(r.depth)).filter(|b|
+        let mut sees_player = false;
+        let target=std::iter::once(&r.player).chain(r.actors_at(r.depth)).filter(|b| {
+            let visible =
             b.id!=a.id&&!b.dead.value_or(false)&&b.hp>0.&&crate::dreamwalking::same_plane(r,&a,b)
             && (discord_hostility(r,&a,b)||(a.state!="neutral"&&b.state!="neutral"&&hostile(r,&a,b)))
             && (engine::condition(b,"invisible")<=0.||engine::condition(&a,"telepathic")>0.)
-            && crate::vision::line_of_sight(r,&a,b))
-            .min_by(|b,c|crate::portals::actor_distance(r,&a,b).total_cmp(&crate::portals::actor_distance(r,&a,c)).then(b.id.total_cmp(&c.id))).cloned();
+            && crate::vision::line_of_sight(r,&a,b);
+            sees_player |= visible && b.id == r.player.id;
+            visible
+        }).min_by(|b,c|crate::portals::actor_distance(r,&a,b).total_cmp(&crate::portals::actor_distance(r,&a,c)).then(b.id.total_cmp(&c.id))).cloned();
+        if !own && !target.as_ref().is_some_and(|b| discordant(r,b)) { return Ok(false); }
+        if r.first_sight_grace_birth.value_or(false) && !fast {
+            let prior = engine::condition(&a, "seesPlayer") > 0.;
+            let tick = r.tick;
+            let observer = engine::actor_mut_trusted(r, id).unwrap();
+            observer.conditions.insert("seesPlayer".into(), if sees_player { 1. } else { 0. });
+            engine::mark_first_sight(tick, observer, prior, sees_player);
+        }
         let Some(b)=target else{return Ok(own)};
-        if !own&&!discordant(r,&b) {return Ok(false)}
         if engine::condition(&a,"paralyzed")>0.||crate::ichor::stranded(r,&a)||(!haste&&crate::monster_statuses::slow_skips_action(r,&a)) {return Ok(true)}
         if crate::ai::sleeping(&a) {crate::ai::wake(engine::actor_mut_trusted(r,id).unwrap(),true);return Ok(true)}
         if crate::minotaur_rules::only_bump(r,&a) {
@@ -372,7 +383,8 @@ fn discord_action(r:&mut Run,id:f64,haste:bool,fast:bool)->Result<bool,EngineErr
             if !fast && crate::ai::recover_ranged(r,id) {return Ok(true)}
             if !fast && crate::ai::enemy_action(r,id,b.id)? {return Ok(true)}
             if crate::portals::actor_distance(r,&a,&b)<=std::f64::consts::SQRT_2 {
-                if !crate::monster_statuses::try_hemophilia_episode(r,id).map_err(EngineError)? {engine::attack(r,id,b.id,1.)?;}return Ok(true)
+                if !engine::actor(r,id).is_some_and(|a| engine::first_sight_bump_blocked(r,a,b.id))
+                    && !crate::monster_statuses::try_hemophilia_episode(r,id).map_err(EngineError)? {engine::attack(r,id,b.id,1.)?;}return Ok(true)
             }
         }
         if let Some(step)=engine::creature_path_step(r,id,Point{x:b.x as i32,y:b.y as i32}) {engine::move_actor(r,id,step.x as f64,step.y as f64,true)?;}

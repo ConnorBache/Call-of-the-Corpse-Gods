@@ -129,6 +129,26 @@ mod tests {
     }
 
     #[test]
+    fn clearing_rally_is_free_and_replays_explicitly() {
+        let initial=scene();
+        let mut live=Engine::new(initial.clone()).unwrap();
+        let tick=live.run.tick;
+        for command in [Command::Rally{x:18.,y:10.},Command::Rally{x:19.,y:10.},
+            Command::Rally{x:19.,y:10.},Command::ClearRally] {
+            assert!(!live.dispatch(&command).unwrap().took_turn);
+            if command!=Command::ClearRally {assert!(live.run.rally.is_some());}
+        }
+        assert_eq!(live.run.tick,tick);
+        assert!(live.run.rally.is_none());
+        let record=ReplayRecord::from_run(&live.run);
+        assert_eq!(record.commands.last(),Some(&Command::ClearRally));
+        let mut replay=ReplaySession::from_initial(initial,record).unwrap();
+        while replay.step().unwrap() {}
+        assert!(replay.engine.run.rally.is_none());
+        assert_eq!(replay.engine.run.tick,tick);
+    }
+
+    #[test]
     fn replay_does_not_redirect_old_cast_until_command_boundary() {
         let initial = scene();
         let mut r = initial.clone();

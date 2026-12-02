@@ -15,7 +15,8 @@ pub fn visible(message: &str) -> bool {
         && !["Ranged enemy recovers", "Mountainous area", "Corn Dimension",
             "This chamber belongs to the connected Saidribee Nest",
             "Permafrost spreads through these connected chambers",
-            "A flower-rich grove fills this pocket of the Flesh"]
+            "A flower-rich grove fills this pocket of the Flesh",
+            "Creature and loot tuning is provisional and documented"]
             .iter().any(|line| text.eq_ignore_ascii_case(line))
         && !text.strip_prefix("Floor ").and_then(|tail| tail.split_once(": "))
             .is_some_and(|(depth, biome)| !depth.is_empty()
@@ -160,6 +161,7 @@ mod tests {
             "Mountainous Area",
             "Corn Dimension.",
             "Floor 12: Mountain.",
+            "Creature and loot tuning is provisional and documented.",
             "You descend.",
             "You ascend.",
             "You recover from paralysis.",

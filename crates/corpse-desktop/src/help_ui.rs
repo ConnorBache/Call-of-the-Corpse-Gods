@@ -202,6 +202,9 @@ impl Help {
                 else if geometry.up.contains(*x, *y) { self.scroll(-page); }
                 else if geometry.down.contains(*x, *y) { self.scroll(page); }
             },
+            Event::MouseButtonDown { x, y, mouse_btn: MouseButton::Right, .. } => {
+                if !geometry.bounds.contains(*x,*y) { close=true; }
+            },
             Event::MouseWheel { y, direction, .. } => {
                 let rows = if *direction == MouseWheelDirection::Flipped { *y } else { y.saturating_neg() };
                 self.scroll(rows.saturating_mul(line).saturating_mul(3));

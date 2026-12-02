@@ -129,8 +129,8 @@ impl HudKey {fn from(v:&View)->Self{Self{pack:v.pack_hud.clone(),cogworks_mode:v
 #[derive(Clone,PartialEq)]
 struct EnemyInk {heart:Option<bool>,perception_range:Option<String>,identity_outline:Option<Rgb>,id:u64,name:String,glyph:String,state:String,color:Rgb,distance:u64,resources:[u64;4],shared:bool,uses_energy:bool,invulnerable:bool,statuses:Vec<crate::statuses_ui::Status>,meters:Vec<crate::statuses_ui::Meter>}
 #[derive(Clone,PartialEq)]
-struct Selection {toolbar:Option<usize>,bestiary:bool,enemy:Option<u64>,ground:Option<(usize,usize)>,ability:Option<usize>,item:Option<usize>,ring:Option<usize>,chronicle:bool,enemy_offset:usize,item_offset:usize}
-impl Selection {fn from(p:&Painter)->Self{Self{toolbar:p.toolbar_focus,bestiary:p.bestiary_unread,enemy:p.enemy_hover,ground:p.ground_hover,ability:p.ability_hover,item:p.item_hover,ring:p.ring_hover,chronicle:p.chronicle_hover,enemy_offset:p.enemy_list_offset,item_offset:p.item_rail_offset}}}
+struct Selection {toolbar:Option<usize>,bestiary:bool,enemy:Option<u64>,ground:Option<(usize,usize)>,ability:Option<usize>,item:Option<usize>,ring:Option<usize>,god:Option<usize>,chronicle:bool,enemy_offset:usize,item_offset:usize}
+impl Selection {fn from(p:&Painter)->Self{Self{toolbar:p.toolbar_focus,bestiary:p.bestiary_unread,enemy:p.enemy_hover,ground:p.ground_hover,ability:p.ability_hover,item:p.item_hover,ring:p.ring_hover,god:p.god_hover,chronicle:p.chronicle_hover,enemy_offset:p.enemy_list_offset,item_offset:p.item_rail_offset}}}
 struct Scene {
     order:Vec<(usize,usize)>, stacks:BTreeMap<(usize,usize),Vec<PaintCell>>, bounds:BTreeMap<(usize,usize),Rect>,
     buckets:BTreeMap<(usize,usize),Vec<usize>>, animated:Vec<Rect>,
@@ -220,6 +220,7 @@ impl RetainedGame {
             if let Some(old)=&self.selection{
                 if old.toolbar!=selection.toolbar||old.bestiary!=selection.bestiary{for r in p.hud_damage(){damage.add(r);}}
                 if old.item_offset!=selection.item_offset||old.item!=selection.item{let r=p.hud_tracks().items;add(&mut damage,r.0,r.1,r.2,r.3);}
+                if old.god!=selection.god{let r=p.hud_tracks().gods;add(&mut damage,r.0,r.1,r.2,r.3);}
                 if old.ring!=selection.ring{let r=p.hud_tracks().rings;add(&mut damage,r.0,r.1,r.2,r.3);}
                 if old.ground!=selection.ground||old.enemy!=selection.enemy||old.enemy_offset!=selection.enemy_offset{add(&mut damage,entities,0,left-entities,p.logical_height());}
                 if old.enemy!=selection.enemy {
@@ -258,6 +259,10 @@ impl RetainedGame {
                 if !v.ability_overlays.mind_read.is_empty()
                     && self.now.map(|t| mind_read_ink(f64::from_bits(t))) != Some(mind_read_ink(now)) {
                     mark_mind_read(p, v, |rect| damage.add(rect));
+                }
+                use crate::persistent_ability_overlays::{past_dream_damage,past_dream_ink};
+                if v.ability_overlays.past_dream.is_some() && self.now.map(|t|past_dream_ink(f64::from_bits(t)))!=Some(past_dream_ink(now)) {
+                    if let Some(rect)=past_dream_damage(p,v){damage.add(rect);}
                 }
             }
         }

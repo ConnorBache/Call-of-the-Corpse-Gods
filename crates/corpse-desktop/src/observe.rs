@@ -10,6 +10,7 @@ mod timeweave_ui;
 #[path="ground_compiled.rs"]
 mod ground_compiled;
 use corpse_core::model::Run;
+pub(crate) const FLESH_ENTRANCE: &str = "Flesh Entrance";
 fn hex(s: &str) -> Rgb {
     corpse_core::timing::count(corpse_core::timing::Count::HexParse,1);
     if s.len() == 7 && s.starts_with('#') {
@@ -555,7 +556,9 @@ fn observe_palette(run: &Run, profile: &crate::appearance_profile::Profile, fles
             if matches!(o.tile.as_deref(),Some("up"|"down")) {
                 let style=ground_compiled::prepare(profile,o,flesh);let glyph=style.glyph;let color=style.fg;let x=o.index%width;let y=o.index/width;
                 ground_entities.push(GroundEntity{hallucination:None,kind:GroundKind::Stair,x,y,id:o.index as u64,
-                    name:if o.tile.as_deref()==Some("up"){"Upward Staircase".into()}else{"Downward Staircase".into()},glyph,color,distance:distance(x,y)});
+                    name:if o.entrance { FLESH_ENTRANCE } else if o.tile.as_deref()==Some("up") {
+                        "Upward Staircase"
+                    } else { "Downward Staircase" }.into(),glyph,color,distance:distance(x,y)});
             }
             if let Some(vent)=o.hazards.as_ref().and_then(|h|h.vent.as_ref()) {
                 let x=o.index%width;let y=o.index/width;
@@ -903,7 +906,14 @@ fn observe_palette(run: &Run, profile: &crate::appearance_profile::Profile, fles
     View {
         ground_entities,
         perception_boundaries,
-        ability_overlays: crate::persistent_ability_overlays::observe(run,terrain_snapshot.as_deref()),
+        ability_overlays: {
+            let mut overlays=crate::persistent_ability_overlays::observe(run,terrain_snapshot.as_deref());
+            if let Some(mark)=overlays.past_dream.as_mut() {
+                // Use only already-projected glyphs; an unseen creature cannot change the marker.
+                mark.offset=cells.iter().any(|c| (c.x,c.y)==(mark.x,mark.y)&&c.actor_id.is_some());
+            }
+            overlays
+        },
         hallucination_cells:cells.iter().enumerate().filter_map(|(i,c)|c.hallucination.is_some().then_some(i)).collect(),
         hallucination_phase:0,
         dreamwalking: corpse_core::dreamwalking::active(run),
@@ -997,12 +1007,7 @@ fn observe_palette(run: &Run, profile: &crate::appearance_profile::Profile, fles
         log_groups: crate::chronicle::compact(
             &run.log,
             run.log_kinds.as_ref().map(Vec::as_slice).unwrap_or(&[]),
-        )
-        .into_iter()
-        .filter(|g| {
-            run.dev || g.message != "Creature and loot tuning is provisional and documented."
-        })
-        .collect(),
+        ),
         inventory: run
             .inventory
             .iter()
@@ -1453,6 +1458,7 @@ fn chronicle_history_omits_routine_and_area_lines_with_or_without_archive() {
     corpse_core::engine::log(&mut run, "Tiger waits silently beside the doorway.", "enemy");
     corpse_core::engine::log(&mut run, "Pale Spitter recovers after its ranged attack.", "enemy");
     corpse_core::engine::log(&mut run, "Floor 2: Mountain.", "environment");
+    corpse_core::engine::log(&mut run, "Creature and loot tuning is provisional and documented.", "environment");
     corpse_core::engine::log(&mut run, "You take 3 damage from fire.", "environment");
     let before = run.clone();
     assert_eq!(history(&run), vec!["You take 3 damage from fire."]);
@@ -2323,7 +2329,7 @@ pub fn fire_cell(
             underlays: vec![(glyph, color, opacity * 0.55)],
             fire: true, current: o.current, direct: o.direct, fg, bg,
             background_overlay: Some(([115, 22, 12], opacity * 0.78)),
-            label: if o.entrance { "Blue entrance in hellfire" }
+            label: if o.entrance { "Flesh Entrance in hellfire" }
                 else if tile == "up" { "Upstairs in hellfire" }
                 else { "Downstairs in hellfire" }.into(),
             ..Cell::default()
