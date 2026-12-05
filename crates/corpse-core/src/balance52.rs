@@ -103,12 +103,15 @@ pub(crate) fn retired_greater_jackal(a: &Actor) -> bool {
         || crate::enemy_traits::base_name(&a.name) == "Greater Pale Jackal"
 }
 pub(crate) fn tune_current_enemy_offense(r: &crate::Run, a: &mut Actor) {
-    if !current_enemy_offense(r) { return; }
+    if !crate::apollyon::current(r) { return; }
     let name = crate::enemy_traits::base_name(&a.name);
     let kind = a.creature_kind.as_ref().map(|s| canonical_kind(s));
     let offense = match (kind, name) {
-        (Some("pale:Spitter"), _) | (None, "Pale Spitter") => 10.,
-        (Some("dragon"), _) | (None, "Dragon") => 829.,
+        (Some("pale:Spitter"), _) | (None, "Pale Spitter") if current_enemy_offense(r) => 10.,
+        (Some("dragon"), _) | (None, "Dragon") if current_enemy_offense(r) => 829.,
+        (Some("chimera"), _) | (None, "Chimera")
+            if r.chimera_offense_tuning_birth == crate::Field::Value(true) =>
+            profile("minotaur", r.depth).expect("R52 Minotaur profile").offense,
         _ => return,
     };
     a.stats.offense = offense;
@@ -137,15 +140,26 @@ mod tests {
         assert!(current_enemy_offense(&r));
         let restored = crate::storage::deserialize(&crate::storage::serialize(&r).unwrap()).unwrap();
         assert!(current_enemy_offense(&restored));
+        assert_eq!(restored.chimera_offense_tuning_birth, crate::Field::Value(true));
         let mut record = crate::replay::ReplayRecord::from_run(&r);
         let replayed = crate::replay::ReplaySession::create(record.clone(), false).unwrap().engine.run;
         assert!(current_enemy_offense(&replayed));
+        let mut previous = record.clone();
+        previous.chimera_offense_tuning_birth = crate::Field::Missing;
+        let previous = crate::replay::ReplaySession::create(previous, false).unwrap().engine.run;
+        let mut chimera = crate::population::create_actor_revision("chimera", 500., 2., 2., false, 52.).unwrap();
+        tune_current_enemy_offense(&previous, &mut chimera);
+        assert_eq!(chimera.stats.offense, 809.);
+        tune_current_enemy_offense(&replayed, &mut chimera);
+        let minotaur = crate::population::create_actor_revision("minotaur", 501., 2., 3., false, 52.).unwrap();
+        assert_eq!(chimera.stats.offense, minotaur.stats.offense);
         record.enemy_offense_tuning_birth = crate::Field::Missing;
+        record.chimera_offense_tuning_birth = crate::Field::Missing;
         let legacy = crate::replay::ReplaySession::create(record, false).unwrap().engine.run;
         assert!(!current_enemy_offense(&legacy));
         for (kind, old, new) in [
             ("pale:Spitter", -2., 10.), ("dragon", 739., 829.),
-            ("pale:Greater Spitter", 20., 20.), ("chimera", 809., 809.),
+            ("pale:Greater Spitter", 20., 20.), ("chimera", 809., 570.),
         ] {
             let mut a = crate::population::create_actor_revision(kind, 500., 2., 2., false, 52.).unwrap();
             crate::enemy_traits::apply_enemy_birth_rules(&legacy, &mut a);
