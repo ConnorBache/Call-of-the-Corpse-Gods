@@ -261,13 +261,14 @@ pub(super) fn install(m:Terrain)->Option<Lakes>{
     order_rng.shuffle(&mut remaining);
     let mut geometry=f.terrain.clone();
     geometry.extend(m.paint.iter().map(|(&p,&t)|(p,t)));
-    // A lake may carve walls and cover unreserved terrain, not slice a teeth patch.
-    // Legacy one-tile teeth retain their original lake placement rules.
-    let mut reserved:Cells=m.features.iter().filter(|f|f.kind=="teeth"&&f.tiles.len()>1)
-        .flat_map(|f|f.tiles.keys().copied()).collect();
+    let mut reserved=Cells::new();
     if let Some(i)=m.milestone{
         let feature=&m.features[i];
-        reserved.extend(feature.tiles.keys().copied());
+        // Lakes can cut new teeth disks down, including the milestone feature.
+        // Preserve the prior milestone footprint rule for old one-cell teeth.
+        if feature.kind!="teeth" || feature.tiles.len()==1 {
+            reserved.extend(feature.tiles.keys().copied());
+        }
         if let Some(face)=feature.vent.as_ref().and_then(|v|v.face){reserved.insert(face);}
     }
     let open:[bool;N]=std::array::from_fn(|i|m.control.source[i]==point(i));
