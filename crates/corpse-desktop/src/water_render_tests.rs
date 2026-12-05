@@ -236,6 +236,7 @@ fn rooms_first_native_finishes_animate_without_leaking_unknown_metadata() {
         (at(10,7), "floor", "grate", None),
         (at(11,7), "floor", "ice", None),
         (at(12,7), "floor", "brush", None), // burnt away since generation
+        (at(6,8), "brush", "brush", None),
         (at(13,7), "up", "up", None),
         (at(14,7), "down", "down", None),
     ];
@@ -271,7 +272,7 @@ fn rooms_first_native_finishes_animate_without_leaking_unknown_metadata() {
         assert!(c.animations.iter().any(|a| matches!(a,Animation::Water{..})));
     }
     assert!(cell(8,7).animations.iter().any(|a| matches!(a,Animation::TerrainFinish{..})));
-    for (x,y,glyph) in [(8,7,"."),(9,7,"#"),(10,7,"‖"),(11,7,"."),(12,7,"."),(13,7,"<"),(14,7,">"),(8,10,"+"),(9,10,"/")] {
+    for (x,y,glyph) in [(8,7,"."),(9,7,"#"),(10,7,"‖"),(11,7,"."),(12,7,"."),(6,8,"♦"),(13,7,"<"),(14,7,">"),(8,10,"+"),(9,10,"/")] {
         assert_eq!(cell(x,y).glyph, glyph);
     }
     assert_eq!(cell(20,9).arrow, "→");
