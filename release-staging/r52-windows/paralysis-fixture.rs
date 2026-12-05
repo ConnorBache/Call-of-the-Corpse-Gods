@@ -19,11 +19,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     f.tiles[i + 1] = "floor".into();
     f.fungal_roots = Field::Missing;
     f.environment = Field::Missing;
-    f.vents = Field::Missing;
-    f.portals = Field::Missing;
-    f.rooms_hazard_state = Field::Missing;
     assert!(environment::add_gas(f, i, "paralysis", 3., -1.)?);
-    std::fs::write(destination, storage::serialize(&r)?)?;
+    let saved = storage::serialize(&r)?;
+    assert!(corpse_core::temporal::Engine::load(&saved).is_ok(), "fixture must reload as a genuine run");
+    std::fs::write(destination, saved)?;
     let initial = r.tick;
     for _ in 0..40 {
         let f = r.floor().unwrap();
