@@ -98,6 +98,25 @@ the dry-floor survivor without moving it, and the live stranded state saves and
 loads successfully. Ordinary Kelpie and River Drake windows remain 16–25 and
 22–31 respectively; no aquatic event creatures enter the ordinary pool.
 
+## Rooms First birth policy
+
+New Rooms First runs record `roomsFirstFungusFeastsBirth` in both saves and
+replays. The native materializer restores actual dead, heartless victims with
+the same R52 growing root connections beside terrain-feature and ordinary-horde
+Corpse Fungi. It uses the same isolated victim-selection seed and local/deeper
+pools. Placement runs after actors, loot, and fixtures, so their planned
+coordinates are not displaced. A lone legal tile or missing deeper pool
+produces just the local corpse. Old Rooms First saves and replays do not gain
+this birth policy retroactively.
+
+For each of F fungi the bounded radius scans at most B=441 cells and tests a
+clear nonburning ray/root of at most R=11 cells per candidate before retaining
+the two nearest available spots. O(F×B×R×(1+P)+A+I) expected time plus the
+existing victim pool and actor construction, where P is the legacy permanent
+fire list length, A the actor count and I the ground-item/fixture count. O(A+I)
+reserved-cell storage, O(F) source copies, and at most two new actors/root links
+per source. There is no new map generation retry or terrain mutation.
+
 ## Forward segment presentation
 
 `hazard_memory::observation_context_revision` computes each nonterminal root

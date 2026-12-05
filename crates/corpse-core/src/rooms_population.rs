@@ -289,6 +289,9 @@ pub(crate) fn install(r: &mut Run, f: &mut Floor, payload: &Value) -> Result<(),
             tune(a,&kind);
         }
     }
+    if r.rooms_first_fungus_feasts_birth.value_or(false) {
+        crate::fungus_feasts::populate_rooms_first(&seed, &mut r.next_id, f, &mut actors, &ground, &blocked, revision)?;
+    }
     let depth = f.depth.to_string();
     r.actors.insert(depth.clone(), Arc::new(actors));
     r.ground.insert(depth, Arc::new(ground));

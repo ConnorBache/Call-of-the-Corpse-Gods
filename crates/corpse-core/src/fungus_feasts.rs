@@ -118,21 +118,99 @@ pub(crate) fn populate(
         for (slot, at) in feast.cells.iter().copied().enumerate() {
             let pool = &pools[slot];
             let kind = &pool[(rng.random() * pool.len() as f64).floor() as usize];
-            let mut corpse = crate::population::create_actor_revision(kind, *next_id,
-                (at % w) as f64, (at / w) as f64, false, revision)?;
-            *next_id += 1.;
-            crate::balance52::apply_new_actor_kind(&mut corpse, kind, f.depth, revision);
-            corpse.dead = true.into();
-            corpse.hp = 0.;
-            corpse.heartless = true.into();
-            corpse.corpse_age = 0.0.into();
-            let path = crate::fungi::root_path(w, &source, &corpse);
-            let root = crate::fungi::new_link(&source, &corpse, path, revision, crate::fungi::ROOT_COLOR);
-            let roots = f.roots.get_or_insert_with(|| vec![0.; f.tiles.len()]);
-            for &cell in root.grown_path() { roots[cell as usize] = 1.; }
-            f.fungal_roots.get_or_insert_with(Vec::new).push(root);
-            actors.push(corpse);
+            add_victim(next_id, f, actors, &source, kind, at, revision)?;
         }
     }
+    Ok(())
+}
+
+/// Restore the original two-victim encounter after Rooms First places native
+/// fixtures and loot. The original planner reserved both spots before population;
+/// here we keep all already selected actor/item coordinates and use one when
+/// constrained or when the old deeper-species pool is empty.
+pub(crate) fn populate_rooms_first(
+    seed: &str, next_id: &mut f64, f: &mut Floor, actors: &mut Vec<Actor>,
+    ground: &[crate::GroundItem], blocked: &HashSet<usize>, revision: f64,
+) -> Result<(), String> {
+    let sources: Vec<_> = actors.iter().filter(|a| {
+        !a.dead.value_or(false) && a.creature_kind.as_ref().is_some_and(|k| is_fungus(k))
+            && a.abilities.iter().any(|id| id == "enemy:beast:fungal-gas")
+    }).cloned().collect();
+    if sources.is_empty() { return Ok(()); }
+    let pools = victim_pools(f.depth as u32, revision)?;
+    let w = f.width();
+    let at = |x:f64,y:f64| y as usize * w + x as usize;
+    let mut reserved = blocked.clone();
+    reserved.extend(actors.iter().map(|a| at(a.x,a.y)));
+    reserved.extend(ground.iter().map(|i| at(i.x,i.y)));
+    if let Some(&approach)=f.rooms_first_up_approach.as_ref() { reserved.insert(approach); }
+    let mut rng = crate::population::population_random(
+        &format!("{seed}:floor:{}:fungus-feasts", f.depth));
+    // O(F * B * R + A + I) selection (B <= 441, R <= 11), plus victim
+    // catalog and actor-construction costs shared with the legacy planner.
+    let safe_route = |f: &Floor, src: &Actor, target: &Actor| {
+        clear_path(f, src, target) && crate::fungi::root_path(w, src, target).iter()
+            .all(|&p| !f.hellfire.as_ref().is_some_and(|fire| fire[p as usize]))
+    };
+    for source in sources {
+        let (x,y) = (source.x as i32, source.y as i32);
+        let mut nearest = [None::<(i32,usize)>; 2];
+        for cy in (y-10).max(0)..=(y+10).min(f.height() as i32-1) {
+            for cx in (x-10).max(0)..=(x+10).min(w as i32-1) {
+                let d=(cx-x).pow(2)+(cy-y).pow(2);
+                let index=at(cx as f64,cy as f64);
+                if d==0 || d>100 || reserved.contains(&index)
+                    || !matches!(f.tiles[index].as_str(),"floor"|"grass")
+                    || f.rooms_first_terrain.as_ref().is_some_and(|terrain| terrain[index]=="ice")
+                    || f.hellfire.as_ref().is_some_and(|fire| fire[index]) { continue; }
+                let candidate=(d,index);
+                if nearest[1].is_some_and(|known| known<=candidate) { continue; }
+                let corpse=Actor {x:cx as f64,y:cy as f64,..Default::default()};
+                if !safe_route(f,&source,&corpse) { continue; }
+                if nearest[0].is_none_or(|known| candidate<known) {
+                    nearest[1]=nearest[0];nearest[0]=Some(candidate);
+                } else {
+                    nearest[1]=Some(candidate);
+                }
+            }
+        }
+        for (slot,pair) in nearest.into_iter().enumerate() {
+            let Some((_,cell))=pair else { break; };
+            let pool=&pools[slot];
+            let kind=if pool.is_empty() {
+                // A terminal-depth monster table can have no future species.
+                // Keep the local victim only. The fallback for a missing local
+                // pool is the ordinary flavor corpse used by older generation.
+                if slot==1 { break; }
+                crate::flavor_placement::corpse_kind(f.depth as u32)
+            } else {
+                &pool[(rng.random()*pool.len() as f64).floor() as usize]
+            };
+            add_victim(next_id,f,actors,&source,kind,cell,revision)?;
+            reserved.insert(cell);
+        }
+    }
+    Ok(())
+}
+
+fn add_victim(
+    next_id:&mut f64, f:&mut Floor, actors:&mut Vec<Actor>, source:&Actor,
+    kind:&str, at:usize, revision:f64,
+) -> Result<(),String> {
+    let w=f.width();
+    let mut corpse=crate::population::create_actor_revision(kind,*next_id,
+        (at%w) as f64,(at/w) as f64,false,revision)?;
+    *next_id+=1.;
+    crate::balance52::apply_new_actor_kind(&mut corpse,kind,f.depth,revision);
+    corpse.dead=true.into();
+    corpse.hp=0.;
+    corpse.heartless=true.into();
+    corpse.corpse_age=0.0.into();
+    let path=crate::fungi::root_path(w,source,&corpse);
+    let root=crate::fungi::new_link(source,&corpse,path,revision,crate::fungi::ROOT_COLOR);
+    let roots=f.roots.get_or_insert_with(||vec![0.;f.tiles.len()]);
+    for &cell in root.grown_path() { roots[cell as usize]=1.; }
+    f.fungal_roots.get_or_insert_with(Vec::new).push(root);
+    actors.push(corpse);
     Ok(())
 }
