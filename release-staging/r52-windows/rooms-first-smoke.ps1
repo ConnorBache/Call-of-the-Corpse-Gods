@@ -155,7 +155,13 @@ try {
       $after = $afterJson | ConvertFrom-Json
     } until ([int]$after.tick -gt $initialTick -or [DateTime]::UtcNow -ge $end)
     if ([int]$after.tick -le $initialTick) { throw 'Wait input did not advance the generated run' }
-    [ordered]@{source='packaged Windows GUI executable'; marker=$GeneratorKey; generator=$actual; save_sha256=(Get-FileHash $save).Hash; seed=$saved.seed; session=$saved.session; initial_tick=$initialTick; tick_after_wait=[int]$after.tick} |
+    # The parser hashes the exact byte snapshot from which it verified the
+    # journal. Reopening the live journal can race Windows' save-file lock.
+    if ($after.save_sha256 -notmatch '^[0-9a-f]{64}$' -or [int]$after.wait_receipts -lt 1) {
+      throw 'Native Wait did not produce a verified save journal receipt'
+    }
+    Write-Host "Verified Windows fresh descent and Wait: $initialTick -> $($after.tick)"
+    [ordered]@{source='packaged Windows GUI executable'; marker=$GeneratorKey; generator=$actual; save_sha256=$after.save_sha256; seed=$saved.seed; session=$saved.session; initial_tick=$initialTick; tick_after_wait=[int]$after.tick; wait_receipts=[int]$after.wait_receipts} |
       ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $Evidence 'windows-smoke.json')
 } finally {
     if (!$process.HasExited) {
