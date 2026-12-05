@@ -38,8 +38,7 @@ impl Layout {
     pub fn content_view(self,p:&Painter,v:&View)->Content {
         let mut content=self.content(p,&v.creatures);
         let width=self.rows.2-12;
-        let names=v.ground_entities.iter().map(|g|(format!("{} {}",g.glyph,g.name),width)).collect::<Vec<_>>();
-        let size=crate::game_hud::group_name_size(p,Role::Secondary,&names,11);
+        let size=crate::game_hud::DENSE_LABEL_SIZE;
         for row in &v.ground_entities {
             let mut card=Card{heart:None,top:content.height,height:0,lines:Vec::new(),bars:Vec::new(),statuses:Vec::new()};
             let name=p.fit_text_role(Role::Secondary,&format!("{} {}",row.glyph,row.name),width,size);
@@ -89,8 +88,7 @@ impl Content {
     fn new(p:&Painter,layout:Layout,actors:&[Creature])->Self {
         let width=(layout.rows.2-16).max(1);
         let mut cards=Vec::with_capacity(actors.len());let mut top=0;
-        let names=actors.iter().map(|a|(format!("{} {}",a.glyph,a.name),width-if a.has_heart.is_some(){17}else{0})).collect::<Vec<_>>();
-        let name_size=crate::game_hud::group_name_size(p,Role::Secondary,&names,12);
+        let name_size=crate::game_hud::DENSE_LABEL_SIZE;
         for a in actors {
             let mut card=Card{heart:a.has_heart,top,height:0,lines:Vec::new(),bars:Vec::new(),statuses:Vec::new()};let mut y=5;
             fn text(p:&Painter,card:&mut Card,y:&mut i32,width:i32,s:&str,size:u16,color:super::Rgb) {
@@ -119,7 +117,7 @@ impl Content {
             if !a.state.is_empty() && (a.state.eq_ignore_ascii_case("Sleeping") || !a.statuses.iter().any(|s| crate::statuses_ui::display_name(&s.name).eq_ignore_ascii_case(&a.state))) {
                 let mut chars=a.state.chars();
                 let state=chars.next().map(|c|c.to_uppercase().collect::<String>()+chars.as_str()).unwrap_or_default();
-                text(p,&mut card,&mut y,width,&state,10,MUTED);
+                text(p,&mut card,&mut y,width,&state,crate::game_hud::DENSE_LABEL_SIZE,MUTED);
             }
             // Innate/ongoing traits come first. No timer alone is not enough:
             // statuses like Lucky expire on an action rather than a countdown.

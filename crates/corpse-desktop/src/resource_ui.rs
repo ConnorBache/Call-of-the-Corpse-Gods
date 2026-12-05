@@ -39,10 +39,14 @@ pub fn text_width(p: &Painter, text: &str, size: u16) -> i32 {
         face.metrics(ch,size as f32).advance_width.round() as i32
     }).sum()
 }
-/// Fixed four font sizes, O(G) metric work and O(G) returned text. Unusually
+/// Consistent compact resource labels in-game, O(G) metric work and output. Unusually
 /// large totals use a leading ellipsis, preserving the signed percentage tail.
 pub fn fit_value(p: &Painter, text: &str, left: i32, right: i32) -> (String,u16,i32) {
-    let size = p.ui_font_size((10..=13).rev().find(|size| text_width(p,text,*size)<=right-left).unwrap_or(10));
+    let size = if p.compact_game_text {
+        crate::game_hud::DENSE_LABEL_SIZE
+    } else {
+        (10..=13).rev().find(|size| text_width(p,text,*size)<=right-left).unwrap_or(10)
+    };
     let mut width = text_width(p,text,size);
     if width <= right-left { return (text.into(),size,right-width); }
     let ellipsis = text_width(p,"…",size);
@@ -94,7 +98,9 @@ pub fn paint_bar_pending(p:&mut Painter,label:&str,value:&str,x:i32,y:i32,w:i32,
         p.border(pending_left,y,reserved,h,[110,90,235]);
     }
     let multiline=label.contains('\n');
-    let start=if multiline||label.is_empty(){x+6}else{x+6+text_width(p,label,size)+8};
+    let label_width=|size| if multiline||label.is_empty(){0}else{text_width(p,label,size)+8};
+    let size=if p.compact_game_text {crate::game_hud::DENSE_LABEL_SIZE}else{size};
+    let start=x+6+label_width(size);
     let(value,value_size,value_x)=fit_value(p,value,start,x+w-6);
     let previous=p.clip;
     let fill_ink=if crate::color::contrast([8,8,12],color)>=crate::color::contrast([250,247,255],color){[8,8,12]}else{[250,247,255]};
