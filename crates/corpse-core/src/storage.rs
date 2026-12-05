@@ -203,6 +203,11 @@ pub fn validate(run: &Run) -> Result<()> {
             && run.rooms_first_birth == crate::Field::Value(true)) {
         return Err(StorageError("Invalid rooms-first cyclic vents birth policy".into()));
     }
+    if !run.rooms_first_native_birth.is_missing() &&
+        !(run.rooms_first_native_birth == crate::Field::Value(true)
+            && run.rooms_first_birth == crate::Field::Value(true)) {
+        return Err(StorageError("Invalid native rooms-first birth policy".into()));
+    }
     if !run.chimera_offense_tuning_birth.is_missing() && !(run.chimera_offense_tuning_birth == crate::Field::Value(true)
         && crate::apollyon::current(run)) {
         return Err(StorageError("Invalid Chimera offense tuning birth policy".into()));

@@ -33,6 +33,7 @@ fn bundled_planner_round_trip_reproduces_seed_and_floor_history() -> Result<(), 
     let a = corpse_core::startup::create_avatar_run_rooms_first(seed)?;
     let b = corpse_core::startup::create_avatar_run_rooms_first(seed)?;
     assert_eq!(a.rooms_first_birth, Field::Value(true));
+    assert_eq!(a.rooms_first_native_birth, Field::Missing);
     assert_eq!(a.floors, b.floors);
     assert_eq!(a.ground, b.ground);
     corpse_core::storage::validate(&a).map_err(|e|e.to_string())?;
@@ -46,6 +47,7 @@ fn bundled_planner_round_trip_reproduces_seed_and_floor_history() -> Result<(), 
     let replay=corpse_core::replay::ReplaySession::create(record,true).map_err(|e|e.to_string())?;
     let replayed=replay.engine.canonical_run().map_err(|e|e.to_string())?;
     assert_eq!(replayed.rooms_first_birth, Field::Value(true));
+    assert_eq!(replayed.rooms_first_native_birth, Field::Missing);
     assert_eq!(replayed.floors.len(), a.floors.len());
     for (actual, expected) in replayed.floors.iter().zip(&a.floors) {
         assert_eq!(actual.tiles, expected.tiles);
@@ -157,5 +159,44 @@ fn fungus_feasts_cover_full_room_first_runs() -> Result<(),String> {
     eprintln!("Rooms First fungus meal counts (0/1/2 victims): {totals:?}");
     assert_eq!(totals[0],0);
     assert!(totals[2]>=50);
+    Ok(())
+}
+
+#[test]
+fn native_backend_birth_rejects_invalid_flags_without_changing_legacy_saves() -> Result<(),Box<dyn std::error::Error>> {
+    use corpse_core::{replay, startup, storage};
+    let mut run=startup::create_avatar_run("0-1-2:4")?;
+    assert_eq!(run.rooms_first_native_birth, Field::Missing);
+    assert!(!storage::serialize(&run)?.contains("\"roomsFirstNativeBirth\""));
+    let mut record=replay::ReplayRecord::from_run(&run);
+    for invalid in [Field::Value(true),Field::Value(false),Field::Null] {
+        run.rooms_first_native_birth=invalid.clone();
+        let err=storage::validate(&run).unwrap_err();
+        assert!(err.to_string().contains("Invalid native rooms-first birth policy"));
+        record.rooms_first_native_birth=invalid;
+        let err=replay::ReplaySession::create(record.clone(),true)
+            .err().expect("invalid backend birth must not construct a replay");
+        assert!(err.to_string().contains("Invalid native rooms-first birth policy"));
+    }
+    Ok(())
+}
+
+#[test]
+fn native_backend_birth_survives_future_anchor_and_snapshot() -> Result<(),String> {
+    use corpse_core::{future_floor, startup, temporal};
+    let mut run=startup::create_avatar_run_rooms_first_native("0-1-2:4")?;
+    let snapshot=temporal::Snapshot::capture(&run);
+    assert_eq!(snapshot.state.rooms_first_native_birth,Field::Value(true));
+    if !run.player.abilities.iter().any(|id|id==future_floor::ID) {
+        run.player.abilities.push(future_floor::ID.into());
+    }
+    future_floor::capture_entry(&mut run)?;
+    let anchor=run.future_floor.as_ref().and_then(|state|state.anchor.as_ref())
+        .and_then(|anchor|anchor.native_state()).expect("native floor Future anchor");
+    assert_eq!(anchor.rooms_first_native_birth,Field::Value(true));
+    assert!(future_floor::restore(&mut run)?);
+    assert_eq!(run.rooms_first_native_birth,Field::Value(true));
+    startup::ensure_floors(&mut run,3)?;
+    assert_eq!(run.floors.len(),3);
     Ok(())
 }

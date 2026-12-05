@@ -3774,7 +3774,7 @@ fn new_selected_run_with_fast(seed: &str, mode: &str, floor: Option<&str>, _fast
         #[cfg(test)]
         { corpse_core::startup::create_avatar_run(&seed)? }
         #[cfg(not(test))]
-        { corpse_core::startup::create_avatar_run_rooms_first(&seed)? }
+        { corpse_core::startup::create_avatar_run_rooms_first_native(&seed)? }
     };
     let engine=temporal::Engine::new(run).map_err(|e| e.to_string())?;
     session_store::changed();

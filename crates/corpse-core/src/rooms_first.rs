@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::BTreeMap, io::{Read, Write}, path::PathBuf, process::{Command, Stdio}, sync::Arc, time::{Duration, Instant}};
 
+mod native;
+
 const WIDTH: usize = 79;
 const HEIGHT: usize = 29;
 const MAX_REPLY: u64 = 2 * 1024 * 1024;
@@ -90,6 +92,10 @@ struct Plan {
 }
 
 fn planner(r: &Run, depth: u32, history: Option<&History>) -> Result<Value, String> {
+    if r.rooms_first_native_birth.value_or(false) {
+        return native::generate(&r.seed, depth, history, &crate::rooms_population::extras(r, depth));
+    }
+
     let location = std::env::current_exe().map_err(|e| e.to_string())?;
     let runtime = location.parent().ok_or("Could not locate the game executable")?.join("rooms-first");
     let script = std::env::var_os("CORPSE_ROOMS_FIRST_SCRIPT").map(PathBuf::from)

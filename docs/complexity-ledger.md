@@ -2898,3 +2898,8 @@ exposed creatures add O(A(C log B + M)) worst-case; floor observation builds
 a cell lookup once in O(M log M + C log M + C B) expected time and O(M + C B)
 temporary memory before constant expected lookup per observed tile. No
 gameplay RNG is consumed by cyclic emissions or cloud expiry.
+
+### Native Rooms First floor generation
+
+See [the native floor generation ledger](rooms-first-native-generation.md) for
+per-stage bounds, deterministic search limits, and the legacy compatibility path.
