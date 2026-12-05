@@ -2,8 +2,8 @@
 set -euo pipefail
 
 mode=${1:?build or publish}
-commit=be2a59467546127443f62332446ed3c10a888817
-tree=3be45eccd71669f5be6d73271e736155143e24a9
+commit=246c7c24e278ff920ed419b8bcf04b990c3c38cb
+tree=c1ec17c957b5a9984af5e4e9ff27dded684f86d6
 tag=r52-apollyon-20261205-rooms-first
 asset=Call-of-the-Corpse-Gods-R52-Rooms-First-Windows-x64.zip
 sdk="${RUNNER_TEMP:?}/corpse-r52-sdk"
@@ -140,7 +140,7 @@ LINKER
   sed -i -e "s|$source|<checkout>|g" -e "s|$sdk|<windows-sdk>|g" "$evidence/windows-build.log"
   python3 "$packer" record-build --source-snapshot "$evidence/source.json"     --log "$evidence/windows-build.log" --exit-code-file "$evidence/windows-build.exit"     --command "cargo ${build_args[*]}" --binary "$exe" --host 'GitHub Actions Ubuntu 24.04 x86_64'     --environment "SOURCE_GIT_COMMIT=$commit" --environment 'Rust 1.99.1 pinned xz components'     --environment 'MinGW POSIX and SDL2 pinned archives' --output "$evidence/build.json"
   test_args=(test --workspace --locked --offline --lib --bins)
-  filters=('rooms_first' 'rooms_hazard_tests' 'water_wave_column_phase_and_subpixel_translation_keep_the_same_shape' 'gameplay_panel_text' 'linear_amulet_damage' 'unknown_roster_uses_question_marks' 'bestiary_progress' 'bats_use_lowercase_v' 'release_policy::')
+  filters=('rooms_first' 'rooms_hazard_tests' 'water_wave_column_phase_and_subpixel_translation_keep_the_same_shape' 'gameplay_typography_keeps_two_sizes' 'crowded_right_rail_uses_one_small_size' 'linear_amulet_damage' 'unknown_roster_uses_question_marks' 'bestiary_progress' 'bats_use_lowercase_v' 'release_policy::')
   (
     unset SDL2_LIB_DIR
     for filter in "${filters[@]}"; do
@@ -177,6 +177,7 @@ Extract the entire Windows x64 ZIP into a new folder and open `corpse-desktop.ex
 - **Room-only loot.** Items stay out of hallways. Distance, doors, special rooms and previously placed items affect the random placement weights.
 - **Encounter generation and balance.** Biome-eligible hordes are selected against floor threat and blessing budgets. The solver can try alternate lairs or, when useful, extend a small group to at most six creatures. The Archipelago adds the Eel and Shark, alongside updates to existing enemy balance and spawning rules.
 - **Rendering.** Doors are bright orange `+` signs, current arrows and shallow-water tildes use a gentle traveling wave without stretching, and tiles use their own terrain-specific colors and glyphs.
+- **HUD typography.** Categories use consistent 9- or 11-pixel text. All divine and item abilities use 9, without shrinking the map glyphs.
 - **Existing saves.** Keep your old saves. Continue preserves the generator selected when the run was created; choose a new descent to see rooms-first generation.
 
 Verified on Windows: the packaged game opened to the title screen, started and autosaved a genuine rooms-first descent, and advanced a turn. A full Windows playthrough was not tested.

@@ -965,7 +965,7 @@ impl Painter {
     /// The gameplay canvas and every sheet painted on it share the right rail's
     /// typography. Sheet transforms retain this flag while replacing geometry.
     pub fn ui_font_size(&self, requested: u16) -> u16 {
-        if self.compact_game_text { crate::typography_ui::GAME_UI_TEXT_SIZE } else { requested }
+        if self.compact_game_text { crate::typography_ui::gameplay_font_size(requested) } else { requested }
     }
     fn ui_overrides(&self, role: crate::typography_ui::Role) -> crate::typography_ui::Overrides {
         let mut overrides = crate::typography_ui::overrides(&self.profile, role);
@@ -973,7 +973,7 @@ impl Painter {
         overrides
     }
     pub fn ui_text_style(&self, role: crate::typography_ui::Role, mut base: crate::typography_ui::RoleStyle) -> crate::typography_ui::RoleStyle {
-        if self.compact_game_text { base.font_size = f64::from(crate::typography_ui::GAME_UI_TEXT_SIZE); }
+        if self.compact_game_text { base.font_size = f64::from(self.ui_font_size(base.font_size.round() as u16)); }
         self.ui_overrides(role).apply(base)
     }
     pub fn close_hint(&mut self, x:i32, y:i32) {
@@ -1466,7 +1466,9 @@ impl Painter {
         let mut _paint_profile = paint_profile_bench::span(if alpha == 1. { paint_profile_bench::Kind::AsciiUnit } else { paint_profile_bench::Kind::AsciiScaled });
         let code = ch as usize;
         if !(32..=126).contains(&code) {
-            self.text(&ch.to_string(), x, y, h as u16, c);
+            // Preserve the map's size instead of consulting the UI shrink policy.
+            let size = if self.compact_game_text { 11 } else { h as u16 };
+            self.text_at_size(&ch.to_string(), x, y, size, c);
             return None;
         }
         if ch == ' ' {
@@ -2237,7 +2239,7 @@ impl Painter {
         let mut cards=vec![];
         let n=offers.len().min(3);
         let names=offers.iter().take(n);
-        let max_w=names.clone().map(|a|self.widest_text_line(Role::Headings,&a.name,20)
+        let max_w=names.clone().map(|a|self.widest_text_line(Role::Headings,&a.name,crate::game_hud::ABILITY_LABEL_SIZE)
                  .max(self.widest_text_line(Role::Tooltips,&a.description,15))).max().unwrap_or(0);
         let w=(max_w+64).clamp(234,BLESSING_DOCK.2);
         let mut y=BLESSING_DOCK.1+16;
@@ -2265,8 +2267,9 @@ impl Painter {
                 let (x,y,w,h)=rect.tuple();
                 p.rect(x,y,w,h,if i==selected {[36,41,53]} else {[11,13,21]});
                 p.border(x,y,w,h,[53,55,68]);p.rect(x,y,3,h,a.color);
-                let name=p.fit_text_role(Role::Headings,&a.name,w-28,20);
-                p.text_role(Role::Headings,&name,x+14,y+9,20,a.color);
+                let size=crate::game_hud::ABILITY_LABEL_SIZE;
+                let name=p.fit_text_role(Role::Headings,&a.name,w-28,size);
+                p.text_role(Role::Headings,&name,x+14,y+9,size,a.color);
                 let old=p.clip;
                 p.clip=Some((x+14,y+34,w-28,h-34));
                 for (i,line) in rows.iter().enumerate() {
@@ -2357,13 +2360,13 @@ impl Painter {
         self.condition_meter_tinted(m,x,y,w,[193,138,255]);
     }
     pub fn condition_meter_tinted(&mut self, m: &crate::statuses_ui::Meter, x: i32, y: i32, w: i32, tint:Rgb) {
-        let label = self.condition_meter_label(m,w);
+        let (label, size) = self.condition_meter_label(m,w);
         self.text_role(
             crate::typography_ui::Role::Secondary,
             &label,
             x,
             y,
-            13,
+            size,
             tint,
         );
         if m.duration.is_some() {
@@ -2382,12 +2385,12 @@ impl Painter {
             }
         }
     }
-    fn condition_meter_label(&self,m:&crate::statuses_ui::Meter,w:i32)->String {
+    fn condition_meter_label(&self,m:&crate::statuses_ui::Meter,w:i32)->(String,u16) {
         let name=crate::statuses_ui::display_name(&m.name);
         let suffix=m.duration.map_or_else(String::new,|n|format!(" {n}"));
         let role=crate::typography_ui::Role::Secondary;
-        let available=(w-self.measure_text_role(role,&suffix,13).ceil() as i32).max(0);
-        format!("{}{suffix}",self.fit_text_role(role,name,available,13))
+        let size=if self.compact_game_text {crate::game_hud::DENSE_LABEL_SIZE}else{13};
+        (crate::game_hud::fitted_name(self,role,name,&suffix,w,size),size)
     }
     pub fn creature_summary(&mut self, a: &Creature, x: i32, y: i32, w: i32, compact: bool) {
         self.text_role(
@@ -2955,7 +2958,7 @@ impl Painter {
         crate::game_hud::paint_depth(self,v,hud);
         crate::game_hud::panel(self,hud.divine);
         crate::game_hud::scroll_mark(self,hud.divine,v.total_abilities,self.ability_capacity(),v.total_abilities.saturating_sub(v.abilities.len()));
-        let ability_font=crate::game_hud::ability_label_size(self,v,hud);
+        let ability_font=crate::game_hud::ABILITY_LABEL_SIZE;
         crate::game_hud::paint_item_rail(self,v,hud,ability_font);
         if self.intersects_damage(map_right,0,left-map_right,self.logical_height()) {
             #[cfg(test)]
@@ -3193,42 +3196,45 @@ pub fn hellfire(frame: u32) -> Picture {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn gameplay_panel_text_reuses_the_sidebar_size_in_paint_and_measurement() {
-        use crate::typography_ui::{Role, RoleStyle, GAME_UI_TEXT_SIZE};
+    fn gameplay_typography_keeps_two_sizes_in_measurement_paint_and_sheets() {
+        use crate::typography_ui::{Role, RoleStyle};
         let mut p = Painter::new();
         p.resize(1920, 1080);
+        let phrase = "Masque of the Trickster";
         p.set_responsive_canvas(true);
-        let phrase = "Creature details";
-        let same_width = p.measure_text_role(Role::Primary, phrase, GAME_UI_TEXT_SIZE);
         for role in Role::ALL {
-            for asked in [8, 11, 16, 24] {
-                assert_eq!(p.ui_text_style(role, RoleStyle::baseline(asked as f64)).font_size,
-                    f64::from(GAME_UI_TEXT_SIZE));
-                assert_eq!(p.measure_text_role(role, phrase, asked), same_width);
+            for (asked, expected) in [(8,9), (9,9), (10,9), (11,11), (16,11), (24,11)] {
+                assert_eq!(p.ui_text_style(role, RoleStyle::baseline(f64::from(asked))).font_size,
+                    f64::from(expected));
+                assert_eq!(p.measure_text_role(role, phrase, asked),p.measure_text_role(role, phrase, expected));
             }
         }
+        let width=p.measure_text_role(Role::Primary,phrase,9).ceil() as i32;
+        assert!(p.measure_text_role(Role::Primary,phrase,11)>f64::from(width));
+        assert_eq!(p.fit_text_role(Role::Primary,phrase,width,9),phrase);
+        assert!(p.fit_text_role(Role::Primary,phrase,width,11).ends_with('…'));
         p.clear([0; 3]);
-        p.text(phrase, 28, 84, 8, INK);
-        let right_rail = p.pixels.clone();
+        p.text_at_size(phrase, 28, 84, 9, INK);
+        let small = p.pixels.clone();
         p.clear([0; 3]);
-        p.text_role(Role::Headings, phrase, 28, 84, 24, INK);
-        assert_eq!(p.pixels, right_rail);
+        p.text_role(Role::Headings, phrase, 28, 84, 10, INK);
+        assert_eq!(p.pixels, small);
         p.centered_sheet(|p| {
             assert!(!p.gameplay_canvas());
-            assert_eq!(p.ui_font_size(24), GAME_UI_TEXT_SIZE);
-            assert_eq!(p.measure_text_role(Role::Tooltips, phrase, 16), same_width);
-            p.text_role(Role::Headings, phrase, 20, 20, 24, INK);
+            assert_eq!(p.ui_font_size(24),11);
+            assert_eq!(p.ui_font_size(9),9);
+            assert_eq!(p.fit_text_role(Role::Tooltips,phrase,width,9),phrase);
         });
         assert!(p.gameplay_canvas());
-        // Cell typography is independent of panel sizing.
+        // Map marks don't use the text fallback sizing.
         p.clear([0; 3]);
-        p.text_at_size("3", 30, 80, 7, INK);
-        let cell_counter = p.pixels.clone();
+        p.text_at_size("Ω", 30, 80, 11, INK);
+        let map_mark = p.pixels.clone();
         p.clear([0; 3]);
-        p.text("3", 30, 80, 7, INK);
-        assert_ne!(p.pixels, cell_counter);
+        p.map_glyph('Ω', 30, 80, 9, 9, INK);
+        assert_eq!(p.pixels, map_mark);
         p.set_responsive_canvas(false);
-        assert_eq!(p.ui_font_size(24), 24);
+        assert_eq!(p.ui_font_size(24),24);
     }
 
     use super::*;
@@ -3687,14 +3693,15 @@ mod gameplay_hierarchy_tests {
         for (name,compact) in [("Discord: hostile to all","Discord"),("Rooted","Rooted"),("Corroded","Corroded"),("Fire Immunity","Fire immune")] {
             for turns in [3.,6.,20.,999.] {
                 let m=crate::statuses_ui::Meter{name:name.into(),duration:Some(turns),reference:turns,reference_known:true,percent:100.};
-                let label=p.condition_meter_label(&m,124);
+                let (label,size)=p.condition_meter_label(&m,124);
                 assert_eq!(label,format!("{compact} {turns}"));
-                assert!(p.measure_text_role(crate::typography_ui::Role::Secondary,&label,13)<=124.);
+                assert!(p.measure_text_role(crate::typography_ui::Role::Secondary,&label,size)<=124.);
             }
         }
         let m=crate::statuses_ui::Meter{name:"Long legacy condition".into(),duration:Some(5.),reference:5.,reference_known:true,percent:100.};
-        assert_eq!(p.condition_meter_label(&m,124),"Long legacy … 5");
-        assert!(p.measure_text_role(crate::typography_ui::Role::Secondary,&p.condition_meter_label(&m,124),13)<=124.);
+        let (label,size)=p.condition_meter_label(&m,124);
+        assert_eq!(label,"Long legacy … 5");
+        assert!(p.measure_text_role(crate::typography_ui::Role::Secondary,&label,size)<=124.);
     }
     fn scene() -> View {
         let e = corpse_core::temporal::Engine::load(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();

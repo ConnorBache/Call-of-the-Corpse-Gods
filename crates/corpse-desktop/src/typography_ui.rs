@@ -2,8 +2,13 @@
 //! schema defaults are not a substitute for the source CSS cascade.
 use crate::appearance_profile::Profile;
 
-/// Common in-game text size, matching the small right-hand item and ability rails.
+/// The two logical text sizes shared by the gameplay HUD and its panels.
 pub const GAME_UI_TEXT_SIZE: u16 = 11;
+pub const GAME_UI_SMALL_TEXT_SIZE: u16 = 9;
+
+pub fn gameplay_font_size(requested: u16) -> u16 {
+    if requested < GAME_UI_TEXT_SIZE { GAME_UI_SMALL_TEXT_SIZE } else { GAME_UI_TEXT_SIZE }
+}
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Role {
     Primary,

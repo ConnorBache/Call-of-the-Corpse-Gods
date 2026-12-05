@@ -396,17 +396,17 @@ impl PackView {
         if self.quick_kind.is_some() {
             if self.quick_kind==Some("heart") {
                 self.heart_metrics=self.groups.iter().fold([0,28,0],|[name,badge,stat],g|[
-                    name.max(p.measure_text_role(Role::Inventory,&self.row_label(g),14).ceil() as i32),
+                    name.max(p.measure_text_role(Role::Inventory,&self.row_label(g),9).ceil() as i32),
                     badge.max(g.blessings.map_or(28,|n| crate::render::resource_ui::text_width(p,&n.to_string(),12)+12)),
-                    stat.max(p.measure_text_role(Role::Inventory,&g.supply_note,12).ceil() as i32),
+                    stat.max(p.measure_text_role(Role::Inventory,&g.supply_note,9).ceil() as i32),
                 ]);
                 let base=660.min(modal_ui::map_menu_area(area).2);
                 let old=(base-155).max(1);
                 self.heart_column_x=if base>=295 {heart_columns(old,self.heart_metrics).1}else{old*55/100};
             } else {
                 self.heart_metrics[0]=self.groups.iter().map(|g|
-                    p.widest_text_line(Role::Inventory,&self.row_label(g),14)
-                        .max(p.widest_text_line(Role::Inventory,&g.supply_note,12))).max().unwrap_or(0);
+                    p.widest_text_line(Role::Inventory,&self.row_label(g),9)
+                        .max(p.widest_text_line(Role::Inventory,&g.supply_note,9))).max().unwrap_or(0);
             }
             self.layout=self.resolve_layout(p,area,self.minimum_list_width);
             self.list_scroll=self.list_scroll.clamp(0,self.list_max_scroll());
@@ -1104,8 +1104,9 @@ impl PackView {
             p.rect(row.0,row.1+row.3-1,row.2,1,p.profile.rgb("ui.colors.border"));
             let label=self.row_label(g);
             let name_width=if hearts{heart_badge_x}else{row.2-16};
-            let name=p.fit_text_role(Role::Inventory,&label,(name_width-16).max(1),14);
-            p.text_role(Role::Inventory,&name,row.0+8,y+5,14,p.profile.rgb("ui.colors.primary"));
+            let size=crate::game_hud::DENSE_LABEL_SIZE;
+            let name=p.fit_text_role(Role::Inventory,&label,(name_width-16).max(1),size);
+            p.text_role(Role::Inventory,&name,row.0+8,y+5,size,p.profile.rgb("ui.colors.primary"));
             if let Some(blessings)=g.blessings {
                 let x=row.0+name_width;
                 let text=blessings.to_string();
@@ -1113,11 +1114,13 @@ impl PackView {
                 p.rect(x,y+6,w,20,crate::game_hud::YELLOW);
                 p.text(&text,x+(w-crate::render::resource_ui::text_width(p,&text,12))/2,y+8,12,[24,20,8]);
                 let stat_x=x+heart_badge_width+9;
-                let stat=p.fit_text_role(Role::Inventory,&g.supply_note,(row.0+row.2-stat_x-4).max(1),12);
-                p.text_role(Role::Inventory,&stat,stat_x,y+9,12,p.profile.rgb("ui.colors.secondary"));
+                let size=crate::game_hud::DENSE_LABEL_SIZE;
+                let stat=p.fit_text_role(Role::Inventory,&g.supply_note,(row.0+row.2-stat_x-4).max(1),size);
+                p.text_role(Role::Inventory,&stat,stat_x,y+9,size,p.profile.rgb("ui.colors.secondary"));
             } else {
-                let note=p.fit_text_role(Role::Inventory,&g.supply_note,(row.2-16).max(1),12);
-                p.text_role(Role::Inventory,&note,row.0+8,y+24,12,p.profile.rgb("ui.colors.secondary"));
+                let size=crate::game_hud::DENSE_LABEL_SIZE;
+                let note=p.fit_text_role(Role::Inventory,&g.supply_note,(row.2-16).max(1),size);
+                p.text_role(Role::Inventory,&note,row.0+8,y+24,size,p.profile.rgb("ui.colors.secondary"));
             }
         }
         draw_scrollbar(p,list,self.list_scroll,self.list_max_scroll());
@@ -1175,8 +1178,9 @@ impl PackView {
         );
         if self.request.is_some() {
             let hint_width=(self.layout.cancel.0-self.layout.list.0-8).max(1);
-            let hint=p.fit_text_role(Role::Primary,&self.hint(),hint_width,13);
-            p.text_role(Role::Primary,&hint,self.layout.list.0,self.layout.bounds.1+74,13,p.profile.rgb("ui.colors.headings"));
+            let size=crate::game_hud::DENSE_LABEL_SIZE;
+            let hint=p.fit_text_role(Role::Primary,&self.hint(),hint_width,size);
+            p.text_role(Role::Primary,&hint,self.layout.list.0,self.layout.bounds.1+74,size,p.profile.rgb("ui.colors.headings"));
             p.border(
                 self.layout.cancel.0,
                 self.layout.cancel.1,
@@ -1194,8 +1198,9 @@ impl PackView {
             );
         }
         if self.request.is_none() && self.quick_kind.is_none() && self.stamp.revision >= 50. {
-            let summary = p.fit_text_role(Role::Primary, &self.stamp.category_summary, self.layout.bounds.2 - 24, 13);
-            p.text_role(Role::Primary, &summary, self.layout.list.0, self.layout.bounds.1 + 74, 13, p.profile.rgb("ui.colors.secondary"));
+            let size=crate::game_hud::DENSE_LABEL_SIZE;
+            let summary=p.fit_text_role(Role::Primary,&self.stamp.category_summary,self.layout.bounds.2 - 24,size);
+            p.text_role(Role::Primary, &summary, self.layout.list.0, self.layout.bounds.1 + 74, size, p.profile.rgb("ui.colors.secondary"));
         }
         p.clip = Some(self.layout.list.tuple());
         for (section, y) in self.section_positions() {

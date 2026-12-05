@@ -14,10 +14,14 @@ cases = [
     {"version": 1, "seed": "62", "depth": 30, "history": {}},
     {"version": 1, "seed": "62", "depth": 40, "history": {}},
 ]
-finished = subprocess.run([str(a.interpreter.resolve()), "-u", str(a.sidecar.resolve())],
-                          cwd=a.sidecar.resolve().parent, text=True, check=True, capture_output=True,
+# A venv's python is commonly a symlink. Keep its path in argv so it
+# finds that venv's pyvenv.cfg and version-pinned dependencies.
+finished = subprocess.run([str(a.interpreter.absolute()), "-u", str(a.sidecar.resolve())],
+                          cwd=a.sidecar.resolve().parent, text=True, capture_output=True,
                           input="".join(json.dumps(case)+"\n" for case in cases),
                           creationflags=0x08000000 if os.name == "nt" else 0, timeout=450)
+if finished.returncode:
+    raise RuntimeError(f"Generator exited {finished.returncode}: {finished.stderr.strip()}")
 results = [json.loads(line) for line in finished.stdout.splitlines()]
 if len(results) != len(cases):
     raise ValueError(f"Expected {len(cases)} witnesses, got {len(results)}")

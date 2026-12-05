@@ -12,6 +12,7 @@ pub const DIVINE_SLOTS: usize = 15;
 pub const ITEM_SLOTS: usize = 14; // ten amulets, bow, Dreamwalk, Masque, Borge shard
 pub const ABILITY_INSET: i32 = 3;
 const MIN_ABILITY_ROW: i32 = 18;
+pub const DENSE_LABEL_SIZE: u16 = crate::typography_ui::GAME_UI_SMALL_TEXT_SIZE;
 pub const YELLOW: [u8;3] = [255,218,74];
 pub const RAIL_INSET: i32 = 8;
 pub const STATUS_SLOTS: usize = 4;
@@ -253,7 +254,7 @@ pub fn paint_nav(p:&mut Painter,t:Tracks) {
         p.rect(r.0,r.1,r.2,r.3,if active {[47,40,63]} else {[24,21,35]});
         p.border(r.0,r.1,r.2,r.3,if active {GOLD} else {[67,59,78]});
         let text=if id==7&&p.bestiary_unread {"Bestiary !"} else {name};
-        let size=12;
+        let size=p.ui_font_size(11);
         let len=p.measure_text_role(crate::typography_ui::Role::Primary,text,size).ceil() as i32;
         p.text(text,r.0+(r.2-len)/2,r.1+(r.3-i32::from(size))/2,size,if active {GOLD}else{INK});
     }
@@ -368,7 +369,7 @@ fn paint_supply(p: &mut Painter, b: Rect, id: usize, name: &str, count: u32, max
     }
 }
 // A fixed type size keeps the footer from changing scale as the pointer moves.
-const INSPECTOR_TEXT_SIZE: u16 = 10;
+const INSPECTOR_TEXT_SIZE: u16 = 9;
 const INSPECTOR_LINE_HEIGHT: i32 = 13;
 const INSPECTOR_MAX_ROWS: usize = 3;
 const INSPECTOR_INSET: i32 = 8;
@@ -405,8 +406,8 @@ pub fn paint_footer(p:&mut Painter,v:&View,t:Tracks,notice:&str) {
             p.text_role(role, line, r.0 + INSPECTOR_INSET,
                 top + i as i32 * INSPECTOR_LINE_HEIGHT, INSPECTOR_TEXT_SIZE, INK);
         }
+        let z=t.gods;
         for i in 0..3 {
-            let z=t.gods;
             let left=z.0+z.2*i/3;
             let width=z.0+z.2*(i+1)/3-left;
             let rect=Rect(left,z.1,width,z.3);
@@ -414,14 +415,19 @@ pub fn paint_footer(p:&mut Painter,v:&View,t:Tracks,notice:&str) {
             if let Some((name,color))=v.god_labels.get(i as usize) {
                 if p.god_hover==Some(i as usize) {paint_hover_focus(p,rect);}
                 p.rect(left+1,z.1+1,width-2,2,*color);
-                let name=p.fit_text_role(role,name,width-16,14);
-                p.text(&name,left+9,z.1+(z.3-14)/2,14,*color);
+                let size=DENSE_LABEL_SIZE;
+                let name=p.fit_text_role(role,name,width-16,size);
+                p.text(&name,left+9,z.1+(z.3-size as i32)/2,size,*color);
             }
         }
         let z=t.stats;
         let [damage,hp,dr,acc,dodge]=v.player_stats;
-        p.text(&format!("DMG {damage:+}  HP {hp:+}  DR {dr}"),z.0+8,z.1+4,11,INK);
-        p.text(&format!("ACC {acc}  DODGE {dodge}"),z.0+8,z.1+18,11,MUTED);
+        let stats=[format!("DMG {damage:+}  HP {hp:+}  DR {dr}"),format!("ACC {acc}  DODGE {dodge}")];
+        let size=DENSE_LABEL_SIZE;
+        for (i, label) in stats.iter().enumerate() {
+            let label=p.fit_text_role(role,label,z.2-16,size);
+            p.text(&label,z.0+8,z.1+4+i as i32*14,size,if i==0 {INK}else{MUTED});
+        }
         let pack = &v.pack_hud;
         let shards=format!("Phantasmii {}",pack.shards);
         p.text(&shards,z.0+8,z.1+32,10,[194,161,236]);
@@ -445,17 +451,11 @@ fn ring_boxes(p:&Painter,r:Rect,names:&[String])->Vec<(Rect,usize,String,u16)> {
     let labels=groups.iter().map(|(name,n,_)|if *n==1{name.to_string()}else{format!("{name} ×{n}")}).collect::<Vec<_>>();
     let role=crate::typography_ui::Role::Primary;
     let max=r.2-14;
-    let widths=|p:&Painter,size:u16|labels.iter().map(|s|p.measure_text_role(role,s,size).ceil() as i32+10).collect::<Vec<_>>();
-    let mut size=9;
-    let mut cuts=widths(p,size);
-    let mut split=labels.len().div_ceil(2);
-    for n in (9..=11).rev() {
-        let w=widths(p,n);
-        if let Some(i)=(0..=w.len()).filter(|&i|w[..i].iter().sum::<i32>()<=max&&w[i..].iter().sum::<i32>()<=max)
-            .min_by_key(|&i|(w[..i].iter().sum::<i32>()-w[i..].iter().sum::<i32>()).abs()) {
-            size=n;cuts=w;split=i;break;
-        }
-    }
+    let size=DENSE_LABEL_SIZE;
+    let cuts=labels.iter().map(|s|p.measure_text_role(role,s,size).ceil() as i32+10).collect::<Vec<_>>();
+    let split=(0..=cuts.len()).filter(|&i|cuts[..i].iter().sum::<i32>()<=max&&cuts[i..].iter().sum::<i32>()<=max)
+        .min_by_key(|&i|(cuts[..i].iter().sum::<i32>()-cuts[i..].iter().sum::<i32>()).abs())
+        .unwrap_or_else(|| labels.len().div_ceil(2));
     for (line,range) in [0..split,split..labels.len()].into_iter().enumerate(){
         let y=r.1+21+line as i32*19;
         let mut x=r.0+7;
@@ -494,12 +494,6 @@ pub fn scroll_mark(p:&mut Painter,r:Rect,count:usize,visible:usize,offset:usize)
     p.rect(r.0+r.2-6,r.1+6,2,height,[50,44,64]);
     p.rect(r.0+r.2-6,r.1+6+top,2,thumb,[144,112,174]);
 }
-/// Prefer the regular label size, then shrink only this label. Reserve width
-/// for the tier suffix so an unusually long item still shows its upgrade.
-pub fn group_name_size(p:&Painter,role:crate::typography_ui::Role,names:&[(String,i32)],max:u16)->u16 {
-    if p.gameplay_canvas() { return crate::typography_ui::GAME_UI_TEXT_SIZE; }
-    (9..=max).rev().find(|&size|names.iter().all(|(n,w)|p.measure_text_role(role,n,size)<=*w as f64)).unwrap_or(9)
-}
 pub fn fitted_name(p:&Painter,role:crate::typography_ui::Role,name:&str,suffix:&str,width:i32,size:u16)->String {
     let reserved=p.measure_text_role(role,suffix,size).ceil() as i32;
     format!("{}{suffix}",p.fit_text_role(role,name,(width-reserved).max(0),size))
@@ -525,7 +519,16 @@ pub fn divine_name_width(a:&crate::ability_ui::AbilityView,rail:i32)->i32 {
     }else{rail-17}
 }
 const AIM_DOT: [u8;3] = [111,238,118];
-fn item_name_width(item:&ItemAction,rail:i32)->i32 { rail-if item.amulet{74}else{68} }
+fn item_detail(item:&ItemAction)->String {
+    item.arrows.map_or_else(||item.hint.clone().unwrap_or_else(||"Apply".to_owned()), |n|format!("{n} arrows"))
+}
+fn item_name_width(p:&Painter,item:&ItemAction,rail:i32)->i32 {
+    if item.amulet { return rail-74; }
+    if item.reserve.is_some() { return rail-68; }
+    // Short hints like ON/Ready leave more text room than a full meter.
+    // Right edge = rail − 9; reserve the 7px left inset and a 4px gap.
+    rail-20-resource_ui::text_width(p,&item_detail(item),9)
+}
 fn paint_amulet_aim_dot(p:&mut Painter,x:i32,y:i32) {
     p.rect(x-5,y-1,5,3,AIM_DOT);
     p.rect(x-4,y-2,3,5,AIM_DOT);
@@ -534,13 +537,8 @@ pub fn right_slot(row:Rect)->Rect {Rect(row.0+row.2-53,row.1+(row.3-13)/2,48,13)
 fn tier_suffix(tier:Option<u8>)->String{
     match tier {Some(n) if n>1=>format!(" +{}",n-1),_=>String::new()}
 }
-/// O(D+I) bounded measurements for D displayed divine powers and I item actions.
-pub fn ability_label_size(p:&Painter,v:&View,t:Tracks)->u16 {
-    let role=crate::typography_ui::Role::Primary;
-    let mut names=v.abilities.iter().map(|a|(a.name.clone(),divine_name_width(a,t.divine.2))).collect::<Vec<_>>();
-    names.extend(v.pack_hud.items.iter().map(|a|(format!("{}{}",a.label,tier_suffix(a.tier)),item_name_width(a,t.items.2))));
-    group_name_size(p,role,&names,11)
-}
+/// Divine powers and item abilities share one size across every loadout.
+pub const ABILITY_LABEL_SIZE: u16 = DENSE_LABEL_SIZE;
 pub fn god_at(t:Tracks,count:usize,x:i32,y:i32)->Option<usize> {
     let z=t.gods;
     if !z.contains(x,y) {return None;}
@@ -564,7 +562,7 @@ pub fn paint_item_rail(p:&mut Painter,v:&View,t:Tracks,size:u16) {
         let label_x=r.0+7;
         let label_y=y+(row.3-size as i32)/2;
         let suffix=tier_suffix(a.tier);
-        let width=item_name_width(a,r.2);
+        let width=item_name_width(p,a,r.2);
         let fitted=fitted_name(p,role,&a.label,&suffix,width,size);
         if let Some((nova,age))=p.magick_nova.filter(|(n,_)|a.amulet&&a.source==QuickSource::Item(n.item)) {
             // Fit the common prefix using the committed (wider) tier, so that
@@ -581,7 +579,7 @@ pub fn paint_item_rail(p:&mut Painter,v:&View,t:Tracks,size:u16) {
         if let Some((current,max))=a.reserve {
             resource_ui::paint_bar(p,"",&format!("{current:.0}/{max:.0}"),x,my,w,h,game_color(&p.profile,"ui.colors.energy"),current/max.max(1.),9);
         } else {
-            let detail=a.arrows.map_or_else(||a.hint.clone().unwrap_or_else(||"Apply".to_owned()), |n|format!("{n} arrows"));
+            let detail=item_detail(a);
             let dx=x+w-resource_ui::text_width(p,&detail,9);
             p.text(&detail,dx,my+2,9,[147,210,246]);
         }
@@ -600,9 +598,9 @@ pub fn magick_nova_layout(p:&Painter,v:&View)->Option<(f64,Rect)> {
     let (index,a)=v.pack_hud.items.iter().skip(offset).take(slots.count).enumerate()
         .find(|(_,a)|a.amulet&&a.source==QuickSource::Item(nova.item))?;
     let row=slots.row(index);
-    let size=ability_label_size(p,v,t);
+    let size=ABILITY_LABEL_SIZE;
     let suffix=tier_suffix(a.tier);
-    let fitted=fitted_name(p,crate::typography_ui::Role::Primary,&a.label,&suffix,item_name_width(a,t.items.2),size);
+    let fitted=fitted_name(p,crate::typography_ui::Role::Primary,&a.label,&suffix,item_name_width(p,a,t.items.2),size);
     let prefix=fitted.strip_suffix(&suffix).unwrap_or(&fitted);
     let x=t.items.0+7+resource_ui::text_width(p,prefix,size)+resource_ui::text_width(p," ",size);
     let w=resource_ui::text_width(p,suffix.trim_start(),size);
@@ -632,7 +630,7 @@ mod tests {
         let rail=tracks.items;
         let slots=tracks.item_geometry();
         let row=slots.row(new.pack_hud.items.iter().position(|a|a.source==QuickSource::Item(id+1.)).unwrap());
-        let size=ability_label_size(&p,&new,tracks);
+        let size=ABILITY_LABEL_SIZE;
         let suffix=Rect(rail.0+7+resource_ui::text_width(&p,"Firebolt Am. ",size),row.1+(row.3-size as i32)/2,
             resource_ui::text_width(&p,"+4",size),size as i32);
         let native=p.logical_damage_rect(suffix.0,suffix.1,suffix.2,suffix.3).unwrap();
@@ -886,6 +884,30 @@ mod tests {
             assert_eq!(i.name,old);
             assert_eq!(i.effect.as_ref().unwrap(),effect);
         }
+    }
+
+    #[test]
+    fn crowded_right_rail_uses_one_small_size_and_keeps_names_and_cost_slots() {
+        use crate::typography_ui::Role;
+        let mut p=Painter::new();
+        p.resize(1920,1080);
+        p.set_responsive_canvas(true);
+        let role=Role::Primary;
+        let size=ABILITY_LABEL_SIZE;
+        assert_eq!(size,9);
+        let mask=ItemAction {source:QuickSource::Item(1.),label:"Masque of the Trickster".into(),
+            amulet:false,arrows:None,reserve:None,tier:None,hint:Some("Ready".into())};
+        let width=item_name_width(&p,&mask,p.hud_tracks().items.2);
+        assert!(p.measure_text_role(role,&mask.label,11)>f64::from(width));
+        assert_eq!(fitted_name(&p,role,&mask.label,"",width,size),mask.label);
+        assert_eq!(fitted_name(&p,role,"Bow","",width,size),"Bow");
+        let item="Lightning Am.";
+        let suffix=" +99";
+        let total=p.measure_text_role(role,&format!("{item}{suffix}"),9).ceil() as i32;
+        assert_eq!(fitted_name(&p,role,item,suffix,total,size),"Lightning Am. +99");
+        let narrow=fitted_name(&p,role,item,suffix,total-12,size);
+        assert!(narrow.ends_with("… +99"));
+        assert!(p.measure_text_role(role,&narrow,size)<=f64::from(total-12));
     }
 
     #[test]
