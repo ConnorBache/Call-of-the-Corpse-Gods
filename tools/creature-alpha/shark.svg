@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="296" height="174" viewBox="0 0 296 174">
+  <title>Shark bestiary emblem</title>
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1" gradientTransform="rotate(90)">
+      <stop stop-color="#263d52"/>
+      <stop offset=".58" stop-color="#53788c"/>
+      <stop offset="1" stop-color="#a3bdc9"/>
+    </linearGradient>
+  </defs>
+  <path fill="#253a51" stroke="#102033" stroke-width="3" stroke-linejoin="round"
+    d="M84 94 Q52 83 36 53 Q25 34 12 30 Q21 51 23 78 Q24 105 8 131 Q29 126 44 107 Q61 102 79 114 Z"/>
+  <path fill="#46697f" stroke="#142537" stroke-width="3" stroke-linejoin="round"
+    d="M108 67 Q137 49 145 19 Q164 28 171 57 L203 77 Z"/>
+  <path fill="url(#body)" stroke="#132637" stroke-width="3" stroke-linejoin="round"
+    d="M33 91 Q59 92 88 74 Q135 40 199 58 Q240 61 270 80 Q276 85 267 93 L234 109 253 125 Q242 139 221 141 Q173 148 119 135 Q80 126 55 105 Z"/>
+  <path fill="#b1c6ce" opacity=".88"
+    d="M61 102 Q107 103 154 95 Q209 88 251 93 L229 108 247 125 Q233 140 204 139 Q124 143 61 102Z"/>
+  <path fill="#1c2330" d="M267 94 Q244 95 226 105 Q220 110 225 118 Q231 126 252 125 L234 109Z"/>
+  <path fill="#dce9de" d="M229 103 l5 6 4-8 5 4 2-6 5 4 2-5 5 3 3-5 -22 6 Z M230 119 l4-6 4 8 4-3 3 6Z"/>
+  <path fill="#47697d" stroke="#20394d" stroke-width="2.5" stroke-linejoin="round"
+    d="M140 108 Q151 126 184 157 Q158 157 127 133 Q114 124 109 119 Z"/>
+  <path fill="none" stroke="#2b4b60" stroke-width="2.2" stroke-linecap="round"
+    d="M190 96 q-5 12 0 20 M196 94 q-4 12 0 21 M202 93 q-3 11 0 19 M210 92 q-2 10 1 17"/>
+  <path fill="none" stroke="#8ba9b9" opacity=".62" stroke-width="2.4" stroke-linecap="round"
+    d="M84 85 Q129 54 188 64 M177 68 Q192 67 208 69"/>
+  <ellipse cx="230.5" cy="84" rx="4.8" ry="4.2" fill="#0d1520"/>
+  <circle cx="231" cy="83" r="2.5" fill="#d8ebdc"/>
+  <circle cx="232" cy="83" r="1.15" fill="#10243a"/>
+</svg>

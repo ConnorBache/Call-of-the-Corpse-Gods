@@ -84,5 +84,6 @@
       "bestiaryTraitsInitialized": 1
     }
   },
-  {"id": 0, "x": 0, "y": 0, "creatureKind": "eel", "name": "Eel", "glyph": "e", "color": "#77BEC1", "hp": 36, "maxHp": 36, "energy": 0, "stats": {"offense": 10, "defense": 0, "accuracy": 11, "dodge": 18, "dr": 0, "perception": 45, "maxEnergy": 0}, "state": "wandering", "abilities": ["enemy:beast:fast", "enemy:beast:aquatic", "enemy:beast:submerge"], "active": [], "conditions": {"bestiaryTraitsInitialized": 1, "underwater": 1, "submergedStealth": 6}}
+  {"id": 0, "x": 0, "y": 0, "creatureKind": "eel", "name": "Eel", "glyph": "e", "color": "#77BEC1", "hp": 36, "maxHp": 36, "energy": 0, "stats": {"offense": 10, "defense": 0, "accuracy": 11, "dodge": 18, "dr": 0, "perception": 45, "maxEnergy": 0}, "state": "wandering", "abilities": ["enemy:beast:fast", "enemy:beast:aquatic", "enemy:beast:submerge"], "active": [], "conditions": {"bestiaryTraitsInitialized": 1, "underwater": 1, "submergedStealth": 6}},
+  {"id": 0, "x": 0, "y": 0, "creatureKind": "shark", "name": "Shark", "glyph": "S", "color": "#8BAFC9", "hp": 76, "maxHp": 76, "energy": 0, "stats": {"offense": 26, "defense": 0, "accuracy": 15, "dodge": 8, "dr": 1, "perception": 45, "maxEnergy": 0}, "state": "wandering", "abilities": ["enemy:beast:aquatic"], "active": [], "conditions": {"bestiaryTraitsInitialized": 1}}
 ]

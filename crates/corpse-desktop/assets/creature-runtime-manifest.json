@@ -19,9 +19,9 @@
     "libwebp": "1.6.0",
     "numpy": "2.3.5"
   },
-  "count": 85,
-  "total_source_bytes": 81588021,
-  "total_encoded_bytes": 12290338,
+  "count": 86,
+  "total_source_bytes": 81604378,
+  "total_encoded_bytes": 12297778,
   "plates": [
     {
       "id": "banshee",
@@ -1510,6 +1510,30 @@
       "visible_rgb_rmse": 4.221574654566204,
       "visible_rgb_max_error": 54,
       "visible_rgb_psnr_db": 35.621314133369964
+    },
+    {
+      "id": "shark",
+      "width": 296,
+      "height": 174,
+      "source_file": "shark.png",
+      "source_sha256": "da277b9edc6d3911678458a683e28bf57c34e9546934a704eb77bcf9a81032a5",
+      "source_rgba_sha256": "9d6a8de6e02857e0ed19cfe85057570c8cd296011e4fa378629cffd5ac3e75af",
+      "encoded_file": "shark.webp",
+      "encoded_sha256": "a74b8bc3bd1d3532d25b0490ecef00dc063e46cd1ee0c0f885b03a7959a3b1c4",
+      "encoded_rgba_sha256": "b76e049cede0a970634cdc904fcefd08c34cc1836307d83e1d8c043fba2c1556",
+      "alpha_sha256": "f32230d059bfd147135e648536a14ad9f096e4b8111d1b33208b147bb7023ee3",
+      "decoded_alpha_sha256": "f32230d059bfd147135e648536a14ad9f096e4b8111d1b33208b147bb7023ee3",
+      "source_bytes": 16357,
+      "encoded_bytes": 7440,
+      "alpha_exact": true,
+      "dimensions_exact": true,
+      "visible_rgb_channels": 58233,
+      "visible_rgb_absolute_error_sum": 92221,
+      "visible_rgb_squared_error_sum": 373781,
+      "visible_rgb_mae": 1.5836553157144575,
+      "visible_rgb_rmse": 2.5335182009629644,
+      "visible_rgb_max_error": 61,
+      "visible_rgb_psnr_db": 40.05632303591332
     },
     {
       "id": "shellback-beetle",

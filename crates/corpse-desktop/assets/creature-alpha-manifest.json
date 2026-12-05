@@ -1,6 +1,6 @@
 {
   "counts": {
-    "authored-alpha-preserved": 5,
+    "authored-alpha-preserved": 6,
     "legacy-reference-needs-manual-mask": 72,
     "reviewed-partial-cleanup-needs-manual-edge-review": 3,
     "reviewed-targeted-alpha-repair-needs-manual-edge-review": 5
@@ -1125,6 +1125,22 @@
       "source_sha256": "0cde43db8c95b460fa3db78ed1af94140cf4f0a16fbd3b50f6fce8f10575729e",
       "status": "reviewed-targeted-alpha-repair-needs-manual-edge-review",
       "width": 1254
+    },
+    {
+      "candidate_review_status": "accepted",
+      "candidate_sha256": null,
+      "height": 174,
+      "id": "shark",
+      "legacy_rgba_sha256": null,
+      "legacy_webp_sha256": null,
+      "manual_queue_reasons": [],
+      "original_path": "crates/corpse-desktop/assets/creatures/shark.png",
+      "reason": "Procedural Shark silhouette with authored transparent background.",
+      "runtime_path": "crates/corpse-desktop/assets/creatures-rgba/shark.png",
+      "runtime_sha256": "da277b9edc6d3911678458a683e28bf57c34e9546934a704eb77bcf9a81032a5",
+      "source_sha256": "da277b9edc6d3911678458a683e28bf57c34e9546934a704eb77bcf9a81032a5",
+      "status": "authored-alpha-preserved",
+      "width": 296
     },
     {
       "candidate_review_status": "not-reviewed",

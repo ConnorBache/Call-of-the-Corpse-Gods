@@ -772,7 +772,12 @@ fn actor_stat_values(actor: &corpse_core::Actor, revision: f64) -> [f64; 7] {
 /// Floor/recipe and cold-cache helper costs: docs/revision52-bestiary-stats.md.
 /// No live actors, RNG, discovery changes or combat calibration from page colors.
 fn stat_rows(entry: &Entry, revision: f64) -> Vec<(&'static str, String)> {
-    let depths = birth_depths(entry, revision);
+    let mut depths = birth_depths(entry, revision);
+    // The room-generation prototype has no native floor census, but the Shark's
+    // native template is fixed. Sample one birth without advertising a native depth.
+    if depths.is_empty() && entry.id == "shark" && revision >= 52. {
+        depths.push(1);
+    }
     let mut bounds: Option<([f64; 7], [f64; 7])> = None;
     let mut uses_energy = false;
     // No public birth is not proof of incapability: character-dependent pages
@@ -861,11 +866,13 @@ fn setting_ranges(text: &str) -> Vec<std::ops::Range<usize>> {
         } else { None }
     }).collect()
 }
-fn body_lines(p: &Painter, body: &str, width: i32, size: u16) -> Vec<ContentLine> {
+fn body_lines(p: &Painter, body: &str, width: i32, size: u16, preserve_case: bool) -> Vec<ContentLine> {
     let mut body = body.split_whitespace().collect::<Vec<_>>().join(" ");
     let ranges = setting_ranges(&body);
-    for range in &ranges {
-        body.replace_range(range.start + 4..range.end, "Flesh");
+    if !preserve_case {
+        for range in &ranges {
+            body.replace_range(range.start + 4..range.end, "Flesh");
+        }
     }
     let mut offset = 0;
     let mut first_range = 0;
@@ -951,7 +958,7 @@ fn fit_content_part(p:&Painter,entry:&Entry,width:i32,columns:bool,max_height:i3
             for text in p.prose_lines(heading, width, size) {
                 lines.push(ContentLine { text, heading: true, emphasis: vec![] });
             }
-            lines.extend(body_lines(p, &body, width, size));
+            lines.extend(body_lines(p, &body, width, size, entry.id == "shark" && heading == "NATURAL HISTORY"));
         };
         if part == -1 || part == -2 {
         section("APPEARANCE", entry.description.clone());
@@ -1190,6 +1197,29 @@ mod tests {
         }
     }
     #[test]
+    fn shark_manual_uses_authored_prose_and_fixed_birth_stats() {
+        let m=Manual::new();
+        let shark=m.catalog.entries.iter().find(|e|e.id=="shark").unwrap();
+        assert_eq!(shark.description,corpse_core::new_creatures::SHARK_INSPECTOR);
+        assert_eq!(natural_history(shark),corpse_core::new_creatures::SHARK_HISTORY);
+        assert!(birth_depths(shark,52.).is_empty());
+        let stats=stat_rows(shark,52.);
+        for (label,value) in [("HP","76"),("Accuracy","30"),("Damage","18"),("Dodge","18"),("DR","1")] {
+            assert!(stats.iter().any(|(k,v)| *k==label && v==value),"{label}: {stats:?}");
+        }
+        assert!(!stats.iter().any(|(k,_)| *k=="Energy"));
+        let mut manual=Manual::new();
+        manual.preview_all();
+        assert!(manual.select_id("shark"));
+        manual.prepare_art();
+        let painter=Painter::new();
+        let page=resolve_page(&painter,shark,manual.art.as_ref().map(|(_,a)|a));
+        let prose=page.content.lines.iter().filter(|l| !l.heading)
+            .map(|l|l.text.as_str()).collect::<Vec<_>>().join(" ");
+        assert!(prose.contains(corpse_core::new_creatures::SHARK_INSPECTOR));
+        assert!(prose.contains(corpse_core::new_creatures::SHARK_HISTORY));
+    }
+    #[test]
     fn summoned_duplicates_are_excluded_only_from_bestiary() {
         let mut m = Manual::new(); m.preview_all();
         assert!(m.catalog.companions.is_empty());
@@ -1336,7 +1366,14 @@ mod tests {
                         actors.push(expected);
                     }
                 }
-                if actors.is_empty() { assert!(stat_rows(entry, revision).iter().all(|r| r.1 == "Varies")); }
+                if actors.is_empty() && entry.id == "shark" && revision >= 52. {
+                    let mut floor=test_floor(1);
+                    floor.tiles[12]="water".into();
+                    let mut rng=corpse_core::rng::GenerationRng::new(1);
+                    let actor=corpse_core::population::create_population_actor_revision(
+                        &mut 1.,&mut floor,"shark",12,false,&mut rng,revision).unwrap();
+                    assert_ranges(entry,&[actor],revision);
+                } else if actors.is_empty() { assert!(stat_rows(entry, revision).iter().all(|r| r.1 == "Varies")); }
                 else { assert_ranges(entry, &actors, revision); }
             }
         }
@@ -1625,8 +1662,9 @@ corpse_core::population::fungus_revision(d as u32, revision).unwrap()
             (first_depth(e).unwrap_or(usize::MAX),e.name.to_lowercase(),e.id.clone())
         }).collect();
         assert!(keys.windows(2).all(|w| w[0]<=w[1]));
-        assert!(keys.iter().all(|k|k.0!=usize::MAX));
-        assert_eq!(m.ids().last().map(String::as_str),Some("dragon"));
+        let (native,prototype):(Vec<_>,Vec<_>)=keys.iter().partition(|k|k.0!=usize::MAX);
+        assert_eq!(native.last().map(|k|k.2.as_str()),Some("dragon"));
+        assert_eq!(prototype.iter().map(|k|k.2.as_str()).collect::<Vec<_>>(),["eel","shark"]);
     }
     #[test]
     fn all_bestiary_entries_preserve_owner_supplied_natural_history() {
@@ -1713,6 +1751,7 @@ corpse_core::population::fungus_revision(d as u32, revision).unwrap()
                 "minotaur" => "A creature of the Labyrinth. Now prowls the Flesh, recklessly charging forward at intruders.",
                 "dragon" => "The most dangerous of reptiles, a legendary predator found only in the depths of most magickal caves. And of course, in the Flesh, from whence they are spawned.",
                 "eel" => corpse_core::new_creatures::EEL_HISTORY,
+                "shark" => corpse_core::new_creatures::SHARK_HISTORY,
                 "night-crawler" => corpse_core::new_creatures::NIGHT_HISTORY,
                 "skin-walker" => corpse_core::new_creatures::SKIN_HISTORY,
                 _ => panic!("Unexpected bestiary entry without authored history: {}", e.id),
@@ -1730,7 +1769,7 @@ corpse_core::population::fungus_revision(d as u32, revision).unwrap()
             for c in "the Flesh".chars() {
                 assert_eq!(p.prose_width(&c.to_string(), size, false), p.prose_width(&c.to_string(), size, true));
             }
-            let lines = body_lines(&p, "its flesh, THE flesh. the flesh! other flesh", 60, size);
+            let lines = body_lines(&p, "its flesh, THE flesh. the flesh! other flesh", 60, size, false);
             let bold = lines.iter().flat_map(|line| line.emphasis.iter().map(|r| line.text[r.clone()].to_owned())).collect::<Vec<_>>().join(" ");
             assert_eq!(bold, "THE Flesh the Flesh");
             assert!(lines.iter().all(|line| p.prose_width(&line.text, size, false) <= 60));
@@ -1750,7 +1789,7 @@ corpse_core::population::fungus_revision(d as u32, revision).unwrap()
     fn setting_bold_changes_actual_pixels_without_changing_layout() {
         let mut regular = Painter::new();
         let mut bold = Painter::new();
-        let line = body_lines(&bold, "the Flesh", 288, 20).remove(0);
+        let line = body_lines(&bold, "the Flesh", 288, 20, false).remove(0);
         regular.prose(&line.text, 20, 20, 20, [255,255,255], false);
         paint_content_line(&mut bold, &line, 20, 20, 20, [255,255,255]);
         assert_ne!(regular.pixels, bold.pixels);

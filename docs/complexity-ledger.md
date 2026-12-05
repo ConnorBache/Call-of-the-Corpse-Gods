@@ -2839,3 +2839,12 @@ identity comparison to existing swimming checks, with no additional RNG
 or per-floor storage. Submerged visibility and fast action scheduling use
 the shared creature rules. The rooms-first prototype selects the Eel and
 its packs; the legacy native layout generator is unchanged.
+
+## Shark (native actor support)
+
+Shark uses the existing O(1) population terrain/ichor admission and shared
+aquatic routing. It starts at the surface, without Eel's submerge or fast
+traits. No new per-turn scan or random draw. Shark adds one fixed identity to
+the once-built heart index and one immutable portrait to the desktop art index.
+The archived generator does not place Sharks; the rooms-first prototype admits
+them only in Archipelago rooms. Existing saves and replays are not retuned.

@@ -754,7 +754,7 @@ fn creature(v: &Value) -> bool {
         .strip_prefix("Mercuria’s ")
         .or_else(|| s.strip_prefix("Mercuria's "))
         .unwrap_or(s);
-    if ["eel", "Eel", "vent-fungus", "Vent Fungus", "night-crawler", "Night Crawler", "skin-walker", "Skin Walker", "saidribee-queen", "Saidribee Queen"].contains(&s) {
+    if ["eel", "Eel", "shark", "Shark", "vent-fungus", "Vent Fungus", "night-crawler", "Night Crawler", "skin-walker", "Skin Walker", "saidribee-queen", "Saidribee Queen"].contains(&s) {
         return true;
     }
     identities()["creatures"]
