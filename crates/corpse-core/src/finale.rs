@@ -82,6 +82,18 @@ pub(crate) fn apply_replay_policy(r: &mut Run, from: &Field<usize>, cursor: usiz
     }
 }
 
+pub(crate) fn landing_and_teeth_current(r: &Run) -> bool {
+    r.collapse_landing_and_teeth_from.as_ref().is_some() && crate::apollyon::current(r)
+}
+pub(crate) fn apply_landing_policy(r: &mut Run, from: &Field<usize>, cursor: usize) {
+    if from.as_ref() == Some(&cursor) { r.collapse_landing_and_teeth_from = cursor.into(); }
+    else if cursor == 0 { r.collapse_landing_and_teeth_from = Field::Missing; }
+}
+pub(crate) fn safe_player_fall(r:&Run) -> bool {
+    r.depth < f64::from(crate::apollyon::PORTAL_FLOOR) && landing_and_teeth_current(r)
+        && r.floor().and_then(|f| at(f,&r.player)).is_some_and(|i| collapsed(r,r.depth,i))
+}
+
 pub fn is_boss(a: &Actor) -> bool { a.creature_kind.as_ref().is_some_and(|k| k == BOSS_KIND) }
 pub fn ending(r: &Run) -> Option<&'static str> {
     if crate::apollyon::current(r) {return crate::apollyon::ending(r);}
@@ -414,7 +426,7 @@ fn erode(r: &mut Run, depth: u32, cells: &[usize]) {
 }
 
 /// Existing flight semantics apply, including equipment, Ascend and Phase Through.
-/// A collapse chasm is bottomless: loose objects/corpses and non-flying actors leave play.
+/// Loose objects, corpses and non-flying monsters leave play. The player can fall below.
 fn settle_floor(r: &mut Run, depth: u32) -> Result<(), String> {
     let f = r.floors.iter().find(|f| f.depth == depth as f64).unwrap();
     let w = f.width();
@@ -450,6 +462,10 @@ pub fn intercept_actor_falls(r: &mut Run, depth: f64, candidates: &[f64]) -> Res
 
 pub fn fall_player(r: &mut Run) -> Result<(), String> {
     if r.status != "playing" { return Ok(()); }
+    if safe_player_fall(r) {
+        let (depth,id)=(r.depth,r.player.id);
+        return crate::travel::fall_actors_one_level(r,depth,&[id],None);
+    }
     let p = r.player.clone();
     crate::resources::record_loss(r,&p,"hp",p.hp.max(0.));
     r.player.hp = 0.;
@@ -457,11 +473,12 @@ pub fn fall_player(r: &mut Run) -> Result<(), String> {
     crate::engine::log(r,FALL_MESSAGE,"environment");
     Ok(())
 }
-/// True only for an actual fall attempt at a collapse-created gap, not hovering above it.
+/// Intercepts only historical or terminal collapse gaps; current survivable gaps use normal transfer.
 pub fn intercept_fall(r: &mut Run) -> Result<bool, String> {
     let yes = r.floor().and_then(|f| at(f,&r.player)).is_some_and(|i| collapsed(r,r.depth,i));
-    if yes { fall_player(r)?; }
-    Ok(yes)
+    let lethal = yes && !safe_player_fall(r);
+    if lethal { fall_player(r)?; }
+    Ok(lethal)
 }
 pub fn try_escape(r: &mut Run) -> bool {
     if !enabled(r) || r.status != "playing" || r.depth != 1. || r.collapse.as_ref().is_none() { return false; }

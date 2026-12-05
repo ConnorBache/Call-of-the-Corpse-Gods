@@ -182,6 +182,7 @@ impl Snapshot {
         restored.execute_rules_from = run.execute_rules_from.clone();
         restored.whole_heart_energy_from = run.whole_heart_energy_from.clone();
         restored.vent_dispersion_from = run.vent_dispersion_from.clone();
+        restored.collapse_landing_and_teeth_from = run.collapse_landing_and_teeth_from.clone();
         restored.vision_birthers_from = run.vision_birthers_from.clone();
         restored.combat_pack_rules_from = run.combat_pack_rules_from.clone();
         restored.soul_stone_from = run.soul_stone_from.clone();
@@ -631,6 +632,7 @@ pub fn remember_future(run: &mut Run, history: &History) -> Result<()> {
     copy.execute_rules_from = Field::Missing;
     copy.whole_heart_energy_from = Field::Missing;
     copy.vent_dispersion_from = Field::Missing;
+    copy.collapse_landing_and_teeth_from = Field::Missing;
     copy.vision_birthers_from = Field::Missing;
     copy.combat_pack_rules_from = if crate::combat_pack_rules::current(run) { 0usize.into() } else { Field::Missing };
     copy.soul_stone_from = Field::Missing;
@@ -699,6 +701,7 @@ fn commit_future41(run:&mut Run, history:&mut History, mut restored:Run, next_hi
     restored.execute_rules_from=run.execute_rules_from.clone();
     restored.whole_heart_energy_from = run.whole_heart_energy_from.clone();
     restored.vent_dispersion_from = run.vent_dispersion_from.clone();
+    restored.collapse_landing_and_teeth_from = run.collapse_landing_and_teeth_from.clone();
     restored.vision_birthers_from = run.vision_birthers_from.clone();
     restored.combat_pack_rules_from=run.combat_pack_rules_from.clone();
     restored.soul_stone_from=run.soul_stone_from.clone();
@@ -761,6 +764,7 @@ pub fn restore_future(run: &mut Run, history: &mut History) -> Result<bool> {
         restored.execute_rules_from = run.execute_rules_from.clone();
         restored.whole_heart_energy_from = run.whole_heart_energy_from.clone();
         restored.vent_dispersion_from = run.vent_dispersion_from.clone();
+        restored.collapse_landing_and_teeth_from = run.collapse_landing_and_teeth_from.clone();
         restored.vision_birthers_from = run.vision_birthers_from.clone();
         restored.combat_pack_rules_from = run.combat_pack_rules_from.clone();
         restored.soul_stone_from = run.soul_stone_from.clone();
@@ -1217,6 +1221,9 @@ impl Engine {
         crate::balance_rules::admit_current(&mut run).map_err(StorageError)?;
         crate::combat_pack_rules::admit(&mut run).map_err(StorageError)?;
         crate::finale::admit_current(&mut run).map_err(StorageError)?;
+        if crate::apollyon::current(&run) && run.collapse_landing_and_teeth_from.is_missing() {
+            run.collapse_landing_and_teeth_from = run.replay.len().into();
+        }
         crate::blood_mist::admit_current(&mut run).map_err(StorageError)?;
         crate::half_here::admit_current(&mut run).map_err(StorageError)?;
         crate::screamer_rules::admit_range(&mut run).map_err(StorageError)?;

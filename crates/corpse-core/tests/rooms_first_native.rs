@@ -6,6 +6,7 @@ fn native_birth_keeps_its_backend_on_save_and_replay() -> Result<(), Box<dyn std
     let mut run = startup::create_avatar_run_rooms_first_native("0-1-2:4")?;
     assert_eq!(run.rooms_first_birth, Field::Value(true));
     assert_eq!(run.rooms_first_native_birth, Field::Value(true));
+    assert_eq!(run.collapse_landing_and_teeth_from, Field::Value(0));
     let repeat = startup::create_avatar_run_rooms_first_native("0-1-2:4")?;
     assert_eq!(storage::canonical_value(&run)?, storage::canonical_value(&repeat)?);
 
@@ -22,6 +23,7 @@ fn native_birth_keeps_its_backend_on_save_and_replay() -> Result<(), Box<dyn std
     let session = replay::ReplaySession::create(record, true)?;
     let start = session.engine.canonical_run()?;
     assert_eq!(start.rooms_first_native_birth, Field::Value(true));
+    assert_eq!(start.collapse_landing_and_teeth_from, Field::Value(0));
     for (actual, expected) in start.floors.iter().zip(&repeat.floors) {
         assert_eq!(actual.tiles, expected.tiles);
         assert_eq!(actual.rooms_first_history, expected.rooms_first_history);

@@ -75,6 +75,8 @@ pub struct ReplayRecord {
     pub whole_heart_energy_from: Field<usize>,
     #[serde(rename = "ventDispersionFrom", default, skip_serializing_if = "Field::is_missing")]
     pub vent_dispersion_from: Field<usize>,
+    #[serde(rename = "collapseLandingAndTeethFrom", default, skip_serializing_if = "Field::is_missing")]
+    pub collapse_landing_and_teeth_from: Field<usize>,
     #[serde(rename = "visionBirthersFrom", default, skip_serializing_if = "Field::is_missing")]
     pub vision_birthers_from: Field<usize>,
     #[serde(rename = "combatPackRulesFrom", default, skip_serializing_if = "Field::is_missing")]
@@ -301,6 +303,7 @@ impl ReplayRecord {
             execute_rules_from: match run.execute_rules_from { Field::Value(n) => n.into(), _ => Field::Missing },
             whole_heart_energy_from: match run.whole_heart_energy_from { Field::Value(n) => n.into(), _ => Field::Missing },
             vent_dispersion_from: run.vent_dispersion_from.clone(),
+            collapse_landing_and_teeth_from: run.collapse_landing_and_teeth_from.clone(),
             vision_birthers_from: run.vision_birthers_from.clone(),
             soul_stone_from: match run.soul_stone_from { Field::Value(n) => n.into(), _ => Field::Missing },
             beckoning_rules_from: match run.beckoning_rules_from { Field::Value(n) => n.into(), _ => Field::Missing },
@@ -639,6 +642,12 @@ impl ReplayRecord {
             && matches!(self.soul_stone_from, Field::Value(n) if n <= self.commands.len())) {
             return Err(StorageError("Invalid Soul Stone command boundary".into()));
         }
+        if !self.collapse_landing_and_teeth_from.is_missing()
+            && !(self.apollyon_route_birth == Field::Value(true)
+                && matches!(self.collapse_landing_and_teeth_from, Field::Value(n) if n <= self.commands.len()))
+        {
+            return Err(StorageError("Invalid collapse landing and teeth replay boundary".into()));
+        }
         if !self.vision_birthers_from.is_missing()
             && !(self.simulation_revision.value_or(29.) >= 52.
                 && matches!(self.vision_birthers_from, Field::Value(n) if n <= self.commands.len()))
@@ -737,6 +746,7 @@ impl ReplayRecord {
         crate::execute_rules::apply_replay_policy(&mut engine.run, &self.execute_rules_from, cursor);
         crate::inventory::heart_items::apply_energy_replay_policy(&mut engine.run, &self.whole_heart_energy_from, cursor);
         crate::environment::apply_vent_dispersion_replay_policy(&mut engine.run, &self.vent_dispersion_from, cursor);
+        crate::finale::apply_landing_policy(&mut engine.run, &self.collapse_landing_and_teeth_from, cursor);
         apply_birther_vision_policy(&mut engine.run, &self.vision_birthers_from, cursor);
         crate::combat_pack_rules::replay(&mut engine.run, &self.combat_pack_rules_from, cursor);
         crate::soul_stone::apply_replay_policy(&mut engine.run, &self.soul_stone_from, cursor);
@@ -809,6 +819,7 @@ impl ReplaySession {
         crate::execute_rules::apply_replay_policy(&mut initial, &record.execute_rules_from, 0);
         crate::inventory::heart_items::apply_energy_replay_policy(&mut initial, &record.whole_heart_energy_from, 0);
         crate::environment::apply_vent_dispersion_replay_policy(&mut initial, &record.vent_dispersion_from, 0);
+        crate::finale::apply_landing_policy(&mut initial, &record.collapse_landing_and_teeth_from, 0);
         apply_birther_vision_policy(&mut initial, &record.vision_birthers_from, 0);
         crate::combat_pack_rules::replay(&mut initial, &record.combat_pack_rules_from, 0);
         crate::soul_stone::apply_replay_policy(&mut initial, &record.soul_stone_from, 0);
@@ -880,6 +891,7 @@ impl ReplaySession {
         crate::execute_rules::apply_replay_policy(&mut initial, &record.execute_rules_from, 0);
         crate::inventory::heart_items::apply_energy_replay_policy(&mut initial, &record.whole_heart_energy_from, 0);
         crate::environment::apply_vent_dispersion_replay_policy(&mut initial, &record.vent_dispersion_from, 0);
+        crate::finale::apply_landing_policy(&mut initial, &record.collapse_landing_and_teeth_from, 0);
         apply_birther_vision_policy(&mut initial, &record.vision_birthers_from, 0);
         crate::combat_pack_rules::replay(&mut initial, &record.combat_pack_rules_from, 0);
         crate::soul_stone::apply_replay_policy(&mut initial, &record.soul_stone_from, 0);
@@ -921,7 +933,7 @@ impl ReplaySession {
             crate::combat_pack_rules::replay(&mut self.engine.run, &self.record.combat_pack_rules_from, self.cursor);
         }
         if self.record.soul_stone_from.as_ref()==Some(&self.cursor)
-            || self.record.river_on_stone_from.as_ref()==Some(&self.cursor) || self.record.remains_rules_from.as_ref()==Some(&self.cursor) || self.record.phantasmii_blessings_from.as_ref()==Some(&self.cursor) || self.record.mercuria_amulet_from.as_ref()==Some(&self.cursor) || self.record.local_floor_ticks_from.as_ref()==Some(&self.cursor) || self.record.banshee_shriek_from.as_ref()==Some(&self.cursor) || self.record.phantasmii_discount_from.as_ref()==Some(&self.cursor) || self.record.borge_throw_from.as_ref()==Some(&self.cursor) || self.record.minotaur_bump_from.as_ref()==Some(&self.cursor) || self.record.death_gas_rules_from.as_ref()==Some(&self.cursor) || self.record.screamer_range_from.as_ref()==Some(&self.cursor) || self.record.half_here_energy_from.as_ref()==Some(&self.cursor) || self.record.half_here_lock_from.as_ref()==Some(&self.cursor) || self.record.blood_mist_fire_rules_from.as_ref()==Some(&self.cursor) || self.record.future_floor_rules_from.as_ref()==Some(&self.cursor) || self.record.gas_rules_from.as_ref()==Some(&self.cursor) || self.record.commandment_rules_from.as_ref()==Some(&self.cursor) || self.record.screamer_rules_from.as_ref()==Some(&self.cursor) || self.record.ragelight_rules_from.as_ref()==Some(&self.cursor) || self.record.collapse_rules_from.as_ref()==Some(&self.cursor) || self.record.balance_rules_from.as_ref()==Some(&self.cursor) || self.record.beckoning_rules_from.as_ref()==Some(&self.cursor) || self.record.riptide_rally_from.as_ref()==Some(&self.cursor) || self.record.star_power_from.as_ref()==Some(&self.cursor) || self.record.dream_shards_from.as_ref()==Some(&self.cursor) || self.record.stone_seal_from.as_ref()==Some(&self.cursor) || self.record.adjacent_attack_sight_from.as_ref()==Some(&self.cursor) || self.record.ichor_fire_rules_from.as_ref()==Some(&self.cursor) || self.record.execute_rules_from.as_ref()==Some(&self.cursor) || self.record.whole_heart_energy_from.as_ref()==Some(&self.cursor) || self.record.vent_dispersion_from.as_ref()==Some(&self.cursor) || self.record.vision_birthers_from.as_ref()==Some(&self.cursor) || self.record.steam_rules_from.as_ref()==Some(&self.cursor) || self.record.ember_rules_from.as_ref()==Some(&self.cursor) || self.record.ring_rules_from.as_ref()==Some(&self.cursor) || self.record.potion_rules_from.as_ref()==Some(&self.cursor) || self.record.potion_retirements_from.as_ref()==Some(&self.cursor) || self.record.amulet_rules_from.as_ref()==Some(&self.cursor) || self.record.snapshot_from.as_ref()==Some(&self.cursor) || self.record.firebolt_travel_from.as_ref()==Some(&self.cursor) {self.record.apply_policy(&mut self.engine,self.cursor).map_err(crate::engine::EngineError)?;}
+            || self.record.river_on_stone_from.as_ref()==Some(&self.cursor) || self.record.remains_rules_from.as_ref()==Some(&self.cursor) || self.record.phantasmii_blessings_from.as_ref()==Some(&self.cursor) || self.record.mercuria_amulet_from.as_ref()==Some(&self.cursor) || self.record.local_floor_ticks_from.as_ref()==Some(&self.cursor) || self.record.banshee_shriek_from.as_ref()==Some(&self.cursor) || self.record.phantasmii_discount_from.as_ref()==Some(&self.cursor) || self.record.borge_throw_from.as_ref()==Some(&self.cursor) || self.record.minotaur_bump_from.as_ref()==Some(&self.cursor) || self.record.death_gas_rules_from.as_ref()==Some(&self.cursor) || self.record.screamer_range_from.as_ref()==Some(&self.cursor) || self.record.half_here_energy_from.as_ref()==Some(&self.cursor) || self.record.half_here_lock_from.as_ref()==Some(&self.cursor) || self.record.blood_mist_fire_rules_from.as_ref()==Some(&self.cursor) || self.record.future_floor_rules_from.as_ref()==Some(&self.cursor) || self.record.gas_rules_from.as_ref()==Some(&self.cursor) || self.record.commandment_rules_from.as_ref()==Some(&self.cursor) || self.record.screamer_rules_from.as_ref()==Some(&self.cursor) || self.record.ragelight_rules_from.as_ref()==Some(&self.cursor) || self.record.collapse_rules_from.as_ref()==Some(&self.cursor) || self.record.balance_rules_from.as_ref()==Some(&self.cursor) || self.record.beckoning_rules_from.as_ref()==Some(&self.cursor) || self.record.riptide_rally_from.as_ref()==Some(&self.cursor) || self.record.star_power_from.as_ref()==Some(&self.cursor) || self.record.dream_shards_from.as_ref()==Some(&self.cursor) || self.record.stone_seal_from.as_ref()==Some(&self.cursor) || self.record.adjacent_attack_sight_from.as_ref()==Some(&self.cursor) || self.record.ichor_fire_rules_from.as_ref()==Some(&self.cursor) || self.record.execute_rules_from.as_ref()==Some(&self.cursor) || self.record.whole_heart_energy_from.as_ref()==Some(&self.cursor) || self.record.vent_dispersion_from.as_ref()==Some(&self.cursor) || self.record.collapse_landing_and_teeth_from.as_ref()==Some(&self.cursor) || self.record.vision_birthers_from.as_ref()==Some(&self.cursor) || self.record.steam_rules_from.as_ref()==Some(&self.cursor) || self.record.ember_rules_from.as_ref()==Some(&self.cursor) || self.record.ring_rules_from.as_ref()==Some(&self.cursor) || self.record.potion_rules_from.as_ref()==Some(&self.cursor) || self.record.potion_retirements_from.as_ref()==Some(&self.cursor) || self.record.amulet_rules_from.as_ref()==Some(&self.cursor) || self.record.snapshot_from.as_ref()==Some(&self.cursor) || self.record.firebolt_travel_from.as_ref()==Some(&self.cursor) {self.record.apply_policy(&mut self.engine,self.cursor).map_err(crate::engine::EngineError)?;}
         Ok(Some(outcome))
     }
     pub fn finished(&self) -> bool {
@@ -966,6 +978,7 @@ impl ReplaySession {
         crate::execute_rules::apply_replay_policy(&mut initial, &self.record.execute_rules_from, 0);
         crate::inventory::heart_items::apply_energy_replay_policy(&mut initial, &self.record.whole_heart_energy_from, 0);
         crate::environment::apply_vent_dispersion_replay_policy(&mut initial, &self.record.vent_dispersion_from, 0);
+        crate::finale::apply_landing_policy(&mut initial, &self.record.collapse_landing_and_teeth_from, 0);
         apply_birther_vision_policy(&mut initial, &self.record.vision_birthers_from, 0);
         crate::combat_pack_rules::replay(&mut initial, &self.record.combat_pack_rules_from, 0);
         crate::soul_stone::apply_replay_policy(&mut initial, &self.record.soul_stone_from, 0);
@@ -988,7 +1001,7 @@ impl ReplaySession {
 fn create_initial(record: &ReplayRecord) -> Result<Run, String> {
     // A live zero-command upgrade did not generate its starting floors with shards.
     let birth = if record.phantasmii_birth_shards.value_or(false) { &record.phantasmii_blessings_from } else { &Field::Missing };
-    if record.compressed_depths.value_or(false) { return crate::startup::create_avatar_run_replay_policies(&record.seed, &record.amulet_rules_from, &record.potion_rules_from, &record.potion_retirements_from, &record.ring_rules_from, &record.gas_rules_from, &record.future_floor_rules_from, birth, &record.dream_shards_from, &record.avatar_starter_policy, &record.loot_redesign_birth, &record.encounter_cycle_birth, &record.apollyon_route_birth, &record.enemy_energy_v1, &record.hemomancer_split_birth, &record.gasser_cooldown_birth, &record.child_ruin_birth, &record.pale_spitter_plain_birth, &record.screamer_twenty_birth, &record.birther_twins_birth, &record.zillennia_ruin_birth, &record.witch_cooldowns_birth, &record.long_enemy_casts_birth, &record.bombardier_cooldown_birth, &record.greater_chomper_plain_birth, &record.greater_spitter_cooldown_birth, &record.greater_gasser_cooldown_birth, &record.greater_screamer_cooldown_birth, &record.greater_birther_twins_birth, &record.river_drake_jet_birth, &record.tricorn_spells_birth, &record.pentacorn_spells_birth, &record.valta_moonbeam_birth, &record.heptacorn_spells_birth, &record.dragon_flight_cooldown_birth, &record.heartless_summons_birth, &record.no_enemy_energy_birth, &record.strong_power_potions_birth, &record.encounter_density_birth, &record.unspeak_cooldowns_birth, &record.small_power_potions_birth, &record.normal_allies_birth, &record.whole_power_potions_birth, &record.power_rings_birth, &record.no_water_stamps_birth, &record.first_sight_grace_birth, &record.danger_hearts_birth, &record.composite_bow_upgrade_birth, &record.linear_amulet_damage_birth, &record.enemy_offense_tuning_birth, &record.chimera_offense_tuning_birth, &record.rooms_first_birth, &record.rooms_first_fungus_feasts_birth, &record.rooms_first_cyclic_vents_birth, &record.rooms_first_native_birth); }
+    if record.compressed_depths.value_or(false) { return crate::startup::create_avatar_run_replay_policies(&record.seed, &record.amulet_rules_from, &record.potion_rules_from, &record.potion_retirements_from, &record.ring_rules_from, &record.gas_rules_from, &record.future_floor_rules_from, birth, &record.dream_shards_from, &record.avatar_starter_policy, &record.loot_redesign_birth, &record.encounter_cycle_birth, &record.apollyon_route_birth, &record.enemy_energy_v1, &record.hemomancer_split_birth, &record.gasser_cooldown_birth, &record.child_ruin_birth, &record.pale_spitter_plain_birth, &record.screamer_twenty_birth, &record.birther_twins_birth, &record.zillennia_ruin_birth, &record.witch_cooldowns_birth, &record.long_enemy_casts_birth, &record.bombardier_cooldown_birth, &record.greater_chomper_plain_birth, &record.greater_spitter_cooldown_birth, &record.greater_gasser_cooldown_birth, &record.greater_screamer_cooldown_birth, &record.greater_birther_twins_birth, &record.river_drake_jet_birth, &record.tricorn_spells_birth, &record.pentacorn_spells_birth, &record.valta_moonbeam_birth, &record.heptacorn_spells_birth, &record.dragon_flight_cooldown_birth, &record.heartless_summons_birth, &record.no_enemy_energy_birth, &record.strong_power_potions_birth, &record.encounter_density_birth, &record.unspeak_cooldowns_birth, &record.small_power_potions_birth, &record.normal_allies_birth, &record.whole_power_potions_birth, &record.power_rings_birth, &record.no_water_stamps_birth, &record.first_sight_grace_birth, &record.danger_hearts_birth, &record.composite_bow_upgrade_birth, &record.linear_amulet_damage_birth, &record.enemy_offense_tuning_birth, &record.chimera_offense_tuning_birth, &record.rooms_first_birth, &record.rooms_first_fungus_feasts_birth, &record.rooms_first_cyclic_vents_birth, &record.rooms_first_native_birth, &record.collapse_landing_and_teeth_from); }
     if record.fast_mode.value_or(false) { return crate::startup::create_avatar_run_fast_replay_policies(&record.seed, &record.amulet_rules_from, &record.potion_rules_from, &record.potion_retirements_from, &record.ring_rules_from, &record.gas_rules_from, &record.future_floor_rules_from, birth, &record.dream_shards_from, &record.avatar_starter_policy); }
     if let Some(p) = record.playtest.as_ref() {
         if p.version == 2 {return Err("DEBUG loadout edits are not command-ledger replayable; use the saved session instead.".into());}

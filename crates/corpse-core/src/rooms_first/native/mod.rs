@@ -18,13 +18,13 @@ use stairs::{Ground, point};
 
 /// Generate a single native-policy floor. As before, try at most 16
 /// population layouts, each with up to 20 deterministic scaffold retries.
-pub(super) fn generate(seed:&str,depth:u32,history:Option<&History>,extras:&[Value])->Result<Value,String>{
+pub(super) fn generate(seed:&str,depth:u32,history:Option<&History>,extras:&[Value], teeth_disks:bool)->Result<Value,String>{
     let anchor=history.and_then(|h|h.next_up_anchor).map(|[x,y]|(x as i16,y as i16));
     let first=history.and_then(|h|h.sphinx_first_depth);
     let mut failures=Vec::new();
     for attempt in 0..16 {
         let terrain_seed=if attempt==0{seed.into()}else{format!("{seed}:horde-layout-retry:{attempt}")};
-        let Some(pre)=wire::prepare(seed,&terrain_seed,depth,anchor,first,extras)else{
+        let Some(pre)=wire::prepare(seed,&terrain_seed,depth,anchor,first,extras,teeth_disks)else{
             failures.push("no compatible layout, objective or loot placement".to_owned());
             continue;
         };
@@ -70,12 +70,13 @@ fn native_layouts_cover_full_depths_and_keep_scripted_endgame(){
     use std::{collections::BTreeSet,time::Instant};
     let mut samples=vec![];
     let mut retries=0;
+    let mut observed_teeth_disks=0;
     let begin=Instant::now();
     for seed in ["4","59","62","90"]{
         let mut history=None;
         for depth in 1..=40{
             let now=Instant::now();
-            let floor=generate(seed,depth,history.as_ref(),&[]).unwrap_or_else(|e|panic!("seed {seed} depth {depth}: {e}"));
+            let floor=generate(seed,depth,history.as_ref(),&[],true).unwrap_or_else(|e|panic!("seed {seed} depth {depth}: {e}"));
             samples.push(now.elapsed().as_secs_f64()*1000.);
             retries+=floor["geometry_retry"].as_u64().unwrap();
             let h=&floor["history"];
@@ -84,6 +85,15 @@ fn native_layouts_cover_full_depths_and_keep_scripted_endgame(){
             assert_eq!(floor["tiles"].as_array().unwrap().len(),N);
             assert_eq!(floor["depth"],depth);
             assert_eq!(floor["down"].is_null(),depth==40);
+            let teeth:BTreeSet<_>=floor["tiles"].as_array().unwrap().iter().enumerate()
+                .filter_map(|(i,t)|(t=="teeth").then(||point(i))).collect();
+            let mut explained=BTreeSet::new();
+            for &(x,y) in &teeth {
+                let disk:BTreeSet<_>=(-2..=2).flat_map(|dx|(-2..=2)
+                    .filter(move |&dy|dx*dx+dy*dy<=4).map(move |dy|(x+dx,y+dy))).collect();
+                if disk.is_subset(&teeth) { explained.extend(disk); observed_teeth_disks+=1; }
+            }
+            assert_eq!(teeth,explained,"partial Ground Teeth patch at {seed}:{depth}");
             let mobs=floor["mobs"].as_array().unwrap();
             let loot=floor["loot"].as_array().unwrap();
             let mut occupied=BTreeSet::new();
@@ -104,6 +114,7 @@ fn native_layouts_cover_full_depths_and_keep_scripted_endgame(){
             }
         }
     }
+    assert!(observed_teeth_disks>0,"no Ground Teeth generated in test seeds");
     samples.sort_by(f64::total_cmp);
     eprintln!("Native full plan: {} floors, {} geometry retries, median {:.2}ms, p95 {:.2}ms, max {:.2}ms; suite {:.2}s",
         samples.len(),retries,samples[samples.len()/2],samples[samples.len()*95/100],samples.last().unwrap(),begin.elapsed().as_secs_f64());

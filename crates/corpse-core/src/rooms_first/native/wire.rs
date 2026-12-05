@@ -156,9 +156,9 @@ pub(super) struct Prepared{
     pub occupied:Cells,
     pub draws:Vec<Draw>,
 }
-pub(super) fn prepare(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value])->Option<Prepared>{
+pub(super) fn prepare(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool)->Option<Prepared>{
     let mut primary=None;
-    let (stairs,_inner_attempt)=stairs::generate(terrain_seed,depth,anchor,&Cells::new(),|s|match objectives::primary(s){
+    let (stairs,_inner_attempt)=stairs::generate(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,|s|match objectives::primary(s){
         Ok(obj)=>{primary=obj;true}
         Err(())=>false,
     })?;
@@ -268,7 +268,7 @@ fn matches_shipped_wire_fields_except_versioned_ordinary_horde_selection(){
         ("0-1-2:4",1,None,None,0,0xc8a03c9989e77435),
     ] {
         let terrain=if attempt==0{seed.to_string()}else{format!("{seed}:horde-layout-retry:{attempt}")};
-        let pre=prepare(seed,&terrain,depth,anchor,first,&extra).unwrap();
+        let pre=prepare(seed,&terrain,depth,anchor,first,&extra,false).unwrap();
         let v=express(&pre,attempt,&extra,vec![],Value::Null,|_|0).unwrap();
         let kept=Value::Array(fields.iter().map(|k|v[k].clone()).collect());
         assert_eq!(hash(&kept),expected,"wire parity seed {seed} depth {depth}");

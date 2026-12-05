@@ -93,7 +93,7 @@ struct Plan {
 
 fn planner(r: &Run, depth: u32, history: Option<&History>) -> Result<Value, String> {
     if r.rooms_first_native_birth.value_or(false) {
-        return native::generate(&r.seed, depth, history, &crate::rooms_population::extras(r, depth));
+        return native::generate(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r));
     }
 
     let location = std::env::current_exe().map_err(|e| e.to_string())?;

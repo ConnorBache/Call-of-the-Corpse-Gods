@@ -432,14 +432,15 @@ pub fn paint_footer(p:&mut Painter,v:&View,t:Tracks,notice:&str) {
         let shards=format!("Phantasmii {}",pack.shards);
         p.text(&shards,z.0+8,z.1+32,10,[194,161,236]);
         let z=t.rings;
-        if !pack.rings.is_empty() {
-            let count=supply_label((pack.rings.len() as u32).saturating_sub(pack.pearl_in_rings as u32),pack.ring_capacity);
-            p.text(&format!("{count} rings"),z.0+8,z.1+5,11,INK);
-            paint_ring_boxes(p,z,&pack.rings);
-        }
+        p.text(&ring_count_label(pack),z.0+8,z.1+5,11,INK);
+        paint_ring_boxes(p,z,&pack.rings);
         paint_supply(p,t.hearts,HEARTS,"Hearts",pack.hearts,pack.heart_capacity);
         paint_supply(p,t.potions,POTIONS,"Potions",pack.potions,pack.potion_capacity);
     }
+}
+fn ring_count_label(pack:&PackHud)->String {
+    let count=(pack.rings.len() as u32).saturating_sub(pack.pearl_in_rings as u32);
+    format!("{} rings", supply_label(count,pack.ring_capacity))
 }
 fn ring_boxes(p:&Painter,r:Rect,names:&[String])->Vec<(Rect,usize,String,u16)> {
     let mut boxes=Vec::new();
@@ -954,6 +955,17 @@ mod tests {
         assert_eq!(status_tint("Burning",None,420.),[193,138,255]);
     }
 
+    #[test]
+    fn empty_ring_section_shows_dynamic_capacity_even_with_pearl_only() {
+        let mut hud=PackHud {ring_capacity:Some(13), ..Default::default()};
+        assert_eq!(ring_count_label(&hud),"0 / 13 rings");
+        hud.rings.push("The Pearl of the Flesh".into());
+        hud.pearl_in_rings=true;
+        assert_eq!(ring_count_label(&hud),"0 / 13 rings");
+        hud.rings.push("Flight Ring".into());
+        hud.ring_capacity=Some(5);
+        assert_eq!(ring_count_label(&hud),"1 / 5 rings");
+    }
     #[test]
     fn mockup_tracks_and_shortcut_admission() {
         let r=sample();

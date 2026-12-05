@@ -684,6 +684,11 @@ fn bottomless_boss_death(r:&mut Run,a:&Actor) -> Result<(),String> {
 fn travel_inner(r: &mut Run, next: f64, falling: bool, vertical: bool, voluntary_chasm: bool) -> Result<bool, String> {
     if crate::dreamwalking::active(r) {engine::log(r,crate::dreamwalking::STAIRS_MESSAGE,"player");return Ok(false)}
     if falling && crate::finale::intercept_fall(r)? { return Ok(true); }
+    if falling && crate::finale::safe_player_fall(r) {
+        let source = r.depth;
+        crate::finale::fall_player(r)?;
+        return Ok(r.depth != source);
+    }
     if falling && next > r.depth && bottomless_chasms(r,r.depth)
         && r.floor().and_then(|f|crate::portals::cell(f,r.player.x,r.player.y)
             .map(|at|f.tiles[at]=="chasm")).unwrap_or(false) {
@@ -1013,6 +1018,8 @@ fn fall_actors(r:&mut Run,source_depth:f64,candidates:&[f64],instigator:Option<f
     crate::finale::intercept_actor_falls(r, source_depth, candidates)?;
     if r.depth == source_depth && candidates.contains(&r.player.id)
         && !flying(r, &r.player) && crate::finale::intercept_fall(r)? { return Ok(()); }
+    let safe_player_fall = r.depth == source_depth && candidates.contains(&r.player.id)
+        && crate::finale::safe_player_fall(r);
     let Some(source) = r.floors.iter().find(|f| f.depth == source_depth) else {
         return Ok(());
     };
@@ -1118,6 +1125,7 @@ fn fall_actors(r:&mut Run,source_depth:f64,candidates:&[f64],instigator:Option<f
         let landing = nearest_fall_landing(destination, a.x, a.y, &occupied, |at| {
             let tile = destination.tiles[at].as_str();
             !matches!(tile, "wall" | "tree" | "chasm")
+                && (!(safe_player_fall && a.id == r.player.id) || !matches!(tile,"lava"|"mouth"|"pit"))
                 && (tile != "pit" || a.id == r.player.id)
                 && !occupied_cell(destination, crate::portals::enabled(r), &occupied, at)
                 && !crate::revision51_stairs::blocked_cell(r, &a, destination, at)
@@ -1284,7 +1292,8 @@ fn fall_actors(r:&mut Run,source_depth:f64,candidates:&[f64],instigator:Option<f
                 .conditions
                 .shift_remove("forcedMove");
         }
-        if head.floor().unwrap().tiles[p.y as usize * w + p.x as usize] != "water" {
+        if !(safe_player_fall && id == head.player.id)
+            && head.floor().unwrap().tiles[p.y as usize * w + p.x as usize] != "water" {
             let hp = engine::actor(&head, id).unwrap().max_hp;
             engine::damage_environment(&mut head, id, hp * 0.25, cause, "fall", false)
                 .map_err(|e| e.0)?;

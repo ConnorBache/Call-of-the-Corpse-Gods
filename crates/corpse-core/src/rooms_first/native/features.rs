@@ -230,7 +230,7 @@ impl Features<'_>{
         let period=(10+rng.below(21)) as u32;
         Vent{gas,period,first_pulse:1+rng.below(period as usize) as u32,radius:2+rng.below(3) as u32,grate,face}
     }
-    fn fixture(&self,i:usize,kind:&'static str,portal_ok:impl Fn(usize,usize)->bool,rng:&mut Random)->Option<Feature>{
+    fn fixture(&self,i:usize,kind:&'static str,teeth_disks:bool,portal_ok:impl Fn(usize,usize)->bool,rng:&mut Random)->Option<Feature>{
         let room=&self.f.rooms[i];
         let free=self.ground(i);
         if free.is_empty(){return None;}
@@ -272,6 +272,12 @@ impl Features<'_>{
                 let (p,v,face)=candidates[rng.below(candidates.len())];
                 Some(Feature{vent:Some(self.vent(v,gas_roll(rng),Some(p),Some(face))),
                     ..new(BTreeMap::from([(p,"grate"),(v,kind)]),v)})
+            }
+            "teeth" if teeth_disks=>{
+                let candidates:Cells=free.iter().copied().filter(|&p|disk(p).is_subset(&free)).collect();
+                if candidates.is_empty(){return None;}
+                let p=pick(&candidates,rng);
+                Some(new(paint(&disk(p),kind),p))
             }
             "teeth"|"mouth"=>{
                 let safe:Cells=if kind=="teeth"{free}else{free.into_iter().filter(|&p|self.keeps_exits(i,&Cells::from([p]))).collect()};
@@ -374,7 +380,10 @@ impl Features<'_>{
 /// selection has two passes over the at most six partitions plus one optional
 /// milestone. Candidate scans are bounded by map cells, room count, and the
 /// authored river/spread limits (24 attempts and 10 generations respectively).
-pub(super) fn decorate(f:Floor)->Option<Terrain>{
+#[cfg(test)]
+pub(super) fn decorate(f:Floor)->Option<Terrain>{decorate_with_teeth(f,false)}
+
+pub(super) fn decorate_with_teeth(f:Floor,teeth_disks:bool)->Option<Terrain>{
     let mut rng=Random::from_str(&format!("{}:{}:meaningful-terrain",f.seed,f.depth));
     let (graph,by_room,chains)=geometry(&f);
     let goal:Vec<_>=f.biomes.iter().map(|_|1+rng.below(2)).collect();
@@ -399,7 +408,7 @@ pub(super) fn decorate(f:Floor)->Option<Terrain>{
                 let mut options=s.options(i).to_vec();
                 rng.shuffle(&mut options);
                 for kind in options {
-                    found=s.fixture(i,kind,|a,b|s.count[s.part(b)]<s.goal[s.part(b)]&&s.can_mark(&[a,b]),&mut rng);
+                    found=s.fixture(i,kind,teeth_disks,|a,b|s.count[s.part(b)]<s.goal[s.part(b)]&&s.can_mark(&[a,b]),&mut rng);
                     if found.is_some(){break 'room;}
                 }
             }
@@ -424,7 +433,7 @@ pub(super) fn decorate(f:Floor)->Option<Terrain>{
                 let mut options=s.options(i).to_vec();
                 rng.shuffle(&mut options);
                 for kind in options {
-                    if let Some(feature)=s.fixture(i,kind,|a,b|admits(&[a,b]),&mut rng){
+                    if let Some(feature)=s.fixture(i,kind,teeth_disks,|a,b|admits(&[a,b]),&mut rng){
                         s.blank.retain(|i|!feature.rooms.contains(i));
                         s.milestone=Some(s.features.len());
                         s.install(feature);

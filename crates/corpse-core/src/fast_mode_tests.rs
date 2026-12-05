@@ -566,3 +566,41 @@ fn apollyon_generates_the_authored_milestones() {
     let raw=storage::serialize(&r).unwrap();
     assert!(crate::apollyon::current(&storage::deserialize(&raw).unwrap()));
 }
+
+#[test]
+fn pearl_collapse_fall_keeps_one_hp_below_capstone_and_is_fatal_at_capstone() {
+    for (depth, kind) in [(29., "pulse"), (30., "forced"), (39., "jump"), (40., "jump"), (40., "ordinary")] {
+        let mut r = room(&(1..=40).collect::<Vec<_>>(),true);
+        r.apollyon_route_birth = true.into();
+        r.combat_pack_rules_from = 0usize.into();
+        r.collapse_landing_and_teeth_from = 0usize.into();
+        r.depth = depth;
+        r.player.hp = 1.;
+        r.player.x = 16.;
+        let at = 10*79+16;
+        let mut cells = vec![false;79*29];
+        if kind != "pulse" { r.floor_mut().unwrap().tiles[at] = "chasm".into(); }
+        if kind != "ordinary" { cells[if kind=="pulse" { at-1 } else { at }] = true; }
+        r.collapse = Arc::new(crate::finale::Collapse{
+            next_pulse_tick: 2.,
+            waves:vec![crate::finale::CollapseFloor{depth:depth as u32,cells,
+                frontier:if kind=="pulse" { vec![at-1] } else {vec![]}, ..Default::default()}],
+            ..Default::default()
+        }).into();
+        if depth < 40. {
+            r.floors.iter_mut().find(|f| f.depth==depth+1.).map(Arc::make_mut).unwrap().tiles[at] = "lava".into();
+        }
+        let id=r.player.id;
+        match kind {
+            "pulse" => { r.tick=2.; crate::finale::world_turn(&mut r).unwrap(); }
+            "forced" => crate::travel::fall_actors_one_level(&mut r,depth,&[id],None).unwrap(),
+            _ => assert!(crate::travel::jump_chasm(&mut r).unwrap()),
+        }
+        if depth < 40. {
+            assert_eq!((r.depth,r.player.hp,r.status.as_str()),(depth+1.,1.,"playing"),"{kind}");
+            assert_ne!((r.player.x,r.player.y),(16.,10.),"avoid lava at the landing");
+        } else {
+            assert_eq!((r.depth,r.player.hp,r.status.as_str()),(40.,0.,"dead"),"{kind}");
+        }
+    }
+}

@@ -182,6 +182,12 @@ pub fn validate(run: &Run) -> Result<()> {
     crate::execute_rules::validate(run).map_err(StorageError)?;
     crate::inventory::heart_items::validate_energy_policy(run).map_err(StorageError)?;
     crate::environment::validate_vent_dispersion(run).map_err(StorageError)?;
+    if !run.collapse_landing_and_teeth_from.is_missing()
+        && !(crate::apollyon::current(run)
+            && matches!(run.collapse_landing_and_teeth_from, crate::Field::Value(n) if n <= run.replay.len()))
+    {
+        return Err(StorageError("Invalid collapse landing and teeth command boundary".into()));
+    }
     if !run.vision_birthers_from.is_missing()
         && !(run.simulation_revision.value_or(29.) >= 52.
             && matches!(run.vision_birthers_from, crate::Field::Value(n) if n <= run.replay.len()))

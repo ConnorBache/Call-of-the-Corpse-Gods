@@ -261,13 +261,13 @@ fn place_stairs(lighting:Lighting,anchor:Option<Point>,reserved:&Cells)->Option<
 /// A caller can reject a stair attempt for objective placement and roll the
 /// next deterministic candidate without restarting the stair-layout stream.
 pub(super) fn generate(
-    seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,
+    seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,teeth_disks:bool,
     mut admit:impl FnMut(&mut Stairs)->bool,
 )->Option<(Stairs,usize)>{
     let mut roll=Random::from_str(&format!("{seed}:{depth}:stair-layout"));
     for attempt in 0..20{
         let seed=1+roll.below((1<<30)-1) as u64;
-        let Some(m)=biomes::build(seed,depth,None).and_then(features::decorate).and_then(lakes::install)else{continue;};
+        let Some(m)=biomes::build(seed,depth,None).and_then(|f|features::decorate_with_teeth(f,teeth_disks)).and_then(lakes::install)else{continue;};
         if let Some(mut stairs)=place_stairs(lighting(m),anchor,reserved){
             if admit(&mut stairs){return Some((stairs,attempt));}
         }
@@ -300,7 +300,7 @@ fn matches_shipped_stair_lighting_objectives_and_sphinx(){
         ("4",38,None,None,0xd43881ddae3eaeb8),
     ] {
         let mut initial=None;
-        let (s,attempt)=generate(seed,depth,anchor,&Cells::new(),|s| match objectives::primary(s){
+        let (s,attempt)=generate(seed,depth,anchor,&Cells::new(),false,|s| match objectives::primary(s){
             Ok(v)=>{initial=v;true}, Err(())=>false
         }).unwrap();
         let objective=objectives::finalize(&s,initial).unwrap();
