@@ -48,6 +48,7 @@ fn record(seed: &str, mode: &str) -> ReplayRecord {
         danger_hearts_birth: Field::Missing,
         composite_bow_upgrade_birth: Field::Missing,
         linear_amulet_damage_birth: Field::Missing,
+        enemy_offense_tuning_birth: Field::Missing,
         unspeak_cooldowns_birth: Field::Missing,
         encounter_density_birth: Field::Missing,
         apollyon_route_birth: Field::Missing,

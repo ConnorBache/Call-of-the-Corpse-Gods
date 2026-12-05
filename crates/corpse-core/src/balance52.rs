@@ -94,6 +94,26 @@ pub fn apply_new_actor_kind(actor: &mut Actor, kind: &str, depth: f64, revision:
     true
 }
 
+/// Live R52 births opt in; historical R52 saves and seed replays keep their original stats.
+pub(crate) fn current_enemy_offense(r: &crate::Run) -> bool {
+    crate::apollyon::current(r) && r.enemy_offense_tuning_birth == crate::Field::Value(true)
+}
+pub(crate) fn retired_greater_jackal(a: &Actor) -> bool {
+    a.creature_kind.as_ref().is_some_and(|s| canonical_kind(s) == "pale:Greater Jackal")
+        || crate::enemy_traits::base_name(&a.name) == "Greater Pale Jackal"
+}
+pub(crate) fn tune_current_enemy_offense(r: &crate::Run, a: &mut Actor) {
+    if !current_enemy_offense(r) { return; }
+    let name = crate::enemy_traits::base_name(&a.name);
+    let kind = a.creature_kind.as_ref().map(|s| canonical_kind(s));
+    let offense = match (kind, name) {
+        (Some("pale:Spitter"), _) | (None, "Pale Spitter") => 10.,
+        (Some("dragon"), _) | (None, "Dragon") => 829.,
+        _ => return,
+    };
+    a.stats.offense = offense;
+}
+
 /// Saved local spell magnitudes: O(1) lookup, no depth lookup or RNG at action time.
 /// Old snapshots and all non-R52 runs keep their authored default.
 pub fn local_amount(run: &crate::Run, actor: &Actor, key: &str, fallback: f64) -> f64 {
@@ -111,6 +131,34 @@ pub fn valid_condition(key: &str, value: f64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn live_offense_tuning_tracks_saves_and_replay_birth() {
+        let r = crate::startup::create_avatar_run("0-5-11:spit-and-dragon").unwrap();
+        assert!(current_enemy_offense(&r));
+        let restored = crate::storage::deserialize(&crate::storage::serialize(&r).unwrap()).unwrap();
+        assert!(current_enemy_offense(&restored));
+        let mut record = crate::replay::ReplayRecord::from_run(&r);
+        let replayed = crate::replay::ReplaySession::create(record.clone(), false).unwrap().engine.run;
+        assert!(current_enemy_offense(&replayed));
+        record.enemy_offense_tuning_birth = crate::Field::Missing;
+        let legacy = crate::replay::ReplaySession::create(record, false).unwrap().engine.run;
+        assert!(!current_enemy_offense(&legacy));
+        for (kind, old, new) in [
+            ("pale:Spitter", -2., 10.), ("dragon", 739., 829.),
+            ("pale:Greater Spitter", 20., 20.), ("chimera", 809., 809.),
+        ] {
+            let mut a = crate::population::create_actor_revision(kind, 500., 2., 2., false, 52.).unwrap();
+            crate::enemy_traits::apply_enemy_birth_rules(&legacy, &mut a);
+            assert_eq!(a.stats.offense, old);
+            crate::enemy_traits::apply_enemy_birth_rules(&replayed, &mut a);
+            assert_eq!(a.stats.offense, new);
+            assert_eq!(crate::combat::creature_attack_base(52., &a, a.stats.offense), 5. + new * 0.5);
+        }
+        let make = |kind| crate::population::create_actor_revision(kind, 601., 2., 2., false, 52.).unwrap();
+        assert!(retired_greater_jackal(&make("pale:Greater Jackal")));
+        assert!(!retired_greater_jackal(&make("pale:Jackal")));
+    }
+
     #[test]
     fn catalog_is_unique_integral_finite_and_has_positive_health() {
         let mut keys = std::collections::BTreeSet::new();

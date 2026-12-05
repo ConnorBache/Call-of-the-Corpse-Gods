@@ -90,7 +90,7 @@ mod tests {
         for (kind, count) in [("witch", 1), ("pale:Birther", 2), ("pale:Greater Birther", 2)] {
             let mut a = crate::population::create_actor_revision(kind, id, 10., 10., false, 52.).unwrap();
             a.state = "hunting".into();
-            crate::enemy_traits::apply_pale_birth_rules(&r, &mut a);
+            crate::enemy_traits::apply_enemy_birth_rules(&r, &mut a);
             initialize(&r, &mut a);
             *r.actors_at_mut(r.depth) = vec![a];
             if kind == "witch" {
@@ -125,7 +125,7 @@ mod tests {
         r.next_id += 1.;
         let mut a = crate::population::create_actor_revision(kind, id, 10., 10., false, 52.).unwrap();
         a.state = "hunting".into();
-        crate::enemy_traits::apply_pale_birth_rules(r, &mut a);
+        crate::enemy_traits::apply_enemy_birth_rules(r, &mut a);
         initialize(r, &mut a);
         *r.actors_at_mut(r.depth) = vec![a];
         r.player.active.push("dawel-unspeak".into());

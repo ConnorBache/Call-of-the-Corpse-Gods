@@ -93,6 +93,7 @@ fn clone_snapshot_state(run:&Run)->Run {
             danger_hearts_birth: run.danger_hearts_birth.clone(),
             composite_bow_upgrade_birth: run.composite_bow_upgrade_birth.clone(),
             linear_amulet_damage_birth: run.linear_amulet_damage_birth.clone(),
+            enemy_offense_tuning_birth: run.enemy_offense_tuning_birth.clone(),
             unspeak_cooldowns_birth: run.unspeak_cooldowns_birth.clone(),
             encounter_density_birth: run.encounter_density_birth.clone(),
             apollyon_route_birth: run.apollyon_route_birth.clone(),

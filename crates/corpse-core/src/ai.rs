@@ -583,7 +583,7 @@ fn pale_birth(r: &mut crate::Run, a: &Actor, automatic: bool) -> Result<bool, cr
         if crate::events::enabled(r) {
             crate::animation_enemy::mark(r,&child,if twins {"E64"}else{"E63"},"membrane-ivory",crate::events::Stage::Special);
         }
-        crate::enemy_traits::apply_pale_birth_rules(r, &mut child);
+        crate::enemy_traits::apply_enemy_birth_rules(r, &mut child);
         crate::enemy_energy::initialize(r, &mut child);
         r.actors_at_mut(r.depth).push(child);
         if !crate::events::enabled(r) { crate::events::actor_event(
@@ -922,7 +922,7 @@ fn plain_spitter_keeps_free_spit_and_recovery_but_not_paid_gas() {
         let mut a = crate::population::create_actor_revision(species, 900., 10., 10., false, 52.).unwrap();
         a.state = "hunting".into();
         a.energy = 50.;
-        crate::enemy_traits::apply_pale_birth_rules(&run, &mut a);
+        crate::enemy_traits::apply_enemy_birth_rules(&run, &mut a);
         assert!(crate::enemy_traits::has_enemy_ability(&a, "enemy:pale:spit"));
         assert!(crate::enemy_traits::has_enemy_ability(&a, "enemy:pale:gas-immunity"));
         assert_eq!(crate::enemy_traits::has_enemy_ability(&a, "enemy:pale:gas-shot"), gas);
@@ -984,7 +984,7 @@ fn check_automatic_twins(kind: &str) {
     let mut a = crate::population::create_actor_revision(kind, id, 10., 10., false, 52.).unwrap();
     a.state = "sleeping".into();
     a.energy = 10.;
-    crate::enemy_traits::apply_pale_birth_rules(&r, &mut a);
+    crate::enemy_traits::apply_enemy_birth_rules(&r, &mut a);
     assert!(!crate::enemy_traits::has_enemy_ability(&a, "enemy:pale:birth"));
     assert!(crate::enemy_traits::has_enemy_ability(&a, "enemy:pale:double-birth"));
     r.actors_at_mut(d).push(a);

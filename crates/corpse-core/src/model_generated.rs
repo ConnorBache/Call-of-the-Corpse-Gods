@@ -1806,6 +1806,8 @@ pub struct Run {
     pub composite_bow_upgrade_birth: Field<bool>,
     #[serde(rename = "linearAmuletDamageBirth", default, skip_serializing_if = "Field::is_missing")]
     pub linear_amulet_damage_birth: Field<bool>,
+    #[serde(rename = "enemyOffenseTuningBirth", default, skip_serializing_if = "Field::is_missing")]
+    pub enemy_offense_tuning_birth: Field<bool>,
     #[serde(rename = "normalAlliesBirth", default, skip_serializing_if = "Field::is_missing")]
     pub normal_allies_birth: Field<bool>,
     #[serde(rename = "apollyonRouteBirth", default, skip_serializing_if = "Field::is_missing")]

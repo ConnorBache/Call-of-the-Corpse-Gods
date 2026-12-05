@@ -186,6 +186,10 @@ pub fn validate(run: &Run) -> Result<()> {
         && crate::apollyon::current(run)) {
         return Err(StorageError("Invalid linear amulet damage birth policy".into()));
     }
+    if !run.enemy_offense_tuning_birth.is_missing() && !(run.enemy_offense_tuning_birth == crate::Field::Value(true)
+        && crate::apollyon::current(run)) {
+        return Err(StorageError("Invalid enemy offense tuning birth policy".into()));
+    }
     if !run.composite_bow_upgrade_birth.is_missing() && !(run.composite_bow_upgrade_birth == crate::Field::Value(true)
         && crate::apollyon::current(run)) {
         return Err(StorageError("Invalid composite bow upgrade birth policy".into()));

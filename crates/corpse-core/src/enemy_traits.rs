@@ -377,7 +377,8 @@ pub fn auto_twins(r: &crate::Run, a: &Actor) -> bool {
     }
 }
 
-pub(crate) fn apply_pale_birth_rules(r: &crate::Run, a: &mut Actor) {
+pub(crate) fn apply_enemy_birth_rules(r: &crate::Run, a: &mut Actor) {
+    crate::balance52::tune_current_enemy_offense(r, a);
     if suppress_chomper_energy(r, a) {
         remove_chomper_energy_abilities(a);
     }
@@ -437,7 +438,7 @@ fn plain_chompers_keep_gas_immunity_and_keep_legacy_greater_abilities() {
             let mut a = crate::population::create_actor_revision(kind, 1., 0., 0., false, 52.).unwrap();
             assert_eq!(maximum_cost(&a), 8.);
             assert_eq!(suppress_chomper_energy(&r, &a), stripped);
-            apply_pale_birth_rules(&r, &mut a);
+            apply_enemy_birth_rules(&r, &mut a);
             initialize_enemy_traits_revision(&mut a, 52.);
             assert!(has_enemy_ability(&a, "enemy:pale:gas-immunity"));
             assert_eq!(maximum_cost(&a), if stripped { 0. } else { 8. });
