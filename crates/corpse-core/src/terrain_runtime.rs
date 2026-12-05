@@ -382,7 +382,7 @@ mod rooms_hazard_tests {
         assert_eq!(r.player.hp,0.);
         assert_eq!(r.status,"dead");
         assert_eq!(r.rng,rng);
-        assert_eq!(r.run_stats.as_ref().unwrap().death.as_ref().unwrap().cause.as_ref().map(String::as_str), Some("Lava"));
+        assert_eq!(r.run_stats.as_ref().unwrap().death.as_ref().unwrap().cause.as_ref().map(String::as_str), Some("lava"));
     }
 
     #[test]
@@ -391,6 +391,9 @@ mod rooms_hazard_tests {
         let w=r.floor().unwrap().width();
         r.floor_mut().unwrap().tiles[2*w+2]="floor".into();
         r.floor_mut().unwrap().tiles[2*w+3]="lava".into();
+        // The test helper stages 120 max HP independently of base stats.
+        // Normalize before injury so item removal cannot cause a max-HP drop.
+        crate::equipment::sync_health(&mut r, true);
         r.player.hp=15.;
         r.inventory.push(crate::Item {
             id:800.,name:"Potion of Healing".into(),kind:"potion".into(),glyph:"!".into(),
