@@ -3,8 +3,8 @@ set -euo pipefail
 publisher=$(cd "$(dirname "$0")" && pwd)
 
 mode=${1:?build or publish}
-commit=610e66438726123d3bab4394e9f6e4c24a04fe5e
-tree=33e5a6f62636bdf2614ff69eaa311f1294dcb185
+commit=9ee24c10fc906f19c19424cd96f4399e47043bea
+tree=36c96dd8680b10e4356e67e635ec294f72f831c3
 tag=r52-apollyon-20261205-collapse
 asset=Call-of-the-Corpse-Gods-R52-Collapse-Windows-x64.zip
 sdk="${RUNNER_TEMP:?}/corpse-r52-sdk"
@@ -185,7 +185,7 @@ cat > RELEASE-NOTES.md <<'NOTES'
 Extract the Windows x64 ZIP into a new folder and open `corpse-desktop.exe`. Keep `SDL2.dll` and `rooms-first` next to it. Keep your existing save and use **Continue**.
 
 - **Collapse:** A fall through the collapse now drops you safely to the floor below. Floor 40 remains bottomless. Normal chasms and Hellfire are unchanged.
-- **Map:** Newly generated Ground Teeth appear in radius-2 patches. Brush uses a small green diamond.
+- **Map:** Newly generated Ground Teeth appear in radius-2 patches that lakes can cut through. Brush uses a small green diamond.
 - **HUD:** The ring section shows its count and capacity even when empty.
 - **Other fixes:** Vents spread gas naturally, movement prompts are clickable, and click-to-travel accounts for how much flight is left. Pale Birthers only give birth when they can see you. Hearts give whole-number energy.
 

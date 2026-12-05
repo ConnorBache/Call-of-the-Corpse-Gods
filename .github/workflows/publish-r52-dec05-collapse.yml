@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          ref: 610e66438726123d3bab4394e9f6e4c24a04fe5e
+          ref: 9ee24c10fc906f19c19424cd96f4399e47043bea
           path: game-source
       - name: Install Linux SDL test library
         run: |
@@ -65,7 +65,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          ref: 610e66438726123d3bab4394e9f6e4c24a04fe5e
+          ref: 9ee24c10fc906f19c19424cd96f4399e47043bea
           path: game-source
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
@@ -75,7 +75,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          if ((git -C game-source rev-parse HEAD) -cne '610e66438726123d3bab4394e9f6e4c24a04fe5e' -or (git -C game-source rev-parse 'HEAD^{tree}') -cne '33e5a6f62636bdf2614ff69eaa311f1294dcb185') { throw 'Unexpected generator source checkout' }
+          if ((git -C game-source rev-parse HEAD) -cne '9ee24c10fc906f19c19424cd96f4399e47043bea' -or (git -C game-source rev-parse 'HEAD^{tree}') -cne '36c96dd8680b10e4356e67e635ec294f72f831c3') { throw 'Unexpected generator source checkout' }
           $base = Join-Path $env:RUNNER_TEMP 'base'
           $shipping = Join-Path $env:RUNNER_TEMP 'corpse-r52-release'
           $private = Join-Path $env:RUNNER_TEMP 'rooms-python'
