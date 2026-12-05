@@ -71,7 +71,7 @@ pub fn distance_field_ordered(
     let mut ordered_mates:Vec<_>=(0..n).collect();
     for &(a,b) in ordered {if a<n&&b<n{ordered_mates[a]=b;ordered_mates[b]=a;}}
     let mut mates: Vec<usize>=(0..n).collect();
-    let usable=|at:usize|at<n && allowed.is_none_or(|v|v[at]) && (phase || (tiles[at]!="wall"&&tiles[at]!="tree"&&(tiles[at]!="chasm"||flight)));
+    let usable=|at:usize|at<n && allowed.is_none_or(|v|v[at]) && (phase || (tiles[at]!="wall"&&tiles[at]!="tree"&&tiles[at]!="grate"&&(tiles[at]!="chasm"||flight)));
     let mut exits=vec![Vec::new();n];
     for &(a,b) in links {if a<n&&b<n {exits[a].push(b);exits[b].push(a);}}
     let multi:Vec<_>=exits.iter().map(|v|v.len()>1).collect();
@@ -112,7 +112,7 @@ pub fn distance_field_ordered(
             if to.x<0||to.y<0||to.x as usize>=width||to.y as usize>=n/width{return None}
             let ni=to.y as usize*width+to.x as usize;
             if !ordered.is_empty() && ordered_mates[entry]==ni && entry!=i {return None;}
-            if allowed.is_some_and(|a|!a[ni]) || (!phase&&(tiles[ni]=="wall"||tiles[ni]=="tree"||(tiles[ni]=="chasm"&&!flight))) || !diagonal_step_allowed(tiles,width,from,to,phase){return None}
+            if allowed.is_some_and(|a|!a[ni]) || (!phase&&(tiles[ni]=="wall"||tiles[ni]=="tree"||tiles[ni]=="grate"||(tiles[ni]=="chasm"&&!flight))) || !diagonal_step_allowed(tiles,width,from,to,phase){return None}
             Some((ni,u16::from(d.x!=0&&d.y!=0)))
         })}).collect();
         // The paired origin has a one-cell edge to i rather than a self-loop.

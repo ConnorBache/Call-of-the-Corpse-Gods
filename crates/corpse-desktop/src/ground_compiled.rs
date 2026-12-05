@@ -4,13 +4,13 @@
 use crate::appearance_profile::{Profile,MaterialParent as Parent,MaterialView};
 use crate::render::Rgb;
 use corpse_core::vision::ObservedCell;
-#[derive(Debug)]
-pub(super) struct Ground<'a>{pub glyph:String,pub fg:Rgb,pub bg:Rgb,pub fixture:bool,pub stone:bool,pub original:MaterialView<'a>,pub displayed:MaterialView<'a>}
+
+pub(super) struct Ground<'a>{pub glyph:String,pub fg:Rgb,pub bg:Rgb,pub fixture:bool,pub stone:bool,pub original:MaterialView<'a>,pub displayed:MaterialView<'a>,pub finish:Option<super::rooms_appearance::Finish>}
 fn raw_material<'a>(p:&'a Profile,o:&ObservedCell)->MaterialView<'a>{
     let tile=super::visual_tile(o.tile.as_deref().unwrap_or("floor"));
     if !matches!(tile,"up"|"down") && o.door_open.is_none()&&!o.grate&&!o.bridge&&(o.ice||o.puddles||o.hellfire){
         let mut m=p.resolved_material("floor",Parent::None).unwrap_or_default();
-        let(f,b,g)=if o.hellfire{([227,56,36],[9,3,7],".")}else if o.ice{([168,220,233],[24,60,82],"_")}else{([117,155,165],[26,48,59],"~")};
+        let(f,b,g)=if o.hellfire{([227,56,36],[9,3,7],".")}else if o.ice{([168,220,233],[24,60,82],".")}else{([117,155,165],[26,48,59],"~")};
         m.color=Some(f);m.background=Some(b);m.edge=Some(f);m.edge_nonempty=true;m.glyph=Some(g);m.animation_speed=0.;m.color_default=true;m.background_default=true;m.edge_default=true;return m
     }
     let ground_key;
@@ -44,5 +44,15 @@ pub(super) fn prepare<'a>(profile:&'a Profile,o:&ObservedCell,flesh:bool)->Groun
         if o.flowers&&!o.snow&&!o.ice&&!o.puddles&&!o.hellfire{glyph="*".into();fg=match o.index%3{0=>[244,164,208],1=>[253,220,112],_=>[193,178,248]};}
     }
     if o.entrance{glyph="Ω".into();fg=[76,170,255];bg=[8,25,82];fixture=true;}
-    Ground{glyph,fg,bg,fixture,stone,original,displayed}
+    let finish=super::rooms_appearance::at(o);
+    if let Some(art)=finish {
+        glyph=art.glyph.into();
+        fg=art.ink;
+        bg=art.ground;
+        // Preserve the exact painted palette; scene lighting still applies.
+        displayed.brightness_variation=0.;
+        displayed.color_variation=0.;
+        displayed.edge=Some(art.ink);
+    }
+    Ground{glyph,fg,bg,fixture,stone,original,displayed,finish}
 }

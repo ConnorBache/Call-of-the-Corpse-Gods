@@ -10,6 +10,12 @@ pub fn point(f:&Floor,at:usize)->Point {Point{x:(at%f.width())as i32,y:(at/f.wid
 /// Logical occupancy is shared by every representation, including both sources
 /// of a stochastic link. This query is not an optical viewpoint or a transition.
 pub fn aliases(f:&Floor,at:usize)->Vec<usize> {
+ if let Some(link)=crate::rooms_first::active_link(f,at) {
+    // A speed-up pair represents a shared square; a directional Wrongspace
+    // cycle instead transfers to the next distinct physical square.
+    if link.speed && let Some(to)=link.to && crate::rooms_first::active_link(f,to).is_some() {return vec![at,to]}
+    return vec![at]
+ }
  if let Some(g)=crate::non_euclidean_generation::group_at(f,at) {let mut out=g.sources.clone();out.push(g.destination);return out}
  let mut out=vec![at];if let Some(other)=mate(f,at){out.push(other)}out
 }
@@ -20,6 +26,9 @@ pub fn occupied_at<'a>(r:&'a Run,origin:&Actor,x:f64,y:f64,exclude_id:Option<f64
 /// from current floor state, with no stale topology cache to invalidate.
 pub fn links(f:&Floor)->Vec<(usize,usize)> {
  let mut out:Vec<_>=f.portals.as_ref().map_or_else(Vec::new,|p|p.iter().map(|p|(p.a,p.b)).collect());
+ out.extend(f.rooms_first_links.as_ref().into_iter().flatten().filter_map(|link| {
+   let to=link.to?; (crate::rooms_first::active_link(f,link.at).is_some() && crate::rooms_first::active_link(f,to).is_some()).then_some((link.at,to))
+ }));
  for (pocket,speed) in f.non_euclidean.as_ref().into_iter().flatten().map(|p|(p,false))
     .chain(f.speed_up.as_ref().into_iter().flatten().map(|p|(p,true))) {
     for group in &pocket.groups {
@@ -35,10 +44,15 @@ pub fn exits(f:&Floor,at:usize)->Vec<usize> {let v=crate::non_euclidean_generati
 /// the square just occupied. This does not change shared occupancy or rays.
 pub fn ordered_pairs(f:&Floor)->Vec<(usize,usize)> {
  f.speed_up.as_ref().into_iter().flatten().flat_map(|p|p.groups.iter())
-  .filter_map(|g|(g.sources.len()==1 && crate::non_euclidean_generation::speedup_group_active(f,g)).then(||(g.sources[0],g.destination))).collect()
+  .filter_map(|g|(g.sources.len()==1 && crate::non_euclidean_generation::speedup_group_active(f,g)).then(||(g.sources[0],g.destination)))
+  .chain(f.rooms_first_links.as_ref().into_iter().flatten().filter_map(|l| {
+    let other=l.to?;
+    (l.speed && l.at<other && crate::rooms_first::active_link(f,l.at).is_some() && crate::rooms_first::active_link(f,other).is_some()).then_some((l.at,other))
+  })).collect()
 }
 pub fn walking_exits(f:&Floor,from:usize,entry:usize)->Vec<usize> {
- if f.speed_up.as_ref().into_iter().flatten().flat_map(|p|p.groups.iter()).any(|g|g.sources.len()==1 && crate::non_euclidean_generation::speedup_group_active(f,g) && ((g.sources[0]==from&&g.destination==entry)||(g.destination==from&&g.sources[0]==entry))){vec![entry]}else{exits(f,entry)}
+ if crate::rooms_first::active_link(f,from).is_some_and(|l|l.speed&&l.to==Some(entry))
+ || f.speed_up.as_ref().into_iter().flatten().flat_map(|p|p.groups.iter()).any(|g|g.sources.len()==1 && crate::non_euclidean_generation::speedup_group_active(f,g) && ((g.sources[0]==from&&g.destination==entry)||(g.destination==from&&g.sources[0]==entry))){vec![entry]}else{exits(f,entry)}
 }
 pub fn step_options(r:&Run,a:&Actor,x:f64,y:f64)->Vec<(f64,f64)> {
  if !enabled(r){return vec![(x,y)]}let Some(f)=crate::dreamwalking::floor_for(r,a)else{return vec![(x,y)]};let Some(at)=cell(f,x,y)else{return vec![(x,y)]};
@@ -56,7 +70,11 @@ fn dist(a:Point,b:Point,chebyshev:bool)->f64 {let(dx,dy)=((a.x-b.x).abs()as f64,
 /// supplied clearance-check cost (1 for metrics, up to V for raster checks).
 /// Optical route_filtered deliberately constructs portal-only nodes (K<=16).
 pub fn route(f:&Floor,from:Point,to:Point,chebyshev:bool,clear:impl Fn(Point,Point)->bool)->Option<Route> {
- route_links(f,from,to,chebyshev,clear,|_,_|true,&links(f))
+ route_links(f,from,to,chebyshev,clear,|from,to| {
+    let Some(from)=cell(f,from.x as f64,from.y as f64) else{return false;};
+    let Some(link)=crate::rooms_first::active_link(f,from) else{return true;};
+    link.to==cell(f,to.x as f64,to.y as f64)
+ },&links(f))
 }
 pub fn route_filtered(f:&Floor,from:Point,to:Point,chebyshev:bool,clear:impl Fn(Point,Point)->bool,transfer:impl Fn(Point,Point)->bool)->Option<Route> {
  let links:Vec<_>=f.portals.as_ref().into_iter().flatten().map(|p|(p.a,p.b)).collect();
@@ -128,7 +146,7 @@ pub fn aimed_ray(f:&Floor,from:Point,to:Point,pass:impl Fn(Point)->bool+Copy)->V
 pub fn ray_aim(f:&Floor,from:Point,to:Point,pass:impl Fn(Point)->bool+Copy)->(Point,Point){let p=ray_plan(f,from,to,pass);(p.origin,p.aim)}
 pub fn ray_plan(f:&Floor,from:Point,to:Point,pass:impl Fn(Point)->bool+Copy)->RayPlan{
  let mut origins=vec![from];let start=cell(f,from.x as f64,from.y as f64);let alternatives=start.map_or_else(Vec::new,|at|exits(f,at));
- let pocket_origin=start.is_some_and(|at|crate::non_euclidean_generation::group_at(f,at).is_some());
+ let pocket_origin=start.is_some_and(|at|crate::non_euclidean_generation::group_at(f,at).is_some() || crate::rooms_first::active_link(f,at).is_some());
  if pocket_origin {
   if !alternatives.is_empty()&&alternatives.iter().all(|&at|pass(point(f,at))){for &at in &alternatives{let p=point(f,at);if p!=from{origins.push(p)}}}
  } else if let Some(at)=start.and_then(|at|mate(f,at)){origins.push(point(f,at));}

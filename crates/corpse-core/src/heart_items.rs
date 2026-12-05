@@ -104,9 +104,12 @@ pub fn dropped_heart(r: &Run, a: &Actor, id: f64) -> Result<Item, EngineError> {
         kind: "heart".into(),
         heart_creature_type: species.to_owned().into(),
         glyph: ";".into(),
-        // Blessings are whole and each natural heart pays at least one.
+        // The rooms-first roster carries its canonical per-species reward.
+        // Historical encounter modifiers do not affect danger-policy hearts.
+        exp: (if r.rooms_first_birth.value_or(false) {
+            a.conditions.get(crate::rooms_population::REWARD).copied()
+        } else { None }).unwrap_or_else(|| (score / 50.).round().max(1.)).into(),
         // Energy keeps the unrounded danger ratio.
-        exp: (score / 50.).round().max(1.).into(),
         energy: (score / 5.).into(),
         ..Default::default()
     };

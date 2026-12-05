@@ -220,3 +220,81 @@ fn water_depth_real_engine_save_load_recomputes_and_does_not_persist_tint() {
         assert_eq!(loaded.save().unwrap(),before);assert!(!before.contains("deep_water"));
     }
 }
+
+#[test]
+fn rooms_first_native_finishes_animate_without_leaking_unknown_metadata() {
+    use corpse_core::{FloorDoorsEntry, FloorLightSourcesEntry, GroundItem};
+    use crate::render::Animation;
+    let mut r = room();
+    let at = |x, y| y * 79usize + x;
+    let sounds = [
+        (at(8,8), "lava", "lava", None),
+        (at(9,8), "acid", "acid river", None),
+        (at(10,8), "floor", "honey", None),
+        (at(8,7), "floor", "Extradimensional Space", Some("Extradimensional Space")),
+        (at(9,7), "wall", "wall", Some("Ice wall")),
+        (at(10,7), "floor", "grate", None),
+        (at(11,7), "floor", "ice", None),
+        (at(12,7), "floor", "brush", None), // burnt away since generation
+        (at(13,7), "up", "up", None),
+        (at(14,7), "down", "down", None),
+    ];
+    let f = Arc::make_mut(&mut r.floors[0]);
+    let mut tile_keys = vec![String::new(); f.tiles.len()];
+    let mut finishes = vec![None; f.tiles.len()];
+    for (i, native, raw, art) in sounds {
+        f.tiles[i] = native.to_owned();
+        tile_keys[i] = raw.to_owned();
+        finishes[i] = art.map(str::to_owned);
+    }
+    f.rooms_first_terrain = tile_keys.into();
+    f.rooms_first_materials = finishes.into();
+    f.ice = vec![false; f.tiles.len()].into();
+    f.ice.as_mut().unwrap()[at(11,7)] = true;
+    f.grates = vec![at(10,7) as f64].into();
+    f.doors = Field::Value([
+        (at(8,10).to_string(), FloorDoorsEntry { open:false, ..Default::default() }),
+        (at(9,10).to_string(), FloorDoorsEntry { open:true, ..Default::default() }),
+    ].into_iter().collect());
+    f.currents = vec![0.;f.tiles.len()].into();
+    f.currents.as_mut().unwrap()[at(20,9)] = 3.;
+    f.light_sources = vec![FloorLightSourcesEntry { x:8.,y:8.,kind:"lava".to_owned().into(),
+        power:48.,falloff:12. }].into();
+    r.ground_at_mut(r.depth).push(GroundItem { x:8.,y:9., item:corpse_core::apollyon::make_pearl(984.),
+        ..Default::default() });
+    let frozen = serde_json::to_vec(&r).unwrap();
+    let v = crate::observe::observe(&r);
+    let cell = |x,y| v.cells.iter().take(v.terrain_count).find(|c| c.x == x && c.y == y).unwrap();
+    for x in 8..=10 {
+        let c = cell(x,8);
+        assert_eq!(c.glyph, "~");
+        assert!(c.animations.iter().any(|a| matches!(a,Animation::Water{..})));
+    }
+    assert!(cell(8,7).animations.iter().any(|a| matches!(a,Animation::TerrainFinish{..})));
+    for (x,y,glyph) in [(8,7,"."),(9,7,"#"),(10,7,"‖"),(11,7,"."),(12,7,"."),(13,7,"<"),(14,7,">"),(8,10,"+"),(9,10,"/")] {
+        assert_eq!(cell(x,y).glyph, glyph);
+    }
+    assert_eq!(cell(20,9).arrow, "→");
+    assert!(cell(13,9).arrow.is_empty());
+    assert!(v.cells.iter().any(|c| c.x==8 && c.y==9 && c.ground_item_id.is_some() && c.glyph=="●"));
+    let profile=Profile::default(); let o=corpse_core::vision::observe_terrain(&r).unwrap();
+    assert!(o.light_sources.iter().any(|s| s.kind=="lava" && s.origin_known && !s.cells.is_empty()));
+    assert_eq!(profile.rgb("terrain.fixture:door.color"), [255,138,41]);
+    assert_eq!(profile.rgb("terrain.fixture:door.background"), [72,33,13]);
+    let mut p=Painter::new(); p.resize(1920,1080);
+    p.game_at(&v,"",false,0.); capture("rooms-first-native-test-scene-static",&p);
+    let first=p.pixels.clone();
+    p.game_at(&v,"",false,3500.); capture("rooms-first-native-test-scene-motion",&p);
+    assert_ne!(p.pixels,first);
+    assert_eq!(frozen,serde_json::to_vec(&r).unwrap());
+    // Force a new, unobserved tile beyond an opaque barrier, then project.
+    let f=Arc::make_mut(&mut r.floors[0]);
+    for y in 0..29 { f.tiles[at(35,y)]="wall".into(); }
+    f.rooms_first_terrain.as_mut().unwrap()[at(40,10)]="wall".into();
+    f.rooms_first_materials.as_mut().unwrap()[at(40,10)]=Some("Apollyonic stone".into());
+    f.seen[at(40,10)]=false;
+    let o=corpse_core::vision::observe_terrain(&r).unwrap();
+    assert!(o.cells[at(40,10)].tile.is_none());
+    assert!(o.cells[at(40,10)].rooms_first_terrain.is_none());
+    assert!(o.cells[at(40,10)].rooms_first_material.is_none());
+}

@@ -94,6 +94,7 @@ impl Picture {
 pub enum Animation {
     Fire { phase: f64, speed:f64, colors:[Rgb;4] },
     Water { phase: f64, speed: f64 },
+    TerrainFinish { phase: f64, palette: [[Rgb; 2]; 3], animate_ink: bool },
     Gas { phase: f64, color: Rgb },
     Reflection { phase: f64, color: Rgb },
     Razorleaves { phase: f64, speed: f64, color: Rgb, opacity: f64 },
@@ -306,6 +307,35 @@ fn blend_mask(pixels: &mut [u8], pitch: usize, bounds: (i32,i32,i32,i32),
         }
     }
 }
+/// The wave travels across the world (not the viewport) one column at a time.
+pub(crate) fn water_phase_at_column(x:usize)->f64 {
+    -((x%8) as f64)*std::f64::consts::TAU/8.
+}
+fn water_shift(phase:f64,h:i32,scale:f64)->i32 {
+    (phase.sin()*0.035*h as f64*scale*16.).round() as i32
+}
+/// Subpixel two-row translation of a cached glyph. Only cache misses need a mask
+/// allocation or GPU atlas upload. Cold O(W×H); max 256 shifted CPU masks.
+fn wave_mask<'a>(cache:&'a mut HashMap<crate::gpu_render::MaskKey,Vec<u8>>,
+    key:crate::gpu_render::MaskKey, original:&'a [u8],w:usize,h:usize,shift:i32)
+    -> (crate::gpu_render::MaskKey,&'a [u8],i32,usize) {
+    let (whole,frac)=(shift.div_euclid(16),shift.rem_euclid(16) as u16);
+    if frac==0 { return (key,original,whole,h); }
+    let key=crate::gpu_render::MaskKey::Wave(Box::new(key),frac as u8);
+    if !cache.contains_key(&key) && cache.len()>=256 {cache.clear();}
+    let mask=cache.entry(key.clone()).or_insert_with(||{
+        let mut shifted=Vec::with_capacity(w*(h+1));
+        for y in 0..=h {
+            for x in 0..w {
+                let below=if y<h {u16::from(original[y*w+x])}else{0};
+                let above=if y>0 {u16::from(original[(y-1)*w+x])}else{0};
+                shifted.push(((below*(16-frac)+above*frac+8)/16) as u8);
+            }
+        }
+        shifted
+    });
+    (key,mask,whole,h+1)
+}
 /// O(clipped mask area) time, O(1) space. Coverage scaling retains f64 rounding
 /// and saturating u8 conversion used by compound glyph native_pixel calls.
 fn blend_scaled_mask(pixels: &mut [u8], pitch: usize, bounds: (i32,i32,i32,i32),
@@ -392,6 +422,7 @@ pub struct Painter {
     identity_masks: HashMap<(String, i32, i32, u32, bool, u64, u64), (i32, i32, usize, usize, Vec<u8>, Option<glyph_ink::Bounds>)>,
     prose_glyphs: HashMap<(char, u32, bool), (fontdue::Metrics, std::sync::Arc<[u8]>)>,
     map_masks: HashMap<(char, i32, i32, u16), ascii_mask::AsciiMask>,
+    wave_masks: HashMap<crate::gpu_render::MaskKey, Vec<u8>>,
     /// Same-binary algorithm control; never a production setting.
     #[cfg(test)]
     ascii_sparse_enabled: bool,
@@ -475,6 +506,7 @@ impl Painter {
             identity_masks: HashMap::new(),
             prose_glyphs: HashMap::new(),
             map_masks: HashMap::new(),
+            wave_masks: HashMap::new(),
             #[cfg(test)]
             ascii_sparse_enabled: true,
             atlas: crate::embedded_assets::compact_picture(include_bytes!("../assets/ui-runtime/BrogueCE-ASCII.webp")),
@@ -520,7 +552,7 @@ impl Painter {
         self.width=plan.width;self.height=plan.height;self.pixels=plan.pixels;
         self.set_responsive_canvas(self.responsive_canvas);
         self.chronicle_fade_cache.invalidate();
-        self.damage_clip=None;self.glyphs.clear();self.styled_glyphs.clear();self.map_masks.clear();self.prose_glyphs.clear();self.identity_masks.clear();self.menu_raster=None;
+        self.damage_clip=None;self.glyphs.clear();self.styled_glyphs.clear();self.map_masks.clear();self.wave_masks.clear();self.prose_glyphs.clear();self.identity_masks.clear();self.menu_raster=None;
     }
     pub fn try_resize(&mut self,width:usize,height:usize)->Result<bool,String>{if let Some(plan)=self.prepare_resize(width,height)?{self.commit_resize(plan);Ok(true)}else{Ok(false)}}
     /// Compatibility helper for bounded renderer fixtures. Live SDL uses prepare /
@@ -840,14 +872,18 @@ impl Painter {
             }
         }
     }
-    /// Move the canonical water glyph gently inside its tile, never redraw it as
-    /// a deforming curve. O(glyph raster coverage), cached mask; O(1) scratch.
-    fn water_wave(&mut self,x:i32,y:i32,w:i32,h:i32,ink:Rgb,phase:f64) {
+    /// Paint an intact terrain glyph with a tiny vertical bob, quantized to
+    /// 1/16 native pixel (not a logical pixel). The original mask never scales.
+    fn water_glyph(&mut self,glyph:&str,x:i32,y:i32,w:i32,h:i32,ink:Rgb,phase:f64) {
         if w<=0 || h<=0 { return; }
         let padx=(w/8).max(1);let pady=(h/10).max(1);
-        let dx=(phase.sin()*padx as f64).round() as i32;
-        let dy=((phase*0.53).sin()*pady as f64).round() as i32;
-        self.map_identity("~",x+padx+dx,y+pady+dy,(w-2*padx).max(1),(h-2*pady).max(1),ink);
+        let shift=water_shift(phase,h,self.scale);
+        self.map_identity_alpha_shifted(glyph,x+padx,y+pady,(w-2*padx).max(1),
+            (h-2*pady).max(1),ink,1.,None,shift);
+    }
+    #[cfg(test)]
+    fn water_wave(&mut self,x:i32,y:i32,w:i32,h:i32,ink:Rgb,phase:f64) {
+        self.water_glyph("~",x,y,w,h,ink,phase);
     }
     /// O(native pixel footprint) time, O(1) extra space. No minimum-width expansion.
     pub fn pixel(&mut self, x: i32, y: i32, c: Rgb, a: u8) {
@@ -1423,6 +1459,9 @@ impl Painter {
     }
     /// Bottom is a native-pixel ink baseline, not a moved tile or a new mask.
     fn map_glyph_placed(&mut self, ch: char, x: i32, y: i32, w: i32, h: i32, c: Rgb, alpha: f64, italic: bool, ink_bottom: Option<i32>) -> Option<glyph_ink::Bounds> {
+        self.map_glyph_shifted(ch,x,y,w,h,c,alpha,italic,ink_bottom,0)
+    }
+    fn map_glyph_shifted(&mut self, ch: char, x: i32, y: i32, w: i32, h: i32, c: Rgb, alpha: f64, italic: bool, ink_bottom: Option<i32>, shift:i32) -> Option<glyph_ink::Bounds> {
         #[cfg(test)]
         let mut _paint_profile = paint_profile_bench::span(if alpha == 1. { paint_profile_bench::Kind::AsciiUnit } else { paint_profile_bench::Kind::AsciiScaled });
         let code = ch as usize;
@@ -1488,6 +1527,14 @@ impl Painter {
         let cached = &self.map_masks[&key];
         let y = ink_bottom.map_or(y, |bottom| bottom - cached.ink_bottom as i32);
         let mask = &cached.coverage;
+        if shift!=0 {
+            let key=crate::gpu_render::MaskKey::Ascii(ch,w,h,weight as u16,false);
+            let bounds=(left,top,right,bottom);
+            let (key,mask,dy,hh)=wave_mask(&mut self.wave_masks,key,mask,w as usize,h as usize,shift);
+            if let Some(gpu)=self.gpu.as_mut(){gpu.mask(key,bounds,x,y+dy,w as usize,hh,mask,c,alpha,false);}
+            else {blend_scaled_mask(&mut self.pixels,self.width,bounds,x,y+dy,w as usize,hh,mask,c,alpha,&mut self.raster_stats,self.tile_clip_enabled.then_some(&self.tile_mask));}
+            return None;
+        }
         let ink_bounds = if italic { cached.italic_ink_bounds } else { cached.ink_bounds }
             .map(|bounds| bounds.translated(x, y));
         if let Some(gpu)=self.gpu.as_mut(){gpu.mask(crate::gpu_render::MaskKey::Ascii(ch,w,h,weight as u16,italic),(left,top,right,bottom),x,y,w as usize,h as usize,mask,c,alpha,italic);return ink_bounds;}
@@ -1612,6 +1659,9 @@ impl Painter {
         self.map_identity_alpha_placed(glyph, x, y, w, h, c, alpha, None);
     }
     fn map_identity_alpha_placed(&mut self, glyph: &str, x: i32, y: i32, w: i32, h: i32, c: Rgb, alpha: f64, ink_bottom: Option<i32>) -> Option<glyph_ink::Bounds> {
+        self.map_identity_alpha_shifted(glyph,x,y,w,h,c,alpha,ink_bottom,0)
+    }
+    fn map_identity_alpha_shifted(&mut self, glyph: &str, x: i32, y: i32, w: i32, h: i32, c: Rgb, alpha: f64, ink_bottom: Option<i32>,shift:i32) -> Option<glyph_ink::Bounds> {
         #[cfg(test)]
         let mut _paint_profile = paint_profile_bench::span(paint_profile_bench::Kind::Compound);
         if glyph.chars().count() == 1
@@ -1630,7 +1680,7 @@ impl Painter {
                 .max(1.) as i32;
             let gx = (x as f64 + w as f64 / 2. - gw as f64 / 2.).round() as i32;
             let gy = (y as f64 + h as f64 * 8. / 15. - gh as f64 / 2.).round() as i32;
-            return self.map_glyph_placed(glyph.chars().next().unwrap(), gx, gy, gw, gh, c, alpha, false, ink_bottom);
+            return self.map_glyph_shifted(glyph.chars().next().unwrap(), gx, gy, gw, gh, c, alpha, false, ink_bottom, shift);
         }
         // Fit the complete compound glyph using actual font metrics; preserve every character.
         // Rasterize a 4x device-cell outline, then integrate alpha coverage at the
@@ -1747,6 +1797,13 @@ impl Painter {
         let bounds=self.native_bounds();
         let (dx,dy,dw,dh,mask,ink_bounds)=&self.identity_masks[&key];
         let y=ink_bottom.map_or(y,|bottom|bottom-*dh as i32-*dy);
+        if shift!=0 {
+            let key=crate::gpu_render::MaskKey::Identity(key.0,key.1,key.2,key.3,key.4,key.5,key.6);
+            let (key,mask,delta,hh)=wave_mask(&mut self.wave_masks,key,mask,*dw,*dh,shift);
+            if let Some(gpu)=self.gpu.as_mut(){gpu.mask(key,bounds,x+dx,y+dy+delta,*dw,hh,mask,c,alpha,false);}
+            else {blend_scaled_mask(&mut self.pixels,self.width,bounds,x+dx,y+dy+delta,*dw,hh,mask,c,alpha,&mut self.raster_stats,self.tile_clip_enabled.then_some(&self.tile_mask));}
+            return None;
+        }
         let ink_bounds = ink_bounds.map(|bounds| bounds.translated(x+dx, y+dy));
         if let Some(gpu)=self.gpu.as_mut(){gpu.mask(crate::gpu_render::MaskKey::Identity(key.0.clone(),key.1,key.2,key.3,key.4,key.5,key.6),bounds,x+dx,y+dy,*dw,*dh,mask,c,alpha,false);return ink_bounds;}
         blend_scaled_mask(&mut self.pixels,self.width,bounds,x+dx,y+dy,*dw,*dh,mask,c,alpha, &mut self.raster_stats, self.tile_clip_enabled.then_some(&self.tile_mask));
@@ -2655,6 +2712,16 @@ impl Painter {
             && self.profile.value("global") == crate::appearance_profile::Profile::defaults().value("global");
         let indices=self.paint_cell_indices.take();
         let cell_indices:Box<dyn Iterator<Item=usize>>=if let Some(indices)=indices{Box::new(indices.into_iter())}else{Box::new(0..painted_cells.len())};
+        // Known animated terrain once per map frame, then match its paint under
+        // actors/items too. No rescanning the floor or rebuilding light on idle.
+        let animated_ground: HashMap<_, _> = if now > 0. && !v.dreamwalking {
+            painted_cells.iter().take(v.terrain_count).filter_map(|c| {
+                c.animations.iter().find_map(|a| match *a {
+                    Animation::TerrainFinish { phase, palette, animate_ink } => Some(((c.x, c.y), (phase, palette, animate_ink))),
+                    _ => None,
+                })
+            }).collect()
+        } else { HashMap::new() };
         let mut blood_counter=None;
         let mut razorleaves=Vec::new();
         for index in cell_indices {
@@ -2670,7 +2737,13 @@ impl Painter {
             let y = oy + cell.y as i32 * ch;
             if self.pack_hides_plain_cell(cell,x,y,cw,ch) {continue;}
             if self.raster_stats.enabled{self.raster_stats.cells_painted+=1;}
-            let (cell_fg, cell_bg) = if native_contrast && !v.dreamwalking { readable_cell_colors(cell) } else { (cell.fg, cell.bg) };
+            let (mut cell_fg, mut cell_bg) = if native_contrast && !v.dreamwalking { readable_cell_colors(cell) } else { (cell.fg, cell.bg) };
+            if let Some((phase, palette, animate_ink)) = animated_ground.get(&(cell.x, cell.y)) {
+                if index < v.terrain_count && *animate_ink {
+                    cell_fg = crate::observe::rooms_appearance::animated_ink(cell_fg, palette, 0, *phase, now);
+                }
+                cell_bg = crate::observe::rooms_appearance::animated_ink(cell_bg, palette, 1, *phase, now);
+            }
             self.rect(x, y, cw, ch, cell_bg);
             if let Some((color, alpha)) = cell.background_overlay {
                 let inset_x = (cw as f64 / 15.).round().max(1.) as i32;
@@ -2771,10 +2844,18 @@ impl Painter {
                     self.map_identity_outline(&cell.glyph,x+(cw-gw)/2,y+(ch-gh)/2,gw,gh,crate::illumination_ui::paint_color(outline,cell.display_light));
                 }
             }
-            let water_phase=cell.animations.iter().find_map(|a|if let Animation::Water{phase,speed}=a {Some((*phase,*speed))}else{None});
-            let glyph_bounds = if cell.glyph=="~" && now>0. && water_phase.is_some() {
-                let(phase,speed)=water_phase.unwrap();
-                self.water_wave(x+(cw-gw)/2,y+(ch-gh)/2,gw,gh,ink,now*speed/900.+phase);
+            let water_phase = cell.animations.iter().find_map(|a| match *a {
+                Animation::Water { phase, speed } => Some(if now > 0. {
+                    now * speed * std::f64::consts::TAU / 3600. + phase
+                } else { 0. }),
+                _ => None,
+            });
+            // Deep currents replace the tilde with a centered font arrow. A
+            // remembered current still points the same way, but doesn't move.
+            let centered_arrow = cell.glyph == "~" && !cell.arrow.is_empty();
+            let glyph_bounds = if centered_arrow || (cell.glyph == "~" && water_phase.is_some()) {
+                let glyph = if centered_arrow { &cell.arrow } else { &cell.glyph };
+                self.water_glyph(glyph, x+(cw-gw)/2, y+(ch-gh)/2, gw, gh, ink, water_phase.unwrap_or(0.));
                 None
             } else if cell.italic && cell.glyph == "0" {
                 self.map_glyph_placed('0', x + (cw - gw) / 2 + gw / 8,
@@ -2796,7 +2877,7 @@ impl Painter {
             if now > 0. {
                 for animation in &cell.animations {
                     match *animation {
-                        Animation::Water { .. } | Animation::Razorleaves { .. } | Animation::WardPulse { .. } => {}
+                        Animation::Water { .. } | Animation::TerrainFinish { .. } | Animation::Razorleaves { .. } | Animation::WardPulse { .. } => {}
                         Animation::Gas { phase, color } => {
                             let pulse = 0.5 + 0.5 * (now / 1900. + phase).sin();
                             self.blend_rect(x,y,cw,ch,color,((0.012+pulse*0.018)*255.) as u8);
@@ -2850,14 +2931,12 @@ impl Painter {
                 self.rect(xx - 1, yy - 1, width + 2, size as i32 + 2, cell_bg);
                 self.text_at_size(&cell.subscript, xx, yy, size, cell_fg);
             }
-            if !cell.arrow.is_empty() {
-                self.text_at_size(
-                    &cell.arrow,
-                    x + cw / 2,
-                    y + ch / 2,
-                    (ch / 2).max(7) as u16,
-                    cell.fg,
-                );
+            if !centered_arrow && !cell.arrow.is_empty() {
+                if let Some(phase)=water_phase {
+                    self.water_glyph(&cell.arrow,x+cw/2,y+ch/2,cw-cw/2,ch-ch/2,cell.fg,phase);
+                } else {
+                    self.text_at_size(&cell.arrow,x+cw/2,y+ch/2,(ch/2).max(7) as u16,cell.fg);
+                }
             }
         }
         // Airborne leaves stay visible over occupants without replacing their glyphs.

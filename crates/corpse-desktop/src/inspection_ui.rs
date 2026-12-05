@@ -336,6 +336,55 @@ fn bloody_water(o: &vision::ObservedCell) -> bool {
     matches!(o.tile.as_deref(), Some("water" | "shallow-water"))
         && o.hazards.as_ref().is_some_and(|h| h.water_blood.as_ref().is_some_and(|amount| *amount > 0.))
 }
+/// Immutable room finishes and known hazard surfaces are tile descriptions,
+/// never biome labels. Mutable states are included only in direct observation.
+fn rooms_surface(o: &vision::ObservedCell) -> Option<(&'static str, &'static str)> {
+    Some(match o.tile.as_deref()? {
+        "lava" => ("Lava", "molten lava"),
+        "acid" => ("Acid", "caustic acid"),
+        "brimstone" => match o.rooms_brimstone {
+            Some(corpse_core::terrain_runtime::Brimstone::WindingDown) => ("Brimstone", "brimstone winding down"),
+            Some(corpse_core::terrain_runtime::Brimstone::WindingUp) => ("Brimstone", "brimstone winding up"),
+            Some(corpse_core::terrain_runtime::Brimstone::OnFire) => ("Brimstone", "brimstone on fire"),
+            None => ("Brimstone", "brimstone"),
+        },
+        "mouth" => if o.rooms_mouth_closed == Some(true) {
+            ("Ground mouth", "a closed mouth")
+        } else { ("Ground mouth", "a ground mouth") },
+        "teeth" => ("Ground teeth", "the ground teeth"),
+        "brush" => ("Brush", "the brush"),
+        "floor" if !o.snow => match o.rooms_first_terrain.as_deref()? {
+            "chiseled stone" => ("Chiseled stone", "chiseled stone"),
+            "rocky earth" => ("Rocky earth", "rocky earth"),
+            "flesh" => ("Flesh", "flesh"),
+            "uneven stone" => ("Uneven stone", "uneven stone"),
+            "honeycomb" => ("Honeycomb", "honeycomb"),
+            "Extradimensional Space" => ("Extradimensional space", "extradimensional space"),
+            "contorted flesh" => ("Contorted flesh", "contorted flesh"),
+            "stomach lining" => ("Stomach lining", "stomach lining"),
+            "tongue" => ("Tongue", "a tongue"),
+            "otherworldly stone" => ("Otherworldly stone", "otherworldly stone"),
+            "honey" => ("Honey", "honey"),
+            _ => return None,
+        },
+        "wall" if !o.hazards.as_ref().is_some_and(|h| h.bloody_wall.value_or(false)) => {
+            match o.rooms_first_material.as_deref()? {
+                "Chiseled stone" => ("Chiseled stone wall", "a chiseled stone wall"),
+                "Flesh" => ("Flesh wall", "a wall of flesh"),
+                "Moss-covered wall" => ("Moss-covered wall", "a moss-covered wall"),
+                "Honeycomb" => ("Honeycomb wall", "a honeycomb wall"),
+                "Extradimensional wall" => ("Extradimensional wall", "an extradimensional wall"),
+                "Ice wall" => ("Ice wall", "a wall of ice"),
+                "Contorted flesh" => ("Contorted flesh wall", "a wall of contorted flesh"),
+                "Stomach lining" => ("Stomach lining", "a wall of stomach lining"),
+                "Otherworldly stone" | "Apollyonic stone" => ("Otherworldly stone wall", "a wall of otherworldly stone"),
+                "Rock" => ("Rock wall", "a rock wall"),
+                _ => return None,
+            }
+        }
+        _ => return None,
+    })
+}
 fn terrain_copy_parts(f: &Floor, o: &vision::ObservedCell) -> TerrainCopy {
     let mut details = Vec::new();
     let h = o.hazards.as_ref();
@@ -392,7 +441,8 @@ fn terrain_copy_parts(f: &Floor, o: &vision::ObservedCell) -> TerrainCopy {
     let key = if o.entrance { "entrance" }
         else if enduring_feature { key }
         else if o.hellfire { "hellfire" } else if o.ice { "ice" } else if o.puddles { "puddle" } else { key };
-    let (name, scene, memory) = match key {
+    let tile_finish = if o.door_open.is_none() && !o.grate && !bridge && !o.ice && !o.puddles && !o.hellfire { rooms_surface(o) } else { None };
+    let (name, scene, memory) = if let Some((name, words)) = tile_finish { (name, words, words) } else { match key {
         "ice" => ("Ice", "When a creature attempts to move off an ice tile, there is a 1/3 chance that it slips.", "ice"),
         "puddle" => ("Puddle", "a puddle sits on the ground.", "a puddle"),
         "hellfire" => ("Hellfire", "Hellfire is fire that never stops burning.", "Hellfire"),
@@ -492,9 +542,9 @@ fn terrain_copy_parts(f: &Floor, o: &vision::ObservedCell) -> TerrainCopy {
             "a bridge crossing the gap",
         ),
         _ => ("Unclear memory", "", ""),
-    };
+    }};
     let scene = if o.current {
-        scene.to_string()
+        if tile_finish.is_some() { format!("{}.", upper_first(scene)) } else { scene.to_string() }
     } else if memory.is_empty() {
         "You have been here before, but cannot recall the ground.".into()
     } else {
@@ -1211,7 +1261,7 @@ fn prose_list(parts: &[String]) -> String {
 }
 impl<'a> TileStack<'a> {
     fn new(r:&Run,o:&'a vision::ObservedCell,x:usize,y:usize,space:TileSpace,items:&[&corpse_core::GroundItem],actors:&[&Actor],phase:usize)->Self {
-        let accompaniment=match o.tile.as_deref() {
+        let accompaniment=rooms_surface(o).map(|(_, phrase)| phrase).unwrap_or_else(|| match o.tile.as_deref() {
             Some("floor"|"speed-up") => match o.substrate.as_deref() {
                 Some("tiled")=>"the stone tiles",Some("rock")=>"bare rock",Some("earth")=>"packed earth",
                 Some("sand")=>"the sand",Some("ash")=>"the ash",Some("soot")=>"the soot",
@@ -1225,7 +1275,7 @@ impl<'a> TileStack<'a> {
             Some("chasm")=>"a chasm",Some("pit")=>"the bottomless pit",
             Some("up") if o.entrance => "the Flesh Entrance",
             Some("up")=>"an upward stairway",Some("down")=>"a downward stairway",_=>"",
-        };
+        });
         let flame = observed_flame(o);
         let mut fixtures=Vec::new();
         let mut fixture=|phrase:String,supersedes_surface|fixtures.push(TileFixture{phrase,supersedes_surface});
@@ -1267,7 +1317,7 @@ impl<'a> TileStack<'a> {
         }
     }
     fn preposition(&self)->&'static str {
-        if self.accompaniment.contains("water") {"in"} else {"on"}
+        if self.accompaniment.contains("water") || matches!(self.accompaniment, "molten lava" | "caustic acid" | "honey" | "the brush") {"in"} else {"on"}
     }
     fn finish(&self, mut sentence: String) -> String {
         if self.steam {
@@ -2730,6 +2780,10 @@ mod tests {
             } else {
                 array(&f.remembered_substrates)
             },
+            rooms_first_terrain: None,
+            rooms_first_material: None,
+            rooms_brimstone: None,
+            rooms_mouth_closed: None,
             door_open: if current {
                 f.doors
                     .as_ref()

@@ -1205,6 +1205,18 @@ pub struct EnvironmentalState {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Floor {
+    #[serde(rename = "roomsHazardState", default, skip_serializing_if = "Field::is_missing")]
+    pub rooms_hazard_state: Field<crate::terrain_runtime::RoomsHazardState>,
+    #[serde(rename = "roomsFirstTerrain", default, skip_serializing_if = "Field::is_missing")]
+    pub rooms_first_terrain: Field<Vec<String>>,
+    #[serde(rename = "roomsFirstMaterials", default, skip_serializing_if = "Field::is_missing")]
+    pub rooms_first_materials: Field<Vec<Option<String>>>,
+    #[serde(rename = "roomsFirstHistory", default, skip_serializing_if = "Field::is_missing")]
+    pub rooms_first_history: Field<crate::rooms_first::History>,
+    #[serde(rename = "roomsFirstUpApproach", default, skip_serializing_if = "Field::is_missing")]
+    pub rooms_first_up_approach: Field<usize>,
+    #[serde(rename = "roomsFirstLinks", default, skip_serializing_if = "Field::is_missing")]
+    pub rooms_first_links: Field<Vec<crate::rooms_first::Link>>,
     #[serde(rename = "apollyonLandmark", default, skip_serializing_if = "Field::is_missing")]
     pub apollyon_landmark: Field<crate::apollyon_features::Landmark>,
     #[serde(rename = "stoneSeals", default, skip_serializing_if = "Field::is_missing")]
@@ -1810,6 +1822,8 @@ pub struct Run {
     pub enemy_offense_tuning_birth: Field<bool>,
     #[serde(rename = "chimeraOffenseTuningBirth", default, skip_serializing_if = "Field::is_missing")]
     pub chimera_offense_tuning_birth: Field<bool>,
+    #[serde(rename = "roomsFirstBirth", default, skip_serializing_if = "Field::is_missing")]
+    pub rooms_first_birth: Field<bool>,
     #[serde(rename = "normalAlliesBirth", default, skip_serializing_if = "Field::is_missing")]
     pub normal_allies_birth: Field<bool>,
     #[serde(rename = "apollyonRouteBirth", default, skip_serializing_if = "Field::is_missing")]

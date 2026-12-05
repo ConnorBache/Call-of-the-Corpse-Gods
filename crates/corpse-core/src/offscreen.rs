@@ -17,6 +17,7 @@ fn dynamic(r: &Run, f: &Floor) -> bool {
     let _timing_function = crate::timing::span("offscreen.dynamic_guard");
     if has_clay(r,f.depth) || crate::stone_seal_rules::pending(r,f.depth) {return true;}
     if crate::corpse_currents::has_activity(r, f) {return true;}
+    if f.rooms_hazard_state.as_ref().is_some_and(|s|!s.brimstone.is_empty() || !s.vents.is_empty()) {return true;}
     // Unresolved zero HP must enter the real death lifecycle, never bulk regen.
     if r.simulation_revision.value_or(29.) >= 52. && r.actors_at(f.depth).iter()
         .any(|a| !a.dead.value_or(false) && a.hp <= 0.) { return true; }
@@ -1142,6 +1143,10 @@ fn precise_actor_phase(head: &mut Run, pending: &mut Vec<Transfer>) -> Result<()
                             a.conditions.shift_remove("submergedStealth");
                             occupied.insert(to);
                             crate::travel::enemy_moved(head, id)?;
+                            if crate::terrain_runtime::rooms_arrival(head,id,at).map_err(|e|e.to_string())? {
+                                occupied.remove(&to);
+                                return Ok(());
+                            }
                         }
                     }
                 }

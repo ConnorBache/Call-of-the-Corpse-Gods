@@ -95,6 +95,7 @@ fn clone_snapshot_state(run:&Run)->Run {
             linear_amulet_damage_birth: run.linear_amulet_damage_birth.clone(),
             enemy_offense_tuning_birth: run.enemy_offense_tuning_birth.clone(),
             chimera_offense_tuning_birth: run.chimera_offense_tuning_birth.clone(),
+            rooms_first_birth: run.rooms_first_birth.clone(),
             unspeak_cooldowns_birth: run.unspeak_cooldowns_birth.clone(),
             encounter_density_birth: run.encounter_density_birth.clone(),
             apollyon_route_birth: run.apollyon_route_birth.clone(),

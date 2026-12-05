@@ -1,0 +1,149 @@
+{
+  "banshee": {
+    "hp": 363
+  },
+  "bastidion": {
+    "hp": 177
+  },
+  "bear": {
+    "hp": 184
+  },
+  "bombardier": {
+    "hp": 87
+  },
+  "cancer": {
+    "hp": 1208
+  },
+  "cave-bat": {
+    "offense": 14
+  },
+  "dire-bear": {
+    "hp": 811
+  },
+  "dragon": {
+    "hp": 1069
+  },
+  "dryad": {
+    "hp": 151
+  },
+  "giant-beetle": {
+    "hp": 235
+  },
+  "hemogoblin": {
+    "offense": 16
+  },
+  "hemogoblin-bloodmancer": {
+    "hp": 136
+  },
+  "hemogoblin-inventor": {
+    "offense": 10
+  },
+  "horn-1": {
+    "hp": 200
+  },
+  "horn-2": {
+    "hp": 239
+  },
+  "horn-3": {
+    "hp": 308
+  },
+  "horn-4": {
+    "hp": 380
+  },
+  "horn-5": {
+    "hp": 684
+  },
+  "horn-6": {
+    "hp": 536
+  },
+  "horn-7": {
+    "hp": 902
+  },
+  "kelpie": {
+    "hp": 242
+  },
+  "killspawn": {
+    "hp": 643
+  },
+  "long-saidri": {
+    "offense": 59
+  },
+  "maulchild": {
+    "hp": 356
+  },
+  "minotaur": {
+    "offense": 377
+  },
+  "needleling": {
+    "offense": 18.5
+  },
+  "pale:Breather": {
+    "hp": 149
+  },
+  "pale:Greater Birther": {
+    "hp": 362
+  },
+  "pale:Greater Biter": {
+    "hp": 676
+  },
+  "pale:Greater Breather": {
+    "hp": 386
+  },
+  "pale:Greater Screamer": {
+    "hp": 448
+  },
+  "pale:Greater Spitter": {
+    "hp": 156
+  },
+  "pale:Spitter": {
+    "hp": 39
+  },
+  "phoenix": {
+    "hp": 861
+  },
+  "rat": {
+    "offense": 19
+  },
+  "river-drake": {
+    "hp": 600
+  },
+  "sabretooth": {
+    "hp": 294
+  },
+  "saidri-guardian": {
+    "hp": 826
+  },
+  "samara": {
+    "hp": 968
+  },
+  "shellback-beetle": {
+    "hp": 68
+  },
+  "short-saidri": {
+    "offense": 6
+  },
+  "skin-walker": {
+    "hp": 414
+  },
+  "tiger": {
+    "hp": 138
+  },
+  "troll": {
+    "hp": 617
+  },
+  "ursa-minor": {
+    "hp": 1012
+  },
+  "valta": {
+    "offense": 90
+  },
+  "vampire": {
+    "hp": 474
+  },
+  "wendigo": {
+    "hp": 183
+  },
+  "yeti": {
+    "hp": 414
+  }
+}

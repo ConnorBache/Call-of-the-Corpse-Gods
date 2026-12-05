@@ -236,6 +236,7 @@ pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
             } else if !crate::events::enabled(r) {
                 crate::events::actor_event(r, &b, "pulse", "Vanish", None, None);
             }
+            let source_width = r.floor().unwrap().width();
             let t = actor_mut_trusted(r, target).unwrap();
             // The caster still targets/spends its action on the apparent player,
             // but a stationary hallucination cannot be teleported by Beckon.
@@ -245,6 +246,10 @@ pub fn special_action(r: &mut Run, id: f64, target: f64) -> Result<bool, String>
             }
             t.conditions.insert("forcedMove".into(), 1.0);
             crate::travel::enemy_moved(r, target)?;
+            if crate::terrain_runtime::rooms_arrival(r,target,b.y as usize * source_width + b.x as usize).map_err(|e|e.to_string())? {
+                if let Some(target)=actor_mut_trusted(r,target) {target.conditions.shift_remove("forcedMove");}
+                return Ok(true);
+            }
             actor_mut_trusted(r, target)
                 .unwrap()
                 .conditions

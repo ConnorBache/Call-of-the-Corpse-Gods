@@ -292,6 +292,16 @@ pub fn command(r: &mut Run, c: &Command) -> Result<Option<bool>, EngineError> {
     let landing = trace_committed_policy(r, &source, x, y, wall_target);
     let wall_hit = wall_target && (landing.x,landing.y)==(x,y) && landing.actor_id.is_none()
         && (source.x,source.y)!=(x,y);
+    if !shoot && crate::terrain_runtime::destroy_lava_projectile(r,landing.x,landing.y)? {
+        let cap = crate::equipment::capture_before(r);
+        let thrown = crate::inventory::take_one(r,index);
+        let name = crate::revision50_item_knowledge::display_name(r,&thrown);
+        log(r,format!("You throw {name} into the lava."),"player");
+        crate::events::actor_event(r,&r.player,"projectile",&name,Some(crate::events::EventPoint{x:landing.x,y:landing.y}),Some(glyph(&thrown)));
+        crate::events::projectile_item(r,thrown.id);
+        crate::equipment::settle_removed(r,cap)?;
+        return Ok(Some(true));
+    }
     if item.kind == "potion" {
         return Ok(Some(crate::potions::apply(
             r, index, landing.x, landing.y, true,

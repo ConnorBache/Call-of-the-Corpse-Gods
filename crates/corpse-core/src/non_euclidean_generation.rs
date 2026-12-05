@@ -39,7 +39,7 @@ pub fn speedup_at(f: &Floor, at: usize) -> Option<&NonEuclideanPocket> {
     f.speed_up.as_ref()?.iter().find(|p| p.cells.binary_search(&at).is_ok())
 }
 pub fn has_links(f: &Floor) -> bool {
-    f.non_euclidean.as_ref().is_some_and(|p| !p.is_empty()) || f.speed_up.as_ref().is_some_and(|p| !p.is_empty())
+    f.rooms_first_links.as_ref().is_some_and(|p| !p.is_empty()) || f.non_euclidean.as_ref().is_some_and(|p| !p.is_empty()) || f.speed_up.as_ref().is_some_and(|p| !p.is_empty())
 }
 /// Saved assignment, including temporarily replaced terrain. Presentation must
 /// separately gate this on observed terrain, never hidden live replacements.
@@ -61,6 +61,7 @@ pub fn group_at(f: &Floor, at: usize) -> Option<&NonEuclideanGroup> {
 /// replaced ones, so observing/replacing a tile never renumbers another group.
 /// O(G*S), G<=384 and S<=2; no RNG and no world mutation.
 pub fn group_number(f: &Floor, at: usize) -> Option<usize> {
+    if let Some(link) = crate::rooms_first::active_link(f, at) { return Some(link.group); }
     f.non_euclidean.as_ref().into_iter().flatten().chain(f.speed_up.as_ref().into_iter().flatten())
         .flat_map(|p| &p.groups).enumerate()
         .find(|(_, g)| g.destination == at || g.sources.contains(&at)).map(|(i, _)| i + 1)
@@ -79,6 +80,7 @@ pub fn install_speedup_terrain(f: &mut Floor) {
 }
 /// Possible arrivals only. This query is deliberately deterministic and read-only.
 pub fn exits(f: &Floor, at: usize) -> Vec<usize> {
+    if let Some(link) = crate::rooms_first::active_link(f, at) { return link.to.into_iter().filter(|&to| crate::rooms_first::active_link(f,to).is_some()).collect(); }
     group_at(f, at).map_or_else(Vec::new, |g| {
         if at == g.destination { g.sources.clone() } else { vec![g.destination] }
     })
@@ -229,7 +231,7 @@ pub fn validate_run(r: &Run) -> bool {
             && (revision >= 37.0 || (f.speed_up.is_missing() && f.non_euclidean.as_ref().is_none_or(|v|v.len()<=1)))
             && (f.speed_up_terrain.is_missing() || revision >= 51.0 && f.speed_up_terrain.as_ref() == Some(&true))
             && f.tiles.iter().enumerate().all(|(at, t)| t != "speed-up"
-                || revision >= 51.0 && f.speed_up_terrain.value_or(false) && speedup_at(f, at).is_some())
+                || revision >= 51.0 && f.speed_up_terrain.value_or(false) && (speedup_at(f, at).is_some() || crate::rooms_first::active_link(f, at).is_some_and(|l|l.speed)))
             && f.remembered_tiles.as_ref().is_none_or(|v| v.iter().all(|t|t != "speed-up" || revision >= 51.0 && f.speed_up_terrain.value_or(false)))
             && f.altered_chasms.as_ref().is_none_or(|v|v.values().all(|m|m.tile != "speed-up" || revision >= 51.0 && f.speed_up_terrain.value_or(false)))
             && f.revision50_terrain.as_ref().is_none_or(|v|v.iter().all(|m|m.previous_tiles.iter().all(|t|t != "speed-up" || revision >= 51.0 && f.speed_up_terrain.value_or(false))))

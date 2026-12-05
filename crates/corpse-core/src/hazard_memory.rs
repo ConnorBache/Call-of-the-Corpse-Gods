@@ -78,6 +78,9 @@ pub fn observation_context_revision(f: &Floor, revision: f64) -> ObservationCont
         .as_ref()
         .into_iter()
         .flatten()
+        // Lava emits real environmental light, but is not a torch or brazier
+        // fixture. Its own liquid glyph and inspector surface remain visible.
+        .filter(|s| s.kind.as_ref().is_none_or(|kind| kind != "lava"))
         .map(|s| (s.y as usize * width + s.x as usize, s))
         .collect();
     let permanent: HashSet<_> = f

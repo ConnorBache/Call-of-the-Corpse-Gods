@@ -185,7 +185,7 @@ impl<'a> FireAdapter<'a> {
             ),
             layer(
                 "terrain",
-                tile == "grass" || tile == "tree",
+                matches!(tile,"grass" | "tree" | "brush"),
                 15.,
                 if tile == "tree" { 45. } else { 60. },
                 false,
@@ -233,7 +233,7 @@ impl<'a> FireAdapter<'a> {
         if prior == Some(kind)
             || (kind == "embers"
                 && (self.active(i)
-                    || ["grass", "tree"].contains(&f.tiles[i].as_str())
+                    || ["grass", "tree", "brush"].contains(&f.tiles[i].as_str())
                     || scalar(&f.slime, i) > 0.
                     || scalar(&f.roots, i) > 0.
                     || scalar(&f.razorleaves, i) > 0.))
@@ -244,7 +244,8 @@ impl<'a> FireAdapter<'a> {
         let owner = self.source_owner;
         let player = self.source_player;
         let f = self.fm();
-        if ["grass", "tree"].contains(&f.tiles[i].as_str()) {
+        if ["grass", "tree", "brush"].contains(&f.tiles[i].as_str()) {
+            crate::terrain_runtime::clear_burned_brush_darkness(f,i);
             f.tiles[i] = "floor".into();
             crate::ichor::enqueue_opening_revision(f, i, revision);
         }
@@ -297,7 +298,7 @@ impl<'a> FireAdapter<'a> {
                 let prior = self.e().fire_kind.as_ref().unwrap()[i].clone();
                 let f = self.f();
                 let fuel = prior.as_deref() == Some("plain")
-                    || ["grass", "tree"].contains(&f.tiles[i].as_str())
+                    || ["grass", "tree", "brush"].contains(&f.tiles[i].as_str())
                     || scalar(&f.slime, i) > 0.
                     || scalar(&f.roots, i) > 0.
                     || scalar(&f.razorleaves, i) > 0.;

@@ -42,15 +42,19 @@ fn tier_for_roll(floor: u32, roll: i32) -> u32 {
 
 fn make(id: f64, floor: u32, rng: &mut GenerationRng) -> Item {
     let index = rng.integer(0, STATS as i32 - 1) as usize;
-    let (key, label, gain) = loot_redesign::whole_power_choices().nth(index)
-        .expect("Six whole-number Power choices");
-    let tier = roll_tier(floor, rng);
+    let key = loot_redesign::whole_power_choices().nth(index).expect("Six whole-number Power choices").0;
+    make_at_tier(id, key, roll_tier(floor, rng)).expect("Rolled a valid Power ring")
+}
+
+pub(crate) fn make_at_tier(id: f64, key: &str, tier: u32) -> Option<Item> {
+    if !(1..=19).contains(&tier) { return None; }
+    let (_, label, gain) = loot_redesign::whole_power_choices().find(|(candidate, _, _)| *candidate == key)?;
     let mut bonus = PartialStats::default();
     *field(&mut bonus, key) = (gain * f64::from(tier)).into();
     let suffix = if tier == 1 { String::new() } else { format!(" +{}", tier - 1) };
-    Item { id, name: format!("{label} Ring{suffix}"), kind: "ring".into(), glyph: "=".into(),
+    Some(Item { id, name: format!("{label} Ring{suffix}"), kind: "ring".into(), glyph: "=".into(),
         effect: format!("{PREFIX}{key}").into(), identified: true.into(), bonus: bonus.into(),
-        ..Default::default() }
+        ..Default::default() })
 }
 
 pub fn tier(item: &Item) -> Option<u32> {
@@ -63,7 +67,7 @@ pub fn tier(item: &Item) -> Option<u32> {
         "maxHp" => &b.max_hp, "dr" => &b.dr, "maxEnergy" => &b.max_energy, _ => return None,
     };
     let exact = bonus.as_ref()? / gain;
-    (exact.fract() == 0. && (1. ..=18.).contains(&exact)).then_some(exact as u32)
+    (exact.fract() == 0. && (1. ..=19.).contains(&exact)).then_some(exact as u32)
 }
 
 pub(crate) fn guaranteed_floor(seed: &str, floor: u32) -> u32 {

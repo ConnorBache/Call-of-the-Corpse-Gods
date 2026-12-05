@@ -1,0 +1,3696 @@
+{
+  "schema": "cotcg.hordes/v1",
+  "roster": "apollyon-r52-8dbaefa",
+  "pricing": "two-attacker-lifetime/v1",
+  "hordes": [
+    {
+      "id": "solo:shark",
+      "name": "Solo: Shark",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "shark",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 156,
+      "blessings": 2,
+      "allowedBiomes": [
+        "archipelago"
+      ]
+    },
+    {
+      "id": "37dafea5-6372-4700-b95a-5a4064111e1a",
+      "name": "Beetles horde",
+      "members": [
+        {
+          "id": "bombardier",
+          "quantity": 2
+        }
+      ],
+      "monsterPoints": 1148.4,
+      "blessings": 12
+    },
+    {
+      "id": "d3f56b06-5fbb-4af4-b3d1-bd045c25029a",
+      "name": "Beetles horde",
+      "members": [
+        {
+          "id": "giant-beetle",
+          "quantity": 1
+        },
+        {
+          "id": "shellback-beetle",
+          "quantity": 4
+        }
+      ],
+      "monsterPoints": 1364.25,
+      "blessings": 28
+    },
+    {
+      "id": "9d429302-e5af-49ba-bf8a-3df92824edae",
+      "name": "Beetles horde",
+      "members": [
+        {
+          "id": "giant-beetle",
+          "quantity": 3
+        }
+      ],
+      "monsterPoints": 3595.5,
+      "blessings": 24
+    },
+    {
+      "id": "47522c13-2ce0-4fd3-a587-cc94073710d8",
+      "name": "Hemogoblins horde",
+      "members": [
+        {
+          "id": "hemogoblin",
+          "quantity": 3
+        },
+        {
+          "id": "hemogoblin-bloodmancer",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 869.12,
+      "blessings": 10
+    },
+    {
+      "id": "858e5006-8f7d-4b1b-b223-e9a8f150d696",
+      "name": "Hemogoblins horde",
+      "members": [
+        {
+          "id": "hemogoblin",
+          "quantity": 5
+        }
+      ],
+      "monsterPoints": 433.07,
+      "blessings": 15
+    },
+    {
+      "id": "1044f143-ec32-4de7-b283-7eb2ae26edb2",
+      "name": "Horns horde",
+      "members": [
+        {
+          "id": "horn-2",
+          "quantity": 2
+        },
+        {
+          "id": "horn-1",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 12612.6,
+      "blessings": 27
+    },
+    {
+      "id": "a7de629d-30cf-4f27-83c8-5ec36cb3d1b3",
+      "name": "Horns horde",
+      "members": [
+        {
+          "id": "horn-3",
+          "quantity": 1
+        },
+        {
+          "id": "horn-2",
+          "quantity": 2
+        }
+      ],
+      "monsterPoints": 31652.64,
+      "blessings": 27
+    },
+    {
+      "id": "5603dad8-0177-424b-8852-b5e3d027ad90",
+      "name": "Horns horde",
+      "members": [
+        {
+          "id": "horn-3",
+          "quantity": 1
+        },
+        {
+          "id": "horn-4",
+          "quantity": 2
+        }
+      ],
+      "monsterPoints": 82684.4,
+      "blessings": 9
+    },
+    {
+      "id": "0b440d8d-9f7a-44c1-8614-d9e539afd297",
+      "name": "Horns horde",
+      "members": [
+        {
+          "id": "horn-5",
+          "quantity": 1
+        },
+        {
+          "id": "horn-4",
+          "quantity": 2
+        }
+      ],
+      "monsterPoints": 149371.08,
+      "blessings": 12
+    },
+    {
+      "id": "a19eaa6b-4e7d-4768-9d2c-f2e152a52ca7",
+      "name": "Horns horde",
+      "members": [
+        {
+          "id": "horn-6",
+          "quantity": 2
+        },
+        {
+          "id": "horn-5",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 203684.8,
+      "blessings": 20
+    },
+    {
+      "id": "48a40c00-5199-43af-b629-05a08df669d4",
+      "name": "Horns horde",
+      "members": [
+        {
+          "id": "horn-7",
+          "quantity": 1
+        },
+        {
+          "id": "horn-6",
+          "quantity": 2
+        }
+      ],
+      "monsterPoints": 252264.66,
+      "blessings": 17
+    },
+    {
+      "id": "e5c812c6-14e1-467d-b4e1-1bc4c548f235",
+      "name": "Horns horde",
+      "members": [
+        {
+          "id": "horn-5",
+          "quantity": 1
+        },
+        {
+          "id": "horn-2",
+          "quantity": 5
+        }
+      ],
+      "monsterPoints": 111759.02,
+      "blessings": 66
+    },
+    {
+      "id": "dcd1fe78-8606-4a39-9870-d76f4bb21890",
+      "name": "Moon creatures horde",
+      "members": [
+        {
+          "id": "moonspawn",
+          "quantity": 2
+        },
+        {
+          "id": "valta",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 269808,
+      "blessings": 17
+    },
+    {
+      "id": "17a58adb-ec30-4b5e-9817-8bafb609acfb",
+      "name": "Mythic creatures horde",
+      "members": [
+        {
+          "id": "dragon",
+          "quantity": 2
+        }
+      ],
+      "monsterPoints": 545831.4,
+      "blessings": 40
+    },
+    {
+      "id": "af11ba6f-9030-476b-85fe-a3c964670939",
+      "name": "Mythic creatures horde",
+      "members": [
+        {
+          "id": "skin-walker",
+          "quantity": 2
+        },
+        {
+          "id": "witch",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 58892.4,
+      "blessings": 27
+    },
+    {
+      "id": "71dba9a9-7644-4f56-a909-34df10486a36",
+      "name": "Mythic creatures horde",
+      "members": [
+        {
+          "id": "witch",
+          "quantity": 1
+        },
+        {
+          "id": "minotaur",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 74619.9,
+      "blessings": 43
+    },
+    {
+      "id": "7177bf99-df2c-43a5-a6de-4d648030bf35",
+      "name": "Obelisk creatures horde",
+      "members": [
+        {
+          "id": "killspawn",
+          "quantity": 1
+        },
+        {
+          "id": "maulchild",
+          "quantity": 2
+        }
+      ],
+      "monsterPoints": 8316.31,
+      "blessings": 24
+    },
+    {
+      "id": "1e934d68-dd75-4207-afb1-c7488b97bc4f",
+      "name": "Obelisk creatures horde",
+      "members": [
+        {
+          "id": "killspawn",
+          "quantity": 1
+        },
+        {
+          "id": "maulchild",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 6131.36,
+      "blessings": 23
+    },
+    {
+      "id": "7f488e0e-42f6-4e5e-8107-c3b01486b3e3",
+      "name": "Pales horde",
+      "members": [
+        {
+          "id": "pale:Jackal",
+          "quantity": 5
+        },
+        {
+          "id": "pale:Screamer",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 922.83,
+      "blessings": 3
+    },
+    {
+      "id": "794bd4bb-3c19-4133-94d3-4abea4f60dbe",
+      "name": "Pales horde",
+      "members": [
+        {
+          "id": "pale:Jackal",
+          "quantity": 4
+        }
+      ],
+      "monsterPoints": 249.6,
+      "blessings": 0
+    },
+    {
+      "id": "0e1b5b27-a320-4830-b201-a7dce210e01c",
+      "name": "Pales horde",
+      "members": [
+        {
+          "id": "pale:Biter",
+          "quantity": 1
+        },
+        {
+          "id": "pale:Breather",
+          "quantity": 1
+        },
+        {
+          "id": "pale:Screamer",
+          "quantity": 1
+        },
+        {
+          "id": "pale:Spitter",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 2229.18,
+      "blessings": 10
+    },
+    {
+      "id": "e87d99b1-bf91-4a07-b92a-e7e2b50d445f",
+      "name": "Pales horde",
+      "members": [
+        {
+          "id": "pale:Birther",
+          "quantity": 1
+        },
+        {
+          "id": "pale:Biter",
+          "quantity": 1
+        },
+        {
+          "id": "pale:Breather",
+          "quantity": 1
+        },
+        {
+          "id": "pale:Screamer",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 1982.61,
+      "blessings": 10
+    },
+    {
+      "id": "85e0a80b-435c-4c61-b1c5-8e9aef87bfed",
+      "name": "Pales horde",
+      "members": [
+        {
+          "id": "pale:Birther",
+          "quantity": 2
+        },
+        {
+          "id": "pale:Screamer",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 653.6,
+      "blessings": 9
+    },
+    {
+      "id": "d30c52d4-f85e-408d-a974-4b6692d39eaa",
+      "name": "Pales horde",
+      "members": [
+        {
+          "id": "pale:Spitter",
+          "quantity": 2
+        },
+        {
+          "id": "pale:Breather",
+          "quantity": 1
+        },
+        {
+          "id": "pale:Biter",
+          "quantity": 2
+        }
+      ],
+      "monsterPoints": 2058.12,
+      "blessings": 11
+    },
+    {
+      "id": "a30f001b-34fe-45ee-adb6-c224bccb0351",
+      "name": "Pales horde",
+      "members": [
+        {
+          "id": "pale:Biter",
+          "quantity": 2
+        },
+        {
+          "id": "pale:Spitter",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 725.34,
+      "blessings": 5
+    },
+    {
+      "id": "6a409934-0050-47b2-88d2-6fae26c07d50",
+      "name": "Pales horde",
+      "members": [
+        {
+          "id": "pale:Birther",
+          "quantity": 1
+        },
+        {
+          "id": "pale:Breather",
+          "quantity": 1
+        },
+        {
+          "id": "pale:Screamer",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 1624.13,
+      "blessings": 9
+    },
+    {
+      "id": "6f2801b0-2681-4f7a-bcaa-dc4c60f9f4d7",
+      "name": "Pales horde",
+      "members": [
+        {
+          "id": "pale:Greater Spitter",
+          "quantity": 1
+        },
+        {
+          "id": "pale:Greater Screamer",
+          "quantity": 1
+        },
+        {
+          "id": "pale:Greater Breather",
+          "quantity": 1
+        },
+        {
+          "id": "pale:Greater Biter",
+          "quantity": 1
+        },
+        {
+          "id": "pale:Greater Birther",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 37448.75,
+      "blessings": 15
+    },
+    {
+      "id": "a6e0ebd9-a987-4cf8-bcd2-e82c7d36e1d6",
+      "name": "Pales horde",
+      "members": [
+        {
+          "id": "pale:Greater Spitter",
+          "quantity": 1
+        },
+        {
+          "id": "pale:Greater Biter",
+          "quantity": 2
+        }
+      ],
+      "monsterPoints": 24570,
+      "blessings": 9
+    },
+    {
+      "id": "05e28ba1-fd61-43a0-a11d-b8a7c232abd0",
+      "name": "Pales horde",
+      "members": [
+        {
+          "id": "pale:Greater Screamer",
+          "quantity": 1
+        },
+        {
+          "id": "pale:Greater Birther",
+          "quantity": 2
+        }
+      ],
+      "monsterPoints": 3877.5,
+      "blessings": 9
+    },
+    {
+      "id": "8e5bf91d-d58a-4304-a9ad-ba78e5d8ba99",
+      "name": "Pales horde",
+      "members": [
+        {
+          "id": "pale:Greater Birther",
+          "quantity": 1
+        },
+        {
+          "id": "pale:Greater Breather",
+          "quantity": 1
+        },
+        {
+          "id": "pale:Greater Biter",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 18117,
+      "blessings": 9
+    },
+    {
+      "id": "469c7cba-3ba5-47c1-b571-d112cdcb1719",
+      "name": "Pales horde",
+      "members": [
+        {
+          "id": "pale:Greater Spitter",
+          "quantity": 1
+        },
+        {
+          "id": "pale:Greater Breather",
+          "quantity": 2
+        }
+      ],
+      "monsterPoints": 11396.3,
+      "blessings": 9
+    },
+    {
+      "id": "2a44f32c-18ff-4df6-80f6-e4a2e9bf717e",
+      "name": "River creatures horde",
+      "members": [
+        {
+          "id": "kelpie",
+          "quantity": 3
+        }
+      ],
+      "monsterPoints": 16407.6,
+      "blessings": 18
+    },
+    {
+      "id": "222b0adc-dd41-4d25-bc41-ba66b77a1c9d",
+      "name": "River creatures horde",
+      "members": [
+        {
+          "id": "river-drake",
+          "quantity": 2
+        }
+      ],
+      "monsterPoints": 163924.56,
+      "blessings": 4
+    },
+    {
+      "id": "0ad2775b-de56-4567-8fb8-ef48ab9d42c5",
+      "name": "River creatures horde",
+      "members": [
+        {
+          "id": "river-drake",
+          "quantity": 1
+        },
+        {
+          "id": "kelpie",
+          "quantity": 3
+        }
+      ],
+      "monsterPoints": 86054,
+      "blessings": 20
+    },
+    {
+      "id": "e471979b-4d5d-454b-840c-ebe3f21a86c0",
+      "name": "Saidribees horde",
+      "members": [
+        {
+          "id": "long-saidri",
+          "quantity": 1
+        },
+        {
+          "id": "short-saidri",
+          "quantity": 2
+        }
+      ],
+      "monsterPoints": 2254.56,
+      "blessings": 9
+    },
+    {
+      "id": "6648390c-e7ca-4bbd-a977-196e84c70671",
+      "name": "Saidribees horde",
+      "members": [
+        {
+          "id": "needleling",
+          "quantity": 1
+        },
+        {
+          "id": "short-saidri",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 86,
+      "blessings": 6
+    },
+    {
+      "id": "ca81cb81-2ebf-4893-8a89-aa9f439a0844",
+      "name": "Saidribees horde",
+      "members": [
+        {
+          "id": "long-saidri",
+          "quantity": 3
+        },
+        {
+          "id": "saidri-guardian",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 35926.4,
+      "blessings": 21
+    },
+    {
+      "id": "e218ddce-bcf7-4962-a236-81f6e9a0ce73",
+      "name": "Saidribees horde",
+      "members": [
+        {
+          "id": "saidri-guardian",
+          "quantity": 1
+        },
+        {
+          "id": "long-saidri",
+          "quantity": 2
+        }
+      ],
+      "monsterPoints": 29953.2,
+      "blessings": 18
+    },
+    {
+      "id": "842f4f24-1847-414b-a9b7-45effd6f32e0",
+      "name": "Slimes horde",
+      "members": [
+        {
+          "id": "blorb",
+          "quantity": 4
+        },
+        {
+          "id": "glim",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 739.64,
+      "blessings": 6
+    },
+    {
+      "id": "6337a916-d4a9-41a6-9460-102fb4005f84",
+      "name": "Undead horde",
+      "members": [
+        {
+          "id": "vampire",
+          "quantity": 2
+        }
+      ],
+      "monsterPoints": 57259.2,
+      "blessings": 22
+    },
+    {
+      "id": "63d6f22b-5d8e-4bd1-ac77-1412ea0557b2",
+      "name": "Wildlife horde",
+      "members": [
+        {
+          "id": "rat",
+          "quantity": 3
+        }
+      ],
+      "monsterPoints": 212.8,
+      "blessings": 0
+    },
+    {
+      "id": "a15a89da-0d70-4aa5-be70-207504379505",
+      "name": "Wildlife horde",
+      "members": [
+        {
+          "id": "rat",
+          "quantity": 10
+        }
+      ],
+      "monsterPoints": 709.33,
+      "blessings": 0
+    },
+    {
+      "id": "88ad4d76-4846-4552-af66-a2f85100458e",
+      "name": "Wildlife horde",
+      "members": [
+        {
+          "id": "troll",
+          "quantity": 1
+        },
+        {
+          "id": "dire-bear",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 32844,
+      "blessings": 13
+    },
+    {
+      "id": "047e8e57-0746-4d58-85ec-6ca2bec66bf8",
+      "name": "Wildlife horde",
+      "members": [
+        {
+          "id": "tiger",
+          "quantity": 2
+        }
+      ],
+      "monsterPoints": 3532.8,
+      "blessings": 12
+    },
+    {
+      "id": "7c11416a-b4f4-4433-bc46-5084b074561d",
+      "name": "Wildlife horde",
+      "members": [
+        {
+          "id": "sabretooth",
+          "quantity": 2
+        }
+      ],
+      "monsterPoints": 43276.8,
+      "blessings": 14
+    },
+    {
+      "id": "b266fa36-eea6-4348-8fb9-0a07719fcd3f",
+      "name": "Wildlife horde",
+      "members": [
+        {
+          "id": "bear",
+          "quantity": 2
+        }
+      ],
+      "monsterPoints": 2276.69,
+      "blessings": 6
+    },
+    {
+      "id": "f340a7b4-2c78-4e65-85c4-8bba66ad5495",
+      "name": "Wildlife horde",
+      "members": [
+        {
+          "id": "dire-bear",
+          "quantity": 2
+        }
+      ],
+      "monsterPoints": 40550,
+      "blessings": 10
+    },
+    {
+      "id": "13840168-cf50-4bc7-87c6-b0dbd1a9ab84",
+      "name": "Wildlife horde",
+      "members": [
+        {
+          "id": "yeti",
+          "quantity": 2
+        }
+      ],
+      "monsterPoints": 33782.4,
+      "blessings": 30
+    },
+    {
+      "id": "dryad:37dafea5-6372-4700-b95a-5a4064111e1a",
+      "name": "Beetles horde + Dryad",
+      "members": [
+        {
+          "id": "bombardier",
+          "quantity": 2
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "37dafea5-6372-4700-b95a-5a4064111e1a",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 1480.6,
+      "blessings": 13
+    },
+    {
+      "id": "dryad:d3f56b06-5fbb-4af4-b3d1-bd045c25029a",
+      "name": "Beetles horde + Dryad",
+      "members": [
+        {
+          "id": "giant-beetle",
+          "quantity": 1
+        },
+        {
+          "id": "shellback-beetle",
+          "quantity": 4
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "d3f56b06-5fbb-4af4-b3d1-bd045c25029a",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 1919.17,
+      "blessings": 29
+    },
+    {
+      "id": "dryad:9d429302-e5af-49ba-bf8a-3df92824edae",
+      "name": "Beetles horde + Dryad",
+      "members": [
+        {
+          "id": "giant-beetle",
+          "quantity": 3
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "9d429302-e5af-49ba-bf8a-3df92824edae",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 4365.6,
+      "blessings": 25
+    },
+    {
+      "id": "dryad:1044f143-ec32-4de7-b283-7eb2ae26edb2",
+      "name": "Horns horde + Dryad",
+      "members": [
+        {
+          "id": "horn-2",
+          "quantity": 2
+        },
+        {
+          "id": "horn-1",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "1044f143-ec32-4de7-b283-7eb2ae26edb2",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 14379.3,
+      "blessings": 28
+    },
+    {
+      "id": "dryad:a7de629d-30cf-4f27-83c8-5ec36cb3d1b3",
+      "name": "Horns horde + Dryad",
+      "members": [
+        {
+          "id": "horn-3",
+          "quantity": 1
+        },
+        {
+          "id": "horn-2",
+          "quantity": 2
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "a7de629d-30cf-4f27-83c8-5ec36cb3d1b3",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 35061.73,
+      "blessings": 28
+    },
+    {
+      "id": "dryad:5603dad8-0177-424b-8852-b5e3d027ad90",
+      "name": "Horns horde + Dryad",
+      "members": [
+        {
+          "id": "horn-3",
+          "quantity": 1
+        },
+        {
+          "id": "horn-4",
+          "quantity": 2
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "5603dad8-0177-424b-8852-b5e3d027ad90",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 90098.5,
+      "blessings": 10
+    },
+    {
+      "id": "dryad:0b440d8d-9f7a-44c1-8614-d9e539afd297",
+      "name": "Horns horde + Dryad",
+      "members": [
+        {
+          "id": "horn-5",
+          "quantity": 1
+        },
+        {
+          "id": "horn-4",
+          "quantity": 2
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "0b440d8d-9f7a-44c1-8614-d9e539afd297",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 157392.08,
+      "blessings": 13
+    },
+    {
+      "id": "dryad:a19eaa6b-4e7d-4768-9d2c-f2e152a52ca7",
+      "name": "Horns horde + Dryad",
+      "members": [
+        {
+          "id": "horn-6",
+          "quantity": 2
+        },
+        {
+          "id": "horn-5",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "a19eaa6b-4e7d-4768-9d2c-f2e152a52ca7",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 213530,
+      "blessings": 21
+    },
+    {
+      "id": "dryad:48a40c00-5199-43af-b629-05a08df669d4",
+      "name": "Horns horde + Dryad",
+      "members": [
+        {
+          "id": "horn-7",
+          "quantity": 1
+        },
+        {
+          "id": "horn-6",
+          "quantity": 2
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "48a40c00-5199-43af-b629-05a08df669d4",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 262347.24,
+      "blessings": 18
+    },
+    {
+      "id": "dryad:e5c812c6-14e1-467d-b4e1-1bc4c548f235",
+      "name": "Horns horde + Dryad",
+      "members": [
+        {
+          "id": "horn-5",
+          "quantity": 1
+        },
+        {
+          "id": "horn-2",
+          "quantity": 5
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "e5c812c6-14e1-467d-b4e1-1bc4c548f235",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 116956.31,
+      "blessings": 67
+    },
+    {
+      "id": "dryad:af11ba6f-9030-476b-85fe-a3c964670939",
+      "name": "Mythic creatures horde + Dryad",
+      "members": [
+        {
+          "id": "skin-walker",
+          "quantity": 2
+        },
+        {
+          "id": "witch",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "af11ba6f-9030-476b-85fe-a3c964670939",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 64056.6,
+      "blessings": 28
+    },
+    {
+      "id": "dryad:71dba9a9-7644-4f56-a909-34df10486a36",
+      "name": "Mythic creatures horde + Dryad",
+      "members": [
+        {
+          "id": "witch",
+          "quantity": 1
+        },
+        {
+          "id": "minotaur",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "71dba9a9-7644-4f56-a909-34df10486a36",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 80531.55,
+      "blessings": 44
+    },
+    {
+      "id": "dryad:2a44f32c-18ff-4df6-80f6-e4a2e9bf717e",
+      "name": "River creatures horde + Dryad",
+      "members": [
+        {
+          "id": "kelpie",
+          "quantity": 3
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "2a44f32c-18ff-4df6-80f6-e4a2e9bf717e",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 19820.2,
+      "blessings": 19
+    },
+    {
+      "id": "dryad:222b0adc-dd41-4d25-bc41-ba66b77a1c9d",
+      "name": "River creatures horde + Dryad",
+      "members": [
+        {
+          "id": "river-drake",
+          "quantity": 2
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "222b0adc-dd41-4d25-bc41-ba66b77a1c9d",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 170800.28,
+      "blessings": 5
+    },
+    {
+      "id": "dryad:0ad2775b-de56-4567-8fb8-ef48ab9d42c5",
+      "name": "River creatures horde + Dryad",
+      "members": [
+        {
+          "id": "river-drake",
+          "quantity": 1
+        },
+        {
+          "id": "kelpie",
+          "quantity": 3
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "0ad2775b-de56-4567-8fb8-ef48ab9d42c5",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 91198.16,
+      "blessings": 21
+    },
+    {
+      "id": "dryad:e471979b-4d5d-454b-840c-ebe3f21a86c0",
+      "name": "Saidribees horde + Dryad",
+      "members": [
+        {
+          "id": "long-saidri",
+          "quantity": 1
+        },
+        {
+          "id": "short-saidri",
+          "quantity": 2
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "e471979b-4d5d-454b-840c-ebe3f21a86c0",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 3239.87,
+      "blessings": 10
+    },
+    {
+      "id": "dryad:6648390c-e7ca-4bbd-a977-196e84c70671",
+      "name": "Saidribees horde + Dryad",
+      "members": [
+        {
+          "id": "needleling",
+          "quantity": 1
+        },
+        {
+          "id": "short-saidri",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "6648390c-e7ca-4bbd-a977-196e84c70671",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 262.28,
+      "blessings": 7
+    },
+    {
+      "id": "dryad:63d6f22b-5d8e-4bd1-ac77-1412ea0557b2",
+      "name": "Wildlife horde + Dryad",
+      "members": [
+        {
+          "id": "rat",
+          "quantity": 3
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "63d6f22b-5d8e-4bd1-ac77-1412ea0557b2",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 480.57,
+      "blessings": 1
+    },
+    {
+      "id": "dryad:a15a89da-0d70-4aa5-be70-207504379505",
+      "name": "Wildlife horde + Dryad",
+      "members": [
+        {
+          "id": "rat",
+          "quantity": 10
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "a15a89da-0d70-4aa5-be70-207504379505",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 977.11,
+      "blessings": 1
+    },
+    {
+      "id": "dryad:88ad4d76-4846-4552-af66-a2f85100458e",
+      "name": "Wildlife horde + Dryad",
+      "members": [
+        {
+          "id": "troll",
+          "quantity": 1
+        },
+        {
+          "id": "dire-bear",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "88ad4d76-4846-4552-af66-a2f85100458e",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 36317,
+      "blessings": 14
+    },
+    {
+      "id": "dryad:047e8e57-0746-4d58-85ec-6ca2bec66bf8",
+      "name": "Wildlife horde + Dryad",
+      "members": [
+        {
+          "id": "tiger",
+          "quantity": 2
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "047e8e57-0746-4d58-85ec-6ca2bec66bf8",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 5465.6,
+      "blessings": 13
+    },
+    {
+      "id": "dryad:7c11416a-b4f4-4433-bc46-5084b074561d",
+      "name": "Wildlife horde + Dryad",
+      "members": [
+        {
+          "id": "sabretooth",
+          "quantity": 2
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "7c11416a-b4f4-4433-bc46-5084b074561d",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 54390.4,
+      "blessings": 15
+    },
+    {
+      "id": "dryad:b266fa36-eea6-4348-8fb9-0a07719fcd3f",
+      "name": "Wildlife horde + Dryad",
+      "members": [
+        {
+          "id": "bear",
+          "quantity": 2
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "b266fa36-eea6-4348-8fb9-0a07719fcd3f",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 3210.88,
+      "blessings": 7
+    },
+    {
+      "id": "dryad:f340a7b4-2c78-4e65-85c4-8bba66ad5495",
+      "name": "Wildlife horde + Dryad",
+      "members": [
+        {
+          "id": "dire-bear",
+          "quantity": 2
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "f340a7b4-2c78-4e65-85c4-8bba66ad5495",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 44325,
+      "blessings": 11
+    },
+    {
+      "id": "dryad:solo:bombardier",
+      "name": "Solo: Bombardier Beetle + Dryad",
+      "members": [
+        {
+          "id": "bombardier",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:bombardier",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 604.27,
+      "blessings": 7
+    },
+    {
+      "id": "dryad:solo:giant-beetle",
+      "name": "Solo: Giant Beetle + Dryad",
+      "members": [
+        {
+          "id": "giant-beetle",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:giant-beetle",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 1125.83,
+      "blessings": 9
+    },
+    {
+      "id": "dryad:solo:shellback-beetle",
+      "name": "Solo: Shellback Beetle + Dryad",
+      "members": [
+        {
+          "id": "shellback-beetle",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:shellback-beetle",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 111.14,
+      "blessings": 6
+    },
+    {
+      "id": "dryad:solo:bastidion",
+      "name": "Solo: Corpse Fungus + Dryad",
+      "members": [
+        {
+          "id": "bastidion",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:bastidion",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 174.93,
+      "blessings": 2
+    },
+    {
+      "id": "dryad:solo:vent-fungus",
+      "name": "Solo: Vent Fungus + Dryad",
+      "members": [
+        {
+          "id": "vent-fungus",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:vent-fungus",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 162.67,
+      "blessings": 2
+    },
+    {
+      "id": "dryad:solo:horn-2",
+      "name": "Solo: Bicorn + Dryad",
+      "members": [
+        {
+          "id": "horn-2",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:horn-2",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 2424.5,
+      "blessings": 13
+    },
+    {
+      "id": "dryad:solo:horn-7",
+      "name": "Solo: Heptacorn + Dryad",
+      "members": [
+        {
+          "id": "horn-7",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:horn-7",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 98677.01,
+      "blessings": 4
+    },
+    {
+      "id": "dryad:solo:horn-6",
+      "name": "Solo: Hexacorn + Dryad",
+      "members": [
+        {
+          "id": "horn-6",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:horn-6",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 22648.1,
+      "blessings": 8
+    },
+    {
+      "id": "dryad:solo:horn-5",
+      "name": "Solo: Pentacorn + Dryad",
+      "members": [
+        {
+          "id": "horn-5",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:horn-5",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 63745.63,
+      "blessings": 7
+    },
+    {
+      "id": "dryad:solo:horn-4",
+      "name": "Solo: Quadricorn + Dryad",
+      "members": [
+        {
+          "id": "horn-4",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:horn-4",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 13230.75,
+      "blessings": 4
+    },
+    {
+      "id": "dryad:solo:horn-3",
+      "name": "Solo: Tricorn + Dryad",
+      "members": [
+        {
+          "id": "horn-3",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:horn-3",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 18375.45,
+      "blessings": 4
+    },
+    {
+      "id": "dryad:solo:horn-1",
+      "name": "Solo: Unicorn + Dryad",
+      "members": [
+        {
+          "id": "horn-1",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:horn-1",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 3752.28,
+      "blessings": 4
+    },
+    {
+      "id": "dryad:solo:minotaur",
+      "name": "Solo: Minotaur + Dryad",
+      "members": [
+        {
+          "id": "minotaur",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:minotaur",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 44271.53,
+      "blessings": 29
+    },
+    {
+      "id": "dryad:solo:skin-walker",
+      "name": "Solo: Skin Walker + Dryad",
+      "members": [
+        {
+          "id": "skin-walker",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:skin-walker",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 9868.67,
+      "blessings": 7
+    },
+    {
+      "id": "dryad:solo:witch",
+      "name": "Solo: Witch + Dryad",
+      "members": [
+        {
+          "id": "witch",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:witch",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 1898.42,
+      "blessings": 16
+    },
+    {
+      "id": "dryad:solo:phantasmii-nightmare:tier-7",
+      "name": "Solo: Gargantuan Nightmare + Dryad",
+      "members": [
+        {
+          "id": "phantasmii-nightmare:tier-7",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:phantasmii-nightmare:tier-7",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 32545.23,
+      "blessings": 1
+    },
+    {
+      "id": "dryad:solo:phantasmii-nightmare:tier-6",
+      "name": "Solo: Greater Nightmare + Dryad",
+      "members": [
+        {
+          "id": "phantasmii-nightmare:tier-6",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:phantasmii-nightmare:tier-6",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 26388.63,
+      "blessings": 1
+    },
+    {
+      "id": "dryad:solo:phantasmii-nightmare:tier-2",
+      "name": "Solo: Lesser Nightmare + Dryad",
+      "members": [
+        {
+          "id": "phantasmii-nightmare:tier-2",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:phantasmii-nightmare:tier-2",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 2972.38,
+      "blessings": 1
+    },
+    {
+      "id": "dryad:solo:phantasmii-nightmare:tier-5",
+      "name": "Solo: Major Nightmare + Dryad",
+      "members": [
+        {
+          "id": "phantasmii-nightmare:tier-5",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:phantasmii-nightmare:tier-5",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 20127.33,
+      "blessings": 1
+    },
+    {
+      "id": "dryad:solo:phantasmii-nightmare:tier-3",
+      "name": "Solo: Minor Nightmare + Dryad",
+      "members": [
+        {
+          "id": "phantasmii-nightmare:tier-3",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:phantasmii-nightmare:tier-3",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 3465.18,
+      "blessings": 1
+    },
+    {
+      "id": "dryad:solo:phantasmii-nightmare:tier-4",
+      "name": "Solo: Nightmare + Dryad",
+      "members": [
+        {
+          "id": "phantasmii-nightmare:tier-4",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:phantasmii-nightmare:tier-4",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 6149.73,
+      "blessings": 1
+    },
+    {
+      "id": "dryad:solo:phantasmii-nightmare:tier-1",
+      "name": "Solo: Small Nightmare + Dryad",
+      "members": [
+        {
+          "id": "phantasmii-nightmare:tier-1",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:phantasmii-nightmare:tier-1",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 667.75,
+      "blessings": 1
+    },
+    {
+      "id": "dryad:solo:phantasmii-nightmare:tier-8",
+      "name": "Solo: Terrible Nightmare + Dryad",
+      "members": [
+        {
+          "id": "phantasmii-nightmare:tier-8",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:phantasmii-nightmare:tier-8",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 87460.68,
+      "blessings": 1
+    },
+    {
+      "id": "dryad:solo:samara",
+      "name": "Solo: Devil’s Samara Tree + Dryad",
+      "members": [
+        {
+          "id": "samara",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:samara",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 1629.33,
+      "blessings": 7
+    },
+    {
+      "id": "dryad:solo:dryad",
+      "name": "Solo: Dryad + Dryad",
+      "members": [
+        {
+          "id": "dryad",
+          "quantity": 2
+        }
+      ],
+      "variantOf": "solo:dryad",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 221.47,
+      "blessings": 2
+    },
+    {
+      "id": "dryad:solo:kelpie",
+      "name": "Solo: Kelpie + Dryad",
+      "members": [
+        {
+          "id": "kelpie",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:kelpie",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 4585,
+      "blessings": 7
+    },
+    {
+      "id": "dryad:solo:river-drake",
+      "name": "Solo: River Drake + Dryad",
+      "members": [
+        {
+          "id": "river-drake",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:river-drake",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 45134.37,
+      "blessings": 3
+    },
+    {
+      "id": "dryad:solo:long-saidri",
+      "name": "Solo: Long-legged Saidribee + Dryad",
+      "members": [
+        {
+          "id": "long-saidri",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:long-saidri",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 2663.33,
+      "blessings": 4
+    },
+    {
+      "id": "dryad:solo:needleling",
+      "name": "Solo: Needleling + Dryad",
+      "members": [
+        {
+          "id": "needleling",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:needleling",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 211.37,
+      "blessings": 4
+    },
+    {
+      "id": "dryad:solo:short-saidri",
+      "name": "Solo: Saidribee + Dryad",
+      "members": [
+        {
+          "id": "short-saidri",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:short-saidri",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 123.45,
+      "blessings": 4
+    },
+    {
+      "id": "dryad:solo:ahvamitt",
+      "name": "Solo: Ahvamitt + Dryad",
+      "members": [
+        {
+          "id": "ahvamitt",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:ahvamitt",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 55.37,
+      "blessings": 1
+    },
+    {
+      "id": "dryad:solo:flesh-administrator",
+      "name": "Solo: The Flesh Administrator + Dryad",
+      "members": [
+        {
+          "id": "flesh-administrator",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:flesh-administrator",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 31263.28,
+      "blessings": 1
+    },
+    {
+      "id": "dryad:solo:bear",
+      "name": "Solo: Bear + Dryad",
+      "members": [
+        {
+          "id": "bear",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:bear",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 1159.1,
+      "blessings": 4
+    },
+    {
+      "id": "dryad:solo:cave-bat",
+      "name": "Solo: Cave Bat + Dryad",
+      "members": [
+        {
+          "id": "cave-bat",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:cave-bat",
+      "allowedBiomes": [
+        "forest"
+      ],
+      "monsterPoints": 162.55,
+      "blessings": 4
+    },
+    {
+      "id": "dryad:solo:dire-bear",
+      "name": "Solo: Dire Bear + Dryad",
+      "members": [
+        {
+          "id": "dire-bear",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:dire-bear",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 12377.73,
+      "blessings": 6
+    },
+    {
+      "id": "dryad:solo:rat",
+      "name": "Solo: Giant Rat + Dryad",
+      "members": [
+        {
+          "id": "rat",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:rat",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 239.39,
+      "blessings": 1
+    },
+    {
+      "id": "dryad:solo:sabretooth",
+      "name": "Solo: Sabretooth Tiger + Dryad",
+      "members": [
+        {
+          "id": "sabretooth",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:sabretooth",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 16539.17,
+      "blessings": 8
+    },
+    {
+      "id": "dryad:solo:tiger",
+      "name": "Solo: Tiger + Dryad",
+      "members": [
+        {
+          "id": "tiger",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:tiger",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 1955.57,
+      "blessings": 7
+    },
+    {
+      "id": "dryad:solo:troll",
+      "name": "Solo: Troll + Dryad",
+      "members": [
+        {
+          "id": "troll",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:troll",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 8345.6,
+      "blessings": 9
+    },
+    {
+      "id": "dryad:solo:ursa-major",
+      "name": "Solo: Ursa Major + Dryad",
+      "members": [
+        {
+          "id": "ursa-major",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:ursa-major",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 28325.63,
+      "blessings": 32
+    },
+    {
+      "id": "dryad:solo:ursa-minor",
+      "name": "Solo: Ursa Minor + Dryad",
+      "members": [
+        {
+          "id": "ursa-minor",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:ursa-minor",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 19848.53,
+      "blessings": 12
+    },
+    {
+      "id": "dryad:solo:zillennia:ancient",
+      "name": "Solo: Ancient Zillennia + Dryad",
+      "members": [
+        {
+          "id": "zillennia:ancient",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:zillennia:ancient",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 43300.71,
+      "blessings": 30
+    },
+    {
+      "id": "dryad:solo:zillennia:child",
+      "name": "Solo: Child Zillennia + Dryad",
+      "members": [
+        {
+          "id": "zillennia:child",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:zillennia:child",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 849.55,
+      "blessings": 7
+    },
+    {
+      "id": "dryad:solo:zillennia:greater",
+      "name": "Solo: Greater Zillennia + Dryad",
+      "members": [
+        {
+          "id": "zillennia:greater",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:zillennia:greater",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 14026.72,
+      "blessings": 21
+    },
+    {
+      "id": "dryad:solo:zillennia:hulking",
+      "name": "Solo: Hulking Zillennia + Dryad",
+      "members": [
+        {
+          "id": "zillennia:hulking",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:zillennia:hulking",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 22908.92,
+      "blessings": 25
+    },
+    {
+      "id": "dryad:solo:zillennia:infant",
+      "name": "Solo: Infant Zillennia + Dryad",
+      "members": [
+        {
+          "id": "zillennia:infant",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:zillennia:infant",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 708.66,
+      "blessings": 5
+    },
+    {
+      "id": "dryad:solo:zillennia:lesser",
+      "name": "Solo: Lesser Zillennia + Dryad",
+      "members": [
+        {
+          "id": "zillennia:lesser",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:zillennia:lesser",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 1350.73,
+      "blessings": 10
+    },
+    {
+      "id": "dryad:solo:zillennia:mature",
+      "name": "Solo: Mature Zillennia + Dryad",
+      "members": [
+        {
+          "id": "zillennia:mature",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:zillennia:mature",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 8353.22,
+      "blessings": 17
+    },
+    {
+      "id": "dryad:solo:zillennia:timeless",
+      "name": "Solo: Timeless Zillennia + Dryad",
+      "members": [
+        {
+          "id": "zillennia:timeless",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:zillennia:timeless",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 67815.78,
+      "blessings": 35
+    },
+    {
+      "id": "dryad:solo:zillennia:transcendent",
+      "name": "Solo: Transcendent Zillennia + Dryad",
+      "members": [
+        {
+          "id": "zillennia:transcendent",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:zillennia:transcendent",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 102185.42,
+      "blessings": 41
+    },
+    {
+      "id": "dryad:solo:zillennia:unqualified",
+      "name": "Solo: Zillennia + Dryad",
+      "members": [
+        {
+          "id": "zillennia:unqualified",
+          "quantity": 1
+        },
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "variantOf": "solo:zillennia:unqualified",
+      "allowedBiomes": [
+        "meadow",
+        "forest"
+      ],
+      "monsterPoints": 4500.98,
+      "blessings": 13
+    },
+    {
+      "id": "solo:bombardier",
+      "name": "Solo: Bombardier Beetle",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "bombardier",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 287.1,
+      "blessings": 6
+    },
+    {
+      "id": "solo:giant-beetle",
+      "name": "Solo: Giant Beetle",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "giant-beetle",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 599.25,
+      "blessings": 8
+    },
+    {
+      "id": "solo:shellback-beetle",
+      "name": "Solo: Shellback Beetle",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "shellback-beetle",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 9.58,
+      "blessings": 5
+    },
+    {
+      "id": "solo:bastidion",
+      "name": "Solo: Corpse Fungus",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "bastidion",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 29.5,
+      "blessings": 1
+    },
+    {
+      "id": "solo:vent-fungus",
+      "name": "Solo: Vent Fungus",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "vent-fungus",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 25.67,
+      "blessings": 1
+    },
+    {
+      "id": "solo:hemogoblin",
+      "name": "Solo: Hemogoblin",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "hemogoblin",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 43.31,
+      "blessings": 3
+    },
+    {
+      "id": "solo:hemogoblin-inventor",
+      "name": "Solo: Hemogoblin Inventor",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "hemogoblin-inventor",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 76,
+      "blessings": 2
+    },
+    {
+      "id": "solo:hemogoblin-mech",
+      "name": "Solo: Hemogoblin Mech",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "hemogoblin-mech",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 0,
+      "blessings": 0
+    },
+    {
+      "id": "solo:hemogoblin-bloodmancer",
+      "name": "Solo: Hemomancer",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "hemogoblin-bloodmancer",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 165.24,
+      "blessings": 1
+    },
+    {
+      "id": "solo:horn-2",
+      "name": "Solo: Bicorn",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "horn-2",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 1398.15,
+      "blessings": 12
+    },
+    {
+      "id": "solo:horn-7",
+      "name": "Solo: Heptacorn",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "horn-7",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 92469.47,
+      "blessings": 3
+    },
+    {
+      "id": "solo:horn-6",
+      "name": "Solo: Hexacorn",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "horn-6",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 17473.6,
+      "blessings": 7
+    },
+    {
+      "id": "solo:horn-5",
+      "name": "Solo: Pentacorn",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "horn-5",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 58623.92,
+      "blessings": 6
+    },
+    {
+      "id": "solo:horn-4",
+      "name": "Solo: Quadricorn",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "horn-4",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 9329,
+      "blessings": 3
+    },
+    {
+      "id": "solo:horn-3",
+      "name": "Solo: Tricorn",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "horn-3",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 15455.54,
+      "blessings": 3
+    },
+    {
+      "id": "solo:horn-1",
+      "name": "Solo: Unicorn",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "horn-1",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 2777.83,
+      "blessings": 3
+    },
+    {
+      "id": "solo:greater-ichor-shark",
+      "name": "Solo: Greater Ichor Shark",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "greater-ichor-shark",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 3182.8,
+      "blessings": 7
+    },
+    {
+      "id": "solo:greater-ichor-fish",
+      "name": "Solo: Greater Ichor-Fish",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "greater-ichor-fish",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 203.17,
+      "blessings": 2
+    },
+    {
+      "id": "solo:ichor-fish",
+      "name": "Solo: Ichor Fish",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "ichor-fish",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 128,
+      "blessings": 1
+    },
+    {
+      "id": "solo:ichor-leviathan",
+      "name": "Solo: Ichor Kraken",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "ichor-leviathan",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 8930.8,
+      "blessings": 12
+    },
+    {
+      "id": "solo:greater-ichor-leviathan",
+      "name": "Solo: Ichor Leviathan",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "greater-ichor-leviathan",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 16653,
+      "blessings": 15
+    },
+    {
+      "id": "solo:lesser-ichor-leviathan",
+      "name": "Solo: Ichor Monster",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "lesser-ichor-leviathan",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 4754.5,
+      "blessings": 9
+    },
+    {
+      "id": "solo:ichor-shark",
+      "name": "Solo: Ichor Shark",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "ichor-shark",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 1562.2,
+      "blessings": 5
+    },
+    {
+      "id": "solo:ichor-fish-standard",
+      "name": "Solo: Ichor-Fish",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "ichor-fish-standard",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 135.66,
+      "blessings": 1
+    },
+    {
+      "id": "solo:lesser-ichor-fish",
+      "name": "Solo: Lesser Ichor-Fish",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "lesser-ichor-fish",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 128,
+      "blessings": 1
+    },
+    {
+      "id": "solo:lesser-ichor-shark",
+      "name": "Solo: Lesser Ichor-Shark",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "lesser-ichor-shark",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 747.6,
+      "blessings": 3
+    },
+    {
+      "id": "solo:moonspawn",
+      "name": "Solo: Moonspawn",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "moonspawn",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 29400,
+      "blessings": 6
+    },
+    {
+      "id": "solo:valta",
+      "name": "Solo: Valta",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "valta",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 36617.58,
+      "blessings": 5
+    },
+    {
+      "id": "solo:chimera",
+      "name": "Solo: Chimera",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "chimera",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 85603.2,
+      "blessings": 13
+    },
+    {
+      "id": "solo:dragon",
+      "name": "Solo: Dragon",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "dragon",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 136457.85,
+      "blessings": 20
+    },
+    {
+      "id": "solo:minotaur",
+      "name": "Solo: Minotaur",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "minotaur",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 38152.4,
+      "blessings": 28
+    },
+    {
+      "id": "solo:phoenix",
+      "name": "Solo: Phoenix",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "phoenix",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 28585.2,
+      "blessings": 11
+    },
+    {
+      "id": "solo:skin-walker",
+      "name": "Solo: Skin Walker",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "skin-walker",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 7079.4,
+      "blessings": 6
+    },
+    {
+      "id": "solo:sphinx",
+      "name": "Solo: Sphinx",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "sphinx",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 5333.33,
+      "blessings": 0
+    },
+    {
+      "id": "solo:witch",
+      "name": "Solo: Witch",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "witch",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 1296.3,
+      "blessings": 15
+    },
+    {
+      "id": "solo:phantasmii-nightmare:tier-7",
+      "name": "Solo: Gargantuan Nightmare",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "phantasmii-nightmare:tier-7",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 27456,
+      "blessings": 0
+    },
+    {
+      "id": "solo:phantasmii-nightmare:tier-6",
+      "name": "Solo: Greater Nightmare",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "phantasmii-nightmare:tier-6",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 21540,
+      "blessings": 0
+    },
+    {
+      "id": "solo:phantasmii-nightmare:tier-2",
+      "name": "Solo: Lesser Nightmare",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "phantasmii-nightmare:tier-2",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 1586.5,
+      "blessings": 0
+    },
+    {
+      "id": "solo:phantasmii-nightmare:tier-5",
+      "name": "Solo: Major Nightmare",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "phantasmii-nightmare:tier-5",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 15368.6,
+      "blessings": 0
+    },
+    {
+      "id": "solo:phantasmii-nightmare:tier-3",
+      "name": "Solo: Minor Nightmare",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "phantasmii-nightmare:tier-3",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 2216.5,
+      "blessings": 0
+    },
+    {
+      "id": "solo:phantasmii-nightmare:tier-4",
+      "name": "Solo: Nightmare",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "phantasmii-nightmare:tier-4",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 4435.2,
+      "blessings": 0
+    },
+    {
+      "id": "solo:phantasmii-nightmare:tier-1",
+      "name": "Solo: Small Nightmare",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "phantasmii-nightmare:tier-1",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 266.56,
+      "blessings": 0
+    },
+    {
+      "id": "solo:phantasmii-nightmare:tier-8",
+      "name": "Solo: Terrible Nightmare",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "phantasmii-nightmare:tier-8",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 75790.1,
+      "blessings": 0
+    },
+    {
+      "id": "solo:killspawn",
+      "name": "Solo: Killspawn",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "killspawn",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 3946.41,
+      "blessings": 22
+    },
+    {
+      "id": "solo:maulchild",
+      "name": "Solo: Maulchild",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "maulchild",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 0,
+      "blessings": 1
+    },
+    {
+      "id": "solo:pale:Greater Birther",
+      "name": "Solo: Greater Pale Birther",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "pale:Greater Birther",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 135.75,
+      "blessings": 3
+    },
+    {
+      "id": "solo:pale:Greater Biter",
+      "name": "Solo: Greater Pale Chomper",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "pale:Greater Biter",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 4563,
+      "blessings": 3
+    },
+    {
+      "id": "solo:pale:Greater Breather",
+      "name": "Solo: Greater Pale Gasser",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "pale:Greater Breather",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 1737,
+      "blessings": 3
+    },
+    {
+      "id": "solo:pale:Greater Screamer",
+      "name": "Solo: Greater Pale Screamer",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "pale:Greater Screamer",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 2016,
+      "blessings": 3
+    },
+    {
+      "id": "solo:pale:Greater Spitter",
+      "name": "Solo: Greater Pale Spitter",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "pale:Greater Spitter",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 1213.76,
+      "blessings": 3
+    },
+    {
+      "id": "solo:pale:Birther",
+      "name": "Solo: Pale Birther",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "pale:Birther",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 28.52,
+      "blessings": 3
+    },
+    {
+      "id": "solo:pale:Biter",
+      "name": "Solo: Pale Chomper",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "pale:Biter",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 110.88,
+      "blessings": 1
+    },
+    {
+      "id": "solo:pale:Breather",
+      "name": "Solo: Pale Gasser",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "pale:Breather",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 402.3,
+      "blessings": 3
+    },
+    {
+      "id": "solo:pale:Jackal",
+      "name": "Solo: Pale Jackal",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "pale:Jackal",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 31.2,
+      "blessings": 0
+    },
+    {
+      "id": "solo:pale:Screamer",
+      "name": "Solo: Pale Screamer",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "pale:Screamer",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 310,
+      "blessings": 3
+    },
+    {
+      "id": "solo:pale:Spitter",
+      "name": "Solo: Pale Spitter",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "pale:Spitter",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 133.04,
+      "blessings": 3
+    },
+    {
+      "id": "solo:samara",
+      "name": "Solo: Devil’s Samara Tree",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "samara",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 484,
+      "blessings": 6
+    },
+    {
+      "id": "solo:dryad",
+      "name": "Solo: Dryad",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "dryad",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 55.37,
+      "blessings": 1
+    },
+    {
+      "id": "solo:kelpie",
+      "name": "Solo: Kelpie",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "kelpie",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 2734.6,
+      "blessings": 6
+    },
+    {
+      "id": "solo:river-drake",
+      "name": "Solo: River Drake",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "river-drake",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 40981.14,
+      "blessings": 2
+    },
+    {
+      "id": "solo:long-saidri",
+      "name": "Solo: Long-legged Saidribee",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "long-saidri",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 1616.6,
+      "blessings": 3
+    },
+    {
+      "id": "solo:needleling",
+      "name": "Solo: Needleling",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "needleling",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 29.6,
+      "blessings": 3
+    },
+    {
+      "id": "solo:short-saidri",
+      "name": "Solo: Saidribee",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "short-saidri",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 11.96,
+      "blessings": 3
+    },
+    {
+      "id": "solo:saidri-guardian",
+      "name": "Solo: Saidribee Guardian",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "saidri-guardian",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 13133.4,
+      "blessings": 12
+    },
+    {
+      "id": "solo:saidribee-queen",
+      "name": "Solo: Saidribee Queen",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "saidribee-queen",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 3762.5,
+      "blessings": 5
+    },
+    {
+      "id": "solo:blorb",
+      "name": "Solo: Blorb",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "blorb",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 0.6,
+      "blessings": 0
+    },
+    {
+      "id": "solo:glim",
+      "name": "Solo: Glim",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "glim",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 551.8,
+      "blessings": 6
+    },
+    {
+      "id": "solo:ahvamitt",
+      "name": "Solo: Ahvamitt",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "ahvamitt",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 0,
+      "blessings": 0
+    },
+    {
+      "id": "solo:flesh-administrator",
+      "name": "Solo: The Flesh Administrator",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "flesh-administrator",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 27498.9,
+      "blessings": 0
+    },
+    {
+      "id": "solo:banshee",
+      "name": "Solo: Banshee",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "banshee",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 40293,
+      "blessings": 6
+    },
+    {
+      "id": "solo:night-crawler",
+      "name": "Solo: Night Crawler",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "night-crawler",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 2525.8,
+      "blessings": 6
+    },
+    {
+      "id": "solo:vampire",
+      "name": "Solo: Vampire",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "vampire",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 14314.8,
+      "blessings": 11
+    },
+    {
+      "id": "solo:wendigo",
+      "name": "Solo: Wendigo",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "wendigo",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 3458.7,
+      "blessings": 6
+    },
+    {
+      "id": "solo:bear",
+      "name": "Solo: Bear",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "bear",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 569.17,
+      "blessings": 3
+    },
+    {
+      "id": "solo:cancer",
+      "name": "Solo: Cancer",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "cancer",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 28146.4,
+      "blessings": 11
+    },
+    {
+      "id": "solo:cave-bat",
+      "name": "Solo: Cave Bat",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "cave-bat",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 9.71,
+      "blessings": 3
+    },
+    {
+      "id": "solo:dire-bear",
+      "name": "Solo: Dire Bear",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "dire-bear",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 10137.5,
+      "blessings": 5
+    },
+    {
+      "id": "solo:rat",
+      "name": "Solo: Giant Rat",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "rat",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 35.47,
+      "blessings": 0
+    },
+    {
+      "id": "solo:sabretooth",
+      "name": "Solo: Sabretooth Tiger",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "sabretooth",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 10819.2,
+      "blessings": 7
+    },
+    {
+      "id": "solo:tiger",
+      "name": "Solo: Tiger",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "tiger",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 883.2,
+      "blessings": 6
+    },
+    {
+      "id": "solo:troll",
+      "name": "Solo: Troll",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "troll",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 6478.5,
+      "blessings": 8
+    },
+    {
+      "id": "solo:ursa-major",
+      "name": "Solo: Ursa Major",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "ursa-major",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 24870.8,
+      "blessings": 31
+    },
+    {
+      "id": "solo:ursa-minor",
+      "name": "Solo: Ursa Minor",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "ursa-minor",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 16900.4,
+      "blessings": 11
+    },
+    {
+      "id": "solo:yeti",
+      "name": "Solo: Yeti",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "yeti",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 8445.6,
+      "blessings": 15
+    },
+    {
+      "id": "solo:zillennia:ancient",
+      "name": "Solo: Ancient Zillennia",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "zillennia:ancient",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 40135.92,
+      "blessings": 29
+    },
+    {
+      "id": "solo:zillennia:child",
+      "name": "Solo: Child Zillennia",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "zillennia:child",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 424.44,
+      "blessings": 6
+    },
+    {
+      "id": "solo:zillennia:greater",
+      "name": "Solo: Greater Zillennia",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "zillennia:greater",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 12319.56,
+      "blessings": 20
+    },
+    {
+      "id": "solo:zillennia:hulking",
+      "name": "Solo: Hulking Zillennia",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "zillennia:hulking",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 20676.72,
+      "blessings": 24
+    },
+    {
+      "id": "solo:zillennia:infant",
+      "name": "Solo: Infant Zillennia",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "zillennia:infant",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 327.12,
+      "blessings": 4
+    },
+    {
+      "id": "solo:zillennia:lesser",
+      "name": "Solo: Lesser Zillennia",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "zillennia:lesser",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 786.24,
+      "blessings": 9
+    },
+    {
+      "id": "solo:zillennia:mature",
+      "name": "Solo: Mature Zillennia",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "zillennia:mature",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 7045.5,
+      "blessings": 16
+    },
+    {
+      "id": "solo:zillennia:timeless",
+      "name": "Solo: Timeless Zillennia",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "zillennia:timeless",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 63879.9,
+      "blessings": 34
+    },
+    {
+      "id": "solo:zillennia:transcendent",
+      "name": "Solo: Transcendent Zillennia",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "zillennia:transcendent",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 97322.7,
+      "blessings": 40
+    },
+    {
+      "id": "solo:zillennia:unqualified",
+      "name": "Solo: Zillennia",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "zillennia:unqualified",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 3542.7,
+      "blessings": 12
+    },
+    {
+      "id": "solo:eel",
+      "name": "Solo: Eel",
+      "preset": "solo",
+      "members": [
+        {
+          "id": "eel",
+          "quantity": 1
+        }
+      ],
+      "monsterPoints": 31.2,
+      "blessings": 0,
+      "allowedBiomes": [
+        "archipelago"
+      ]
+    },
+    {
+      "id": "pack:eel:2",
+      "name": "2 Eels",
+      "members": [
+        {
+          "id": "eel",
+          "quantity": 2
+        }
+      ],
+      "monsterPoints": 124.8,
+      "blessings": 0,
+      "allowedBiomes": [
+        "archipelago"
+      ]
+    },
+    {
+      "id": "pack:eel:3",
+      "name": "3 Eels",
+      "members": [
+        {
+          "id": "eel",
+          "quantity": 3
+        }
+      ],
+      "monsterPoints": 187.2,
+      "blessings": 0,
+      "allowedBiomes": [
+        "archipelago"
+      ]
+    },
+    {
+      "id": "pack:belly-cancer:2",
+      "name": "2 Cancers",
+      "members": [
+        {
+          "id": "cancer",
+          "quantity": 2
+        }
+      ],
+      "allowedBiomes": [
+        "belly-of-the-beast"
+      ],
+      "monsterPoints": 112585.6,
+      "blessings": 22
+    },
+    {
+      "id": "pack:belly-cancer:3",
+      "name": "3 Cancers",
+      "members": [
+        {
+          "id": "cancer",
+          "quantity": 3
+        }
+      ],
+      "allowedBiomes": [
+        "belly-of-the-beast"
+      ],
+      "monsterPoints": 168878.4,
+      "blessings": 33
+    }
+  ],
+  "floorMinimums": {}
+}

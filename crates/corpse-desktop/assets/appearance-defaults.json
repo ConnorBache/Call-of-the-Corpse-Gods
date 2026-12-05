@@ -113,9 +113,9 @@
       "lightingResponse": 1
     },
     "up": {
-      "color": "#fff8e8",
-      "background": "#362451",
-      "edgeColor": "#fff8e8",
+      "color": "#fff200",
+      "background": "#26260d",
+      "edgeColor": "#fff200",
       "glyph": "<",
       "brightness": 1,
       "saturation": 1,
@@ -127,9 +127,9 @@
       "lightingResponse": 1
     },
     "down": {
-      "color": "#fffbe8",
-      "background": "#362451",
-      "edgeColor": "#fffbe8",
+      "color": "#fff200",
+      "background": "#26260d",
+      "edgeColor": "#fff200",
       "glyph": ">",
       "brightness": 1,
       "saturation": 1,
@@ -267,9 +267,9 @@
       "lightingResponse": 1
     },
     "fixture:door": {
-      "color": "#e2a764",
-      "background": "#3e221a",
-      "edgeColor": "#e2a764",
+      "color": "#ff8a29",
+      "background": "#48210d",
+      "edgeColor": "#ff8a29",
       "glyph": "+",
       "brightness": 1,
       "saturation": 1,
@@ -284,7 +284,7 @@
       "color": "#d8e2ec",
       "background": "#42484e",
       "edgeColor": "#d8e2ec",
-      "glyph": "#",
+      "glyph": "‖",
       "brightness": 1,
       "saturation": 1,
       "contrast": 1,
@@ -1527,6 +1527,16 @@
       }
     },
     "items": {
+      "The Pearl of the Flesh": {
+        "inherited": false,
+        "glyph": "●",
+        "color": "#fb91df",
+        "background": "transparent",
+        "brightness": 1,
+        "saturation": 1,
+        "emphasis": 1,
+        "animationSpeed": 0
+      },
       "Shortsword": {
         "inherited": true,
         "glyph": "{",

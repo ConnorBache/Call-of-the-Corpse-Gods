@@ -8,7 +8,7 @@ use crate::movement::Point;
 use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone, PartialEq)]
-struct PositiveSource { x: i32, y: i32, power: u64, fire: bool, exclude: Option<u64> }
+struct PositiveSource { x: i32, y: i32, power: u64, falloff: u64, fire: bool, exclude: Option<u64> }
 #[derive(Debug, Clone, PartialEq)]
 struct DarkSource { x: u64, y: u64 }
 #[derive(Debug, Clone, PartialEq)]
@@ -46,14 +46,14 @@ impl Dependencies {
         if let Some(env) = f.environment.as_ref() {
             for (i, &fire) in env.fire.iter().take(n).enumerate() {
                 if !(fire <= 0.) { positive.push(PositiveSource { x: (i % width) as i32,
-                    y: (i / width) as i32, power: 80f64.to_bits(), fire: true, exclude: None }); }
+                    y: (i / width) as i32, power: 80f64.to_bits(), falloff:10f64.to_bits(), fire: true, exclude: None }); }
             }
         }
         if let Some(sources) = f.light_sources.as_ref() {
             for s in sources {
-                if s.power.is_finite() && s.falloff.is_finite() && s.falloff > 0. {
+                if crate::rooms_first::source_active(f,s) && s.power.is_finite() && s.falloff.is_finite() && s.falloff > 0. {
                     positive.push(PositiveSource { x: s.x as i32, y: s.y as i32,
-                        power: s.power.to_bits(), fire: false, exclude: None });
+                        power: s.power.to_bits(), falloff:crate::rooms_first::source_falloff(f,s).to_bits(), fire: false, exclude: None });
                 }
             }
         }
@@ -64,7 +64,7 @@ impl Dependencies {
             if !in_plane(a) || a.dead.value_or(false) { continue; }
             if !crate::dreamwalking::is_body(a) && crate::vision::emits_shine(r, a) {
                 positive.push(PositiveSource { x: a.x as i32, y: a.y as i32,
-                    power: 100f64.to_bits(), fire: false,
+                    power: 100f64.to_bits(), falloff:10f64.to_bits(), fire: false,
                     exclude: if a.active.iter().any(|v| v == "anavani-shine") { exclusion_key(a.id) } else { None } });
             }
             if !(a.hp <= 0.) && a.abilities.iter().any(|v| v == "enemy:beast:darkness-aura") {
@@ -115,9 +115,10 @@ impl Dependencies {
         }
         for s in &self.positive {
             let power = f64::from_bits(s.power);
+            let falloff = f64::from_bits(s.falloff);
             if power <= 0. { continue; }
             let radius = if s.fire { 7 } else {
-                (power / 10.).ceil().min(self.width.max(self.height) as f64 + 1.) as i64
+                (power / falloff).ceil().min(self.width.max(self.height) as f64 + 1.) as i64
             };
             // i64 intermediates preserve empty out-of-bounds source ranges without
             // overflowing at extreme admitted or directly constructed coordinates.
@@ -128,7 +129,7 @@ impl Dependencies {
             for y in min_y..=max_y { for x in min_x..=max_x {
                 let p = Point { x: x as i32, y: y as i32 };
                 let source = Point { x: s.x, y: s.y };
-                let amount = power - 10. * crate::vision::distance(source, p);
+                let amount = power - falloff * crate::vision::distance(source, p);
                 let i = y as usize * self.width + x as usize;
                 if amount > 0. && amount > if owners.is_empty() || s.exclude == owners[i] { values[i] } else { excluding[i] }
                     && crate::vision::ray(self.width, self.height, &self.opaque, source, p)
@@ -311,7 +312,7 @@ mod exclusion_tests {
                 opaque:(0..121).map(|i|(i*13+case)%19==0).collect(),positive:vec![],dark:vec![],ring_light:vec![],potion_darkness:vec![],absolute_darkness:false};
             for j in 0..17 {
                 d.positive.push(PositiveSource{x:((j*3+case)%13) as i32-1,y:((j*7+case)%13) as i32-1,
-                    power:(40.+((j*11+case)%101) as f64/1.5).to_bits(),fire:j%5==0,
+                    power:(40.+((j*11+case)%101) as f64/1.5).to_bits(),falloff:10f64.to_bits(),fire:j%5==0,
                     exclude:if j%3==0{None}else{Some((j%4) as u64)}});
             }
             for j in 0..4 {d.dark.push(DarkSource{x:(((j*3+case)%11) as f64+0.125).to_bits(),y:(((j*7+case)%11) as f64+0.875).to_bits()});}

@@ -239,6 +239,7 @@ pub fn validate(f:&Floor)->bool {
         && b.cells.iter().all(|i|*i<n&&used.insert(*i)) && (b.rooms.is_empty() == ["mountainous","forest","corn-dimension"].contains(&b.theme.as_str()) || !b.rooms.is_empty()) && b.rooms.len()<=3
         && b.flowers.windows(2).all(|p|p[0]<p[1]) && b.flowers.iter().all(|i|b.cells.binary_search(i).is_ok())
         && b.queen_cell.into_iter().chain(b.honey_cell).chain(b.inhabitants.iter().copied()).all(|i|b.cells.binary_search(&i).is_ok())
-        && if b.theme=="saidribee-nest" {b.rooms.len()==3&&b.queen_cell.is_some()&&b.honey_cell.is_some()&&b.queen_cell!=b.honey_cell&&b.inhabitants.len()==6&&b.queen_cell.into_iter().chain(b.honey_cell).chain(b.inhabitants.iter().copied()).collect::<HashSet<_>>().len()==8&&(28.0..=34.0).contains(&f.depth)&&!f.godbeast}
+        && if b.theme=="saidribee-nest" {let redesigned = f.rooms_first_terrain.as_ref().is_some();
+            ((!redesigned && b.rooms.len()==3) || (redesigned && b.rooms.len()==1))&&b.queen_cell.is_some()&&b.honey_cell.is_some()&&b.queen_cell!=b.honey_cell&&b.inhabitants.len()==6&&b.queen_cell.into_iter().chain(b.honey_cell).chain(b.inhabitants.iter().copied()).collect::<HashSet<_>>().len()==8&&(28.0..=34.0).contains(&f.depth)&&!f.godbeast}
             else {b.queen_cell.is_none()&&b.honey_cell.is_none()&&b.inhabitants.is_empty()})
 }

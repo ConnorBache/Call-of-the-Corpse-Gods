@@ -1,0 +1,359 @@
+//! The packaged rooms-first planner is the only layout generator for new desktop runs.
+//! It sends a versioned, deterministic plan; Rust remains authoritative for every turn.
+use crate::{Field, Floor, FloorDoorsEntry, FloorLightSourcesEntry, GasVent, Run};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{collections::BTreeMap, io::{Read, Write}, path::PathBuf, process::{Command, Stdio}, sync::Arc, time::{Duration, Instant}};
+
+const WIDTH: usize = 79;
+const HEIGHT: usize = 29;
+const MAX_REPLY: u64 = 2 * 1024 * 1024;
+const GENERATION_TIMEOUT: Duration = Duration::from_secs(90);
+type Pos = [usize; 2];
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct History {
+    pub next_up_anchor: Option<Pos>,
+    pub sphinx_first_depth: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Link {
+    pub at: usize,
+    pub to: Option<usize>,
+    pub group: usize,
+    pub speed: bool,
+}
+
+#[derive(Deserialize)]
+struct Stair {
+    middle: Pos,
+    approach: Pos,
+    sides: Vec<Pos>,
+}
+
+#[derive(Deserialize)]
+struct Torch {
+    at: Pos,
+    power: f64,
+    falloff: f64,
+}
+
+#[derive(Deserialize)]
+struct Current {
+    at: Pos,
+    direction: [isize; 2],
+}
+
+#[derive(Deserialize)]
+struct Portal {
+    at: Pos,
+    to: Pos,
+}
+
+#[derive(Deserialize)]
+struct Warp {
+    at: Pos,
+    to: Option<Pos>,
+    group: usize,
+    kind: String,
+}
+
+#[derive(Deserialize)]
+struct Vent {
+    at: Pos,
+    gas: String,
+    radius: u32,
+    period: u32,
+    first_pulse: u32,
+}
+
+#[derive(Deserialize)]
+struct Plan {
+    width: usize,
+    height: usize,
+    depth: u32,
+    tiles: Vec<String>,
+    materials: Vec<Option<String>>,
+    ground: Vec<String>,
+    up: Stair,
+    down: Option<Stair>,
+    doors: Vec<Pos>,
+    torches: Vec<Torch>,
+    currents: Vec<Current>,
+    portals: Vec<Portal>,
+    wrongspace: Vec<Warp>,
+    vents: Vec<Vent>,
+    history: History,
+}
+
+fn planner(r: &Run, depth: u32, history: Option<&History>) -> Result<Value, String> {
+    let location = std::env::current_exe().map_err(|e| e.to_string())?;
+    let runtime = location.parent().ok_or("Could not locate the game executable")?.join("rooms-first");
+    let script = std::env::var_os("CORPSE_ROOMS_FIRST_SCRIPT").map(PathBuf::from)
+        .unwrap_or_else(|| runtime.join("game_bridge").join("generate.py"));
+    let python = std::env::var_os("CORPSE_ROOMS_FIRST_PYTHON").map(PathBuf::from)
+        .unwrap_or_else(|| runtime.join("python").join(if cfg!(windows) { "python.exe" } else { "python3" }));
+    if !script.is_file() || !python.is_file() {
+        return Err("Rooms-first dungeon generator is missing. Extract the complete game archive into one folder.".into());
+    }
+    let mut command = Command::new(&python);
+    command.args(["-I", "-B", "-X", "utf8", "-u"]).arg(&script)
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW for the private console Python.
+    }
+    let request = serde_json::json!({"version":1,"seed":r.seed,"depth":depth,"history":history,"extras":crate::rooms_population::extras(r,depth)});
+    let mut child = command.spawn().map_err(|e| format!("Could not start the dungeon generator: {e}"))?;
+    let out = child.stdout.take().unwrap();
+    let err = child.stderr.take().unwrap();
+    // Drain both streams before waiting so an unexpectedly long result cannot deadlock.
+    let read = |stream: &mut dyn Read, limit| {
+        let mut bytes = Vec::new();
+        stream.take(limit).read_to_end(&mut bytes).map(|_| bytes).map_err(|e| e.to_string())
+    };
+    let stdout = std::thread::spawn(move || read(&mut out.take(MAX_REPLY + 1), MAX_REPLY + 1));
+    let stderr = std::thread::spawn(move || read(&mut err.take(8192), 8192));
+    let write = writeln!(child.stdin.take().unwrap(), "{request}");
+    let started = Instant::now();
+    let status = loop {
+        if write.is_err() || started.elapsed() >= GENERATION_TIMEOUT {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("Rooms-first generator did not complete floor {depth}"));
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => std::thread::sleep(Duration::from_millis(5)),
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("Could not wait for floor {depth}: {e}"));
+            }
+        }
+    };
+    let stdout = stdout.join().map_err(|_| "Dungeon generator output reader stopped")??;
+    let stderr = stderr.join().map_err(|_| "Dungeon generator error reader stopped")??;
+    if !status.success() || stdout.len() as u64 > MAX_REPLY {
+        return Err(format!("Dungeon generation failed on floor {depth}: {}", String::from_utf8_lossy(&stderr)));
+    }
+    let result: Value = serde_json::from_slice(&stdout)
+        .map_err(|e| format!("Invalid dungeon generator response for floor {depth}: {e}; {}", String::from_utf8_lossy(&stderr)))?;
+    if result["version"].as_u64() != Some(1) { return Err("Unsupported rooms-first generator protocol".into()); }
+    if result["ok"].as_bool() != Some(true) {
+        return Err(format!("Could not populate rooms-first floor {depth}: {}", result["error"].as_str().unwrap_or("Unknown generator error")));
+    }
+    Ok(result)
+}
+
+fn index([x,y]: Pos) -> Result<usize, String> {
+    if x < WIDTH && y < HEIGHT { Ok(y * WIDTH + x) }
+    else { Err(format!("Rooms-first planner produced out-of-bounds tile ({x},{y})")) }
+}
+
+fn base_tile(tile: &str) -> Result<&str, String> {
+    Ok(match tile {
+        "wall"|"tree"|"grass"|"chasm"|"speed-up"|"lava"|"acid"|"brimstone"|"teeth"|"mouth"|"brush"|"grate"|"wrongspace"|"up"|"down" => tile,
+        "deep water" => "water",
+        "shallow water" => "shallow-water",
+        "acid river" => "acid",
+        "wall vent"|"ground vent"|"portal"|"hellfire"|"hellfire river"|
+        "chiseled stone"|"rocky earth"|"flesh"|"sand"|"uneven stone"|"honeycomb"|"Extradimensional Space"|
+        "snow"|"ice"|"contorted flesh"|"stomach lining"|"tongue"|"otherworldly stone"|"honey" => "floor",
+        _ => return Err(format!("Unsupported rooms-first terrain: {tile}")),
+    })
+}
+
+fn open_for_stair(s: &str) -> bool {
+    matches!(s, "floor" | "grass" | "shallow-water" | "speed-up")
+}
+
+fn floor_from_plan(p: Plan, depth: u32) -> Result<Floor, String> {
+    let n = WIDTH * HEIGHT;
+    if (p.width, p.height, p.depth) != (WIDTH, HEIGHT, depth)
+        || [p.tiles.len(),p.materials.len(),p.ground.len()].into_iter().any(|len| len != n)
+        || (depth < 40) != p.down.is_some()
+        || p.history.next_up_anchor.map(index).transpose()?.is_some() != (depth < 40)
+        || p.history.sphinx_first_depth.is_some_and(|d| !(16..=depth).contains(&d)) {
+        return Err(format!("Rooms-first floor {depth} has malformed dimensions, stairs or history"));
+    }
+    let mut tiles = p.tiles.iter().map(|t| base_tile(t).map(str::to_owned)).collect::<Result<Vec<_>,_>>()?;
+    if p.up.sides.len() != 2 || p.down.as_ref().is_some_and(|s| s.sides.len() != 2) {
+        return Err("Rooms-first stair frame did not contain two sides".into());
+    }
+    let up_approach = index(p.up.approach)?;
+    for (s, kind) in std::iter::once((&p.up, "up")).chain(p.down.as_ref().map(|s| (s, "down"))) {
+        let middle = index(s.middle)?;
+        let approach = index(s.approach)?;
+        if tiles[middle] != kind || !open_for_stair(&tiles[approach])
+            || s.middle[0].abs_diff(s.approach[0])+s.middle[1].abs_diff(s.approach[1]) != 1
+            || s.sides.iter().any(|&side| index(side).map_or(true,|i| tiles[i] != "wall"))
+            || tiles.iter().filter(|&t| t == kind).count() != 1 {
+            return Err(format!("Invalid {kind} stair on rooms-first floor {depth}"));
+        }
+    }
+
+    let mut doors = indexmap::IndexMap::new();
+    for point in p.doors {
+        let i = index(point)?;
+        if tiles[i] == "wall" { tiles[i] = "floor".into(); }
+        if !open_for_stair(&tiles[i]) || doors.insert(i.to_string(), FloorDoorsEntry::default()).is_some() {
+            return Err("Invalid or repeated rooms-first door".into());
+        }
+    }
+    let substrates = p.ground.iter().map(|base| {
+        match base.as_str() {
+            "chiseled stone" => "tiled",
+            "rocky earth" | "uneven stone" | "otherworldly stone" => "rock",
+            "sand" => "sand",
+            _ => "earth",
+        }.into()
+    }).collect::<Vec<_>>();
+    let lights = tiles.iter().map(|t| (-2.0 * (depth as f64 - 1.) + match t.as_str() {
+        "wall" | "tree" => -35., "chasm" => -45., "brush" => -90., _ => 0.,
+    }).max(-99.)).collect();
+    let mut sources = Vec::new();
+    for t in p.torches {
+        index(t.at)?;
+        if !t.power.is_finite() || t.power <= 0. || !t.falloff.is_finite() || t.falloff <= 0. {
+            return Err("Invalid rooms-first torch lighting".into());
+        }
+        sources.push(FloorLightSourcesEntry { x:t.at[0] as f64,y:t.at[1] as f64,power:t.power,falloff:t.falloff,kind:"torch".to_string().into() });
+    }
+    let mut currents = vec![0.0; n];
+    for c in p.currents {
+        let at = index(c.at)?;
+        if tiles[at] != "water" { return Err("Rooms-first depth current exists outside deep water".into()); }
+        currents[at] = crate::currents::DIRECTIONS.iter().position(|&d| d == (c.direction[0],c.direction[1]))
+            .ok_or("Invalid rooms-first current direction")? as f64;
+    }
+
+    let mut portal_dest = BTreeMap::new();
+    for link in p.portals {
+        let at = index(link.at)?;
+        let to = index(link.to)?;
+        if at == to || p.tiles[at] != "portal" || p.tiles[to] != "portal" || portal_dest.insert(at, to).is_some() {
+            return Err("Invalid or repeated rooms-first portal".into());
+        }
+    }
+    let mut portals = Vec::new();
+    for (&a, &b) in &portal_dest {
+        if portal_dest.get(&b) != Some(&a) { return Err("Unpaired rooms-first portal".into()); }
+        if a < b {
+            let color_index = portals.len() as u8;
+            portals.push(crate::portals_generation::PortalPair { a,b,color_index });
+        }
+    }
+    if portals.len() > crate::portals_generation::MAX_PAIRS { return Err("Too many rooms-first portal pairs".into()); }
+    let mut links = BTreeMap::new();
+    for w in p.wrongspace {
+        let at = index(w.at)?;
+        let to = w.to.map(index).transpose()?;
+        if w.group == 0 || to == Some(at) || !matches!(w.kind.as_str(), "wrongspace"|"speed-up")
+            || p.tiles[at] != w.kind || to.is_some_and(|i| p.tiles[i] != w.kind)
+            || links.insert(at, Link { at, to, group:w.group, speed:w.kind=="speed-up" }).is_some() {
+            return Err("Invalid or repeated rooms-first Wrongspace link".into());
+        }
+    }
+
+    let mut vents = Vec::new();
+    let mut hazards = crate::terrain_runtime::RoomsHazardState::default();
+    for (i, tile) in tiles.iter().enumerate() {
+        if tile == "brimstone" {
+            hazards.brimstone.insert(i,crate::terrain_runtime::Brimstone::WindingDown);
+        }
+    }
+    for v in p.vents {
+        let at = index(v.at)?;
+        if !(10..=30).contains(&v.period) || v.first_pulse > v.period || !(1..=12).contains(&v.radius)
+            || hazards.vents.insert(at,crate::terrain_runtime::RoomsVent {radius:v.radius,period:v.period}).is_some() {
+            return Err("Invalid or repeated rooms-first gas vent".into());
+        }
+        vents.push(GasVent { at: at as f64, gas:v.gas, countdown:v.first_pulse as f64,
+            phase:"waiting".into(), ..Default::default() });
+    }
+    let grates = p.tiles.iter().enumerate().filter(|(_, t)| *t=="grate").map(|(i,_)| i as f64).collect::<Vec<_>>();
+    let ice = p.tiles.iter().map(|t| t=="ice").collect::<Vec<_>>();
+    let snow = p.tiles.iter().map(|t| t=="snow").collect::<Vec<_>>();
+    let hellfire = p.tiles.iter().map(|t| t=="hellfire" || t=="hellfire river").collect::<Vec<_>>();
+    for (at,_) in tiles.iter().enumerate().filter(|(_,t)| *t=="lava") {
+        sources.push(FloorLightSourcesEntry { x:(at%WIDTH) as f64,y:(at/WIDTH) as f64,
+            power:52.,falloff:13.,kind:"lava".to_string().into() });
+    }
+
+    Ok(Floor {
+        width:(WIDTH as f64).into(), height:(HEIGHT as f64).into(), depth:depth as f64,
+        domain:"Dungeon".into(), dirty:true, lights, seen:vec![false;n], tiles,
+        substrates:substrates.into(), light_sources:sources.into(),
+        entrance: if depth==1 { crate::entrance::Entrance {x:p.up.middle[0] as f64,y:p.up.middle[1] as f64}.into() } else { Field::Missing },
+        doors: doors.into(), currents: currents.into(), ice: ice.into(), snow:snow.into(), speed_up_terrain: true.into(),
+        hellfire:hellfire.into(), portals:portals.into(), grates:grates.into(), vents:vents.into(),
+        rooms_hazard_state:hazards.into(),
+        rooms_first_terrain:p.tiles.into(), rooms_first_materials:p.materials.into(),
+        rooms_first_history:p.history.into(), rooms_first_up_approach:up_approach.into(),
+        rooms_first_links:links.into_values().collect::<Vec<_>>().into(),
+        ..Default::default()
+    })
+}
+
+pub(crate) fn ensure_floors(r: &mut Run, to: u32) -> Result<(), String> {
+    crate::creature_index::check_player(r)?;
+    let mut draft = r.clone();
+    let from = draft.floors.last().map_or(1, |f| f.depth as u32 + 1);
+    if from > to.min(40) { return Ok(()); }
+    for depth in from..=to.min(40) {
+        let payload = planner(&draft, depth, draft.floors.last().and_then(|f| f.rooms_first_history.as_ref()))?;
+        let plan: Plan = serde_json::from_value(payload.clone())
+            .map_err(|e| format!("Invalid rooms-first layout for floor {depth}: {e}"))?;
+        let mut floor = floor_from_plan(plan, depth)?;
+        crate::rooms_population::install(&mut draft, &mut floor, &payload)
+            .map_err(|e| format!("Invalid rooms-first population for floor {depth}: {e}"))?;
+        draft.floors.push(Arc::new(floor));
+        crate::water_blood::register_kelpie_sources(&mut draft, depth as f64);
+        crate::zillennia_ground::initialize_floor(&mut draft, depth as f64);
+    }
+    draft.actors.validate_allocator(draft.player.id,draft.depth,draft.next_id)?;
+    draft.actors.adopt_epoch_from(&r.actors);
+    *r = draft;
+    Ok(())
+}
+
+pub(crate) fn active_link(f:&Floor, at:usize) -> Option<&Link> {
+    let links=f.rooms_first_links.as_ref()?;
+    let l=&links[links.binary_search_by_key(&at, |v|v.at).ok()?];
+    let live=f.tiles.get(at)?.as_str();
+    (live==if l.speed { "speed-up" } else { "wrongspace" }).then_some(l)
+}
+
+pub(crate) fn validate(r:&Run) -> bool {
+    if r.rooms_first_birth.is_missing() { return r.floors.iter().all(|f| f.rooms_first_history.is_missing()); }
+    if r.rooms_first_birth != Field::Value(true) || !crate::apollyon::current(r) || r.floors.is_empty() { return false; }
+    r.floors.iter().enumerate().all(|(d,f)| {
+        let depth=d as u32+1;
+        let len=f.tiles.len();
+        let Some(history)=f.rooms_first_history.as_ref() else {return false;};
+        let Some(links)=f.rooms_first_links.as_ref() else {return false;};
+        f.depth==depth as f64 && f.width()==WIDTH && f.height()==HEIGHT && len==WIDTH*HEIGHT
+        && f.rooms_first_terrain.as_ref().is_some_and(|v| v.len()==len && v.iter().all(|s| base_tile(s).is_ok()))
+        && f.rooms_first_materials.as_ref().is_some_and(|v| v.len()==len)
+        && f.rooms_first_up_approach.as_ref().is_some_and(|&i| i<len)
+        && history.next_up_anchor.is_some_and(|p|index(p).is_ok())==(depth<40)
+        && history.sphinx_first_depth.is_none_or(|v|(16..=depth).contains(&v))
+        && links.windows(2).all(|w|w[0].at<w[1].at)
+        && links.iter().all(|l|l.group>0 && l.at<len && l.to.is_none_or(|to|to<len && to!=l.at))
+    })
+}
+
+/// Old fixtures always used a fixed 10-unit attenuation in the native game.
+pub(crate) fn source_falloff(f: &Floor, source: &FloorLightSourcesEntry) -> f64 {
+    if f.rooms_first_history.is_missing() { 10. } else { source.falloff }
+}
+
+pub(crate) fn source_active(f: &Floor, source: &FloorLightSourcesEntry) -> bool {
+    source.kind.as_ref().is_none_or(|kind|kind!="lava")
+        || crate::portals::cell(f,source.x,source.y).is_some_and(|i|f.tiles[i]=="lava")
+}

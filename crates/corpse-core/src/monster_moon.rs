@@ -85,10 +85,12 @@ pub fn special_action(
         if !choices.is_empty() && crate::monster_horn::spell_spend(r, id, 10.0) {
             let q = &choices[(crate::rng::random(r) * choices.len() as f64).floor() as usize];
             crate::events::actor_event(r, &a, "pulse", "Vanish", None, None);
+            let old = a.y as usize * r.floor().unwrap().width() + a.x as usize;
             let a = actor_mut_trusted(r, id).unwrap();
             a.x = q.x;
             a.y = q.y;
             crate::travel::enemy_moved(r, id)?;
+            if crate::terrain_runtime::rooms_arrival(r,id,old).map_err(|e|e.to_string())? { return Ok(true); }
             let a = actor(r, id).unwrap().clone();
             crate::events::actor_event(r, &a, "pulse", "Appear", None, None);
             r.floor_mut().unwrap().dirty = true;

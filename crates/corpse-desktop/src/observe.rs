@@ -28,8 +28,8 @@ fn terrain(tile: &str) -> (char, Rgb, Rgb) {
         "grass" => ('"', [120, 199, 107], [13, 38, 28]),
         "tree" => ('♣', [70, 169, 120], [7, 25, 22]),
         "chasm" => ('⛶', [101, 85, 141], [0, 1, 2]),
-        "up" => ('<', [255, 248, 232], [54, 36, 81]),
-        "down" => ('>', [255, 251, 232], [54, 36, 81]),
+        "up" => ('<', [255, 242, 0], [38, 38, 13]),
+        "down" => ('>', [255, 242, 0], [38, 38, 13]),
         "pit" => ('○', [196, 132, 255], [8, 5, 27]),
         _ => ('.', [81, 91, 107], [21, 25, 35]),
     }
@@ -40,6 +40,9 @@ fn terrain(tile: &str) -> (char, Rgb, Rgb) {
 pub(super) fn visual_tile(tile: &str) -> &str {
     if tile == "speed-up" { "floor" } else { tile }
 }
+
+#[path = "rooms_appearance.rs"]
+pub(crate) mod rooms_appearance;
 
 fn ground(o: &corpse_core::vision::ObservedCell) -> (String, Rgb, Rgb, bool, bool) {
     let tile = visual_tile(o.tile.as_deref().unwrap_or("floor"));
@@ -67,11 +70,11 @@ fn ground(o: &corpse_core::vision::ObservedCell) -> (String, Rgb, Rgb, bool, boo
     }
     if let Some(open) = o.door_open {
         glyph = if open { "/" } else { "+" }.into();
-        fg = [226, 167, 100];
-        bg = [62, 34, 26];
+        fg = if open { [226, 167, 100] } else { [255, 138, 41] };
+        bg = if open { [62, 34, 26] } else { [72, 33, 13] };
         fixture = true;
     } else if o.grate {
-        glyph = "#".into();
+        glyph = "‖".into();
         fg = [216, 226, 236];
         bg = [66, 72, 78];
         fixture = true;
@@ -98,7 +101,7 @@ fn material_settings(
     if !matches!(tile, "up" | "down") && o.door_open.is_none() && !o.grate && !o.bridge && (o.ice || o.puddles || o.hellfire) {
         let mut material = profile.material("floor", None).unwrap_or_default();
         let (fg,bg,glyph) = if o.hellfire { ("#e33824","#090307",".") }
-            else if o.ice { ("#a8dce9","#183c52","_") }
+            else if o.ice { ("#a8dce9","#183c52",".") }
             else { ("#759ba5","#1a303b","~") };
         material["color"] = fg.into(); material["background"] = bg.into();
         material["edgeColor"] = fg.into(); material["glyph"] = glyph.into();
@@ -238,7 +241,11 @@ fn item_color(kind: &str) -> Rgb {
         _ => [255, 248, 232],
     }
 }
+fn item_ink(item: &corpse_core::model::Item) -> Rgb {
+    if corpse_core::apollyon::is_pearl(item) { [251, 145, 223] } else { item_color(&item.kind) }
+}
 fn item_glyph(item: &corpse_core::model::Item) -> String {
+    if corpse_core::apollyon::is_pearl(item) { return "●".into(); }
     match item.kind.as_str() {
         "ring" => "o".into(),
         "amulet" => "?".into(),
@@ -660,7 +667,7 @@ fn observe_palette(run: &Run, profile: &crate::appearance_profile::Profile, fles
                 &key,
                 Some(&format!("kind:{}", item.kind)),
                 &item_glyph(item),
-                item_color(&item.kind),
+                item_ink(item),
             );
             let ink = crate::render::EntityInk {
                 identity_outline: None,
@@ -1601,7 +1608,7 @@ fn terrain_frame_palette(
         let ground=prepared[o.index].as_ref().expect("known cell prepared");
         let (mut glyph,fg,mut bg,fixture,stone)=(ground.glyph.clone(),ground.fg,ground.bg,ground.fixture,ground.stone);
         drop(ground_span);
-        let mut important = matches!(tile, "up" | "down" | "pit" | "chasm") || fixture;
+        let mut important = matches!(tile, "up" | "down" | "pit" | "chasm" | "lava" | "acid") || fixture;
         let ctx = crate::color::Context {
             knowledge,
             tile,
@@ -1667,8 +1674,9 @@ fn terrain_frame_palette(
         let material_span=corpse_core::timing::sampled_span("desktop.style_sample.material_prepare",style_sample);
         let material=ground.displayed;
         let original_material=ground.original;
-        let fg = flesh_palette::wall_ink(fg, o, observation, flesh && original_material.color_default);
-        bg = flesh_palette::veins(bg, tile, x, y, seed, flesh && !fixture && !o.snow && o.biome.is_none()
+        let finish = ground.finish;
+        let fg = flesh_palette::wall_ink(fg, o, observation, flesh && finish.is_none() && original_material.color_default);
+        bg = flesh_palette::veins(bg, tile, x, y, seed, flesh && finish.is_none() && !fixture && !o.snow && o.biome.is_none()
             && original_material.background_default);
         drop(material_span);
         let color_span=corpse_core::timing::sampled_span("desktop.style_sample.color_math",style_sample);
@@ -1759,11 +1767,14 @@ fn terrain_frame_palette(
             });
         }
 
-        if o.direct && matches!(tile, "water" | "shallow-water")
-            && crate::appearance_material::idle_overlay_enabled(profile,tile) {
+        if o.direct && (finish.is_some_and(|f| f.wave) ||
+            (matches!(tile, "water" | "shallow-water")
+                && crate::appearance_material::idle_overlay_enabled(profile,tile)))
+        {
             animations.push(crate::render::Animation::Water {
-                phase: crate::color::noise(x as f64, y as f64, seed, 8.) * std::f64::consts::PI,
-                speed: profile.number(&format!("terrain.{tile}.animationSpeed")),
+                phase: crate::render::water_phase_at_column(x),
+                speed: if finish.is_some_and(|f| f.wave) { 1. }
+                    else { profile.number(&format!("terrain.{tile}.animationSpeed")) },
             });
         }
         if let Some(h) = &o.hazards {
@@ -2045,6 +2056,15 @@ fn terrain_frame_palette(
                 }
             }
         }
+        if o.direct {
+            if let Some(art) = finish {
+                if let Some(palette) = art.palette {
+                    animations.push(crate::render::Animation::TerrainFinish {
+                        phase: rooms_appearance::phase(x, y), palette, animate_ink: glyph == art.glyph,
+                    });
+                }
+            }
+        }
         drop(feature_span);
         let _final_span=corpse_core::timing::sampled_span("desktop.style_sample.edges_contrast_output",style_sample);
         let mut edges = [None; 4];
@@ -2150,7 +2170,7 @@ fn terrain_frame_palette(
             bottom_aligned: tile == "grass" && glyph == "\"" && !fixture && !o.snow
                 && !o.ice && !o.puddles && !o.hellfire && !o.flowers,
             glyph,
-            label: if o.hellfire { "Hellfire".into() } else if o.ice { "Ice".into() } else if o.puddles { "Puddle".into() } else if tile == "wall" && o.hazards.as_ref().is_some_and(|h|h.bloody_wall.value_or(false)) { "Bloody wall".into() } else { o.tile.clone().unwrap_or_default() },
+            label: if o.hellfire { "Hellfire".into() } else if o.ice { "Ice".into() } else if o.puddles { "Puddle".into() } else if tile == "wall" && o.hazards.as_ref().is_some_and(|h|h.bloody_wall.value_or(false)) { "Bloody wall".into() } else { o.rooms_first_terrain.as_ref().filter(|_|finish.is_some()).or(o.tile.as_ref()).cloned().unwrap_or_default() },
             emphasis: glyph_emphasis,
             underlays,
             material_background: Some(source_material_background),
@@ -2278,7 +2298,7 @@ pub fn fire_cell(
     } else {
         (0.5 + 0.5 * (now * speed / 340. + phase).sin()) * 3.
     };
-    let colors = if o.hellfire { [[7, 2, 5], [103, 9, 17], [220, 35, 19], [255, 115, 31]] } else { [
+    let colors = if o.hellfire { [[11, 5, 15], [84, 37, 117], [146, 60, 131], [239, 75, 97]] } else { [
         p.rgb("palette.fire.red"),
         p.rgb("palette.fire.lava"),
         p.rgb("terrain.feature:fire.color"),
@@ -2287,7 +2307,7 @@ pub fn fire_cell(
     let low = position.floor() as usize;
     let high = (low + 1).min(3);
     let original = if !o.current {
-        if o.hellfire { [166, 36, 25] } else { [255, 118, 46] }
+        if o.hellfire { [146, 60, 131] } else { [255, 118, 46] }
     } else {
         crate::color::composite(colors[low], colors[high], position - low as f64)
     };
@@ -2348,13 +2368,13 @@ pub fn fire_cell(
     // stair glyph instead of replacing it with the regular fire glyph.
     if o.hellfire && matches!(tile, "up" | "down") {
         let stair = ground_compiled::prepare(p, o, false);
-        let hot_bg = crate::color::composite(bg, [115, 22, 12], opacity * 0.78);
+        let hot_bg = crate::color::composite(bg, [77, 22, 85], opacity * 0.78);
         let fg = crate::color::composite(hot_bg, stair.fg, if o.current { 1. } else { opacity });
         return Cell {
             x, y, glyph: stair.glyph, emphasis,
             underlays: vec![(glyph, color, opacity * 0.55)],
             fire: true, current: o.current, direct: o.direct, fg, bg,
-            background_overlay: Some(([115, 22, 12], opacity * 0.78)),
+            background_overlay: Some(([77, 22, 85], opacity * 0.78)),
             label: if o.entrance { "Flesh Entrance in hellfire" }
                 else if tile == "up" { "Upstairs in hellfire" }
                 else { "Downstairs in hellfire" }.into(),
@@ -2862,7 +2882,7 @@ fn terrain_frame_palette_json_reference(
         if o.direct && matches!(tile, "water" | "shallow-water")
             && crate::appearance_material::idle_overlay_enabled(profile,tile) {
             animations.push(crate::render::Animation::Water {
-                phase: crate::color::noise(x as f64, y as f64, seed, 8.) * std::f64::consts::PI,
+                phase: crate::render::water_phase_at_column(x),
                 speed: profile.number(&format!("terrain.{tile}.animationSpeed")),
             });
         }

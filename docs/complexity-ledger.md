@@ -2848,3 +2848,34 @@ traits. No new per-turn scan or random draw. Shark adds one fixed identity to
 the once-built heart index and one immutable portrait to the desktop art index.
 The archived generator does not place Sharks; the rooms-first prototype admits
 them only in Archipelago rooms. Existing saves and replays are not retuned.
+
+### Rooms-first terrain runtime
+- Old floors lack the new terrain IDs and saved hazard maps. An active-floor arrival checks one cell, then does constant sparse state work (mouth deadline lookup/insert is O(log M) for M triggered mouths). Fall travel and death invoke existing lifecycle cost, including destination generation where required. Lava thrown-item interception does one cell check and uses existing fire/inventory pipelines.
+- Brimstone snapshots B registered cells in row-major order, evaluates one direct roll per cell, then up to four orthogonal neighbor lookups per successful roll. A sparse pending set deduplicates cascades. Excluding existing ignition normalization, O(B log B) worst-case time and O(B) scratch. Standard ignition may normalize the V-cell fire layer per newly lit cell; worst case O(BV). No rolls on legacy/dream floors without a registered field.
+- Generated vents use a bounded orthogonal flood (radius R, maximum 4 for generated profiles) per eruption, with O(C log C) time / O(C) scratch for C reached cells. Existing gas normalization runs once per eruption; worst case O(V + C log C) total time including normalization and constant-touch deposits. Period and reach are serialized; clocks follow ordinary active / neighboring-floor simulation.
+
+### Rooms-first terrain appearance and intact-glyph waves
+
+For V visible/memorized tiles, the two known material strings add O(V × L)
+observation time and output bytes, where L is the bounded authored key length.
+A directly known Brimstone/mouth adds O(log H) for its relevant sparse hazard
+map (H entries); no clock advances in observation. Unknown and dream cells get
+no rooms-first metadata. Per-cell palette/glyph selection is O(1) and preserves
+the existing renderer's fog/light pipeline. Animated finishes add O(V+A) time
+and O(A) scratch only when painting a moving map, with A the visible cycling
+materials; each finish's three stops are constant work. Animation uses the
+established dirty tile footprint, never resimulates a turn or projects light.
+
+Waves preserve glyph shape by translating vertically up to 3.5% of tile height,
+delayed by one eighth of a cycle per map column. Fractional translation
+redistributes cached alpha between two adjacent rows in sixteenths of a native
+pixel. A cold translated mask costs O(W×H) for its raster dimensions; the CPU
+cache holds at most 256 translated masks and the GPU shares the bounded atlas.
+A warm mask adds O(1) lookup before existing software O(clipped W×H) raster or
+a single GPU quad. Motion stays within the same tile and freezes with reduced
+motion. No timing speedup is claimed.
+
+Stair palette reference: [Brogue CE's tile catalog and color definitions](https://github.com/tmewett/BrogueCE/blob/master/src/brogue/Globals.c).
+Brogue CE uses the same item-color foreground and stair-specific background for
+ordinary up/down stairs. The native game retains its own glyphs and the
+separate blue Flesh Entrance.

@@ -258,14 +258,14 @@ pub(crate) fn illumination_in_plane(r:&Run,target:Point,exclude:Option<f64>,drea
     }
     if let Some(sources) = f.light_sources.as_ref() {
         for s in sources {
-            if !s.power.is_finite() || !s.falloff.is_finite() || s.falloff <= 0.0 {
+            if !crate::rooms_first::source_active(f,s) || !s.power.is_finite() || !s.falloff.is_finite() || s.falloff <= 0.0 {
                 continue;
             }
             let source = Point {
                 x: s.x as i32,
                 y: s.y as i32,
             };
-            let amount = s.power - 10.0 * distance(source, target);
+            let amount = s.power - crate::rooms_first::source_falloff(f,s) * distance(source, target);
             if amount > 0.0 && amount > result && floor_ray(f, source, target) {
                 result = amount;
             }
@@ -799,6 +799,11 @@ pub struct ObservedCell {
     pub direct: bool,
     pub tile: Option<String>,
     pub substrate: Option<String>,
+    /// Immutable rooms-first identity/finish. Never present on unknown terrain.
+    pub rooms_first_terrain: Option<String>,
+    pub rooms_first_material: Option<String>,
+    pub rooms_brimstone: Option<crate::terrain_runtime::Brimstone>,
+    pub rooms_mouth_closed: Option<bool>,
     pub door_open: Option<bool>,
     pub snow: bool,
     pub ice: bool,
@@ -920,6 +925,19 @@ pub fn observe_terrain(r: &Run) -> Option<TerrainObservation> {
                 } else {
                     None
                 },
+                rooms_first_terrain: if !dream && (current || remembered) {
+                    f.rooms_first_terrain.as_ref().and_then(|v| v.get(i)).cloned()
+                } else { None },
+                rooms_first_material: if !dream && (current || remembered) {
+                    f.rooms_first_materials.as_ref().and_then(|v| v.get(i)).cloned().flatten()
+                } else { None },
+                rooms_brimstone: if direct && !dream && f.tiles[i] == "brimstone" {
+                    f.rooms_hazard_state.as_ref().and_then(|s| s.brimstone.get(&i)).copied()
+                } else { None },
+                rooms_mouth_closed: if direct && !dream && f.tiles[i] == "mouth" {
+                    Some(f.rooms_hazard_state.as_ref().and_then(|s| s.mouth_until.get(&i))
+                        .is_some_and(|until| *until > r.tick as u64))
+                } else { None },
                 door_open: if current {
                     f.doors
                         .as_ref()
@@ -1051,13 +1069,13 @@ pub fn observe_terrain(r: &Run) -> Option<TerrainObservation> {
     for (plane, &(f, _)) in floors.iter().enumerate() {
         if let Some(ss) = f.light_sources.as_ref() {
             for s in ss {
-                if !s.power.is_finite() || !s.falloff.is_finite() || s.falloff <= 0.0 {
+                if !crate::rooms_first::source_active(f,s) || !s.power.is_finite() || !s.falloff.is_finite() || s.falloff <= 0.0 {
                     continue;
                 }
                 let kind = s.kind.value_or("fixture".into());
                 let color = match kind.as_str() {
                     "torch" => "torch",
-                    "brazier" => "fire",
+                    "brazier" | "lava" => "fire",
                     "beacon" => "magic",
                     _ => "neutral",
                 };
@@ -1069,7 +1087,7 @@ pub fn observe_terrain(r: &Run) -> Option<TerrainObservation> {
                     kind,
                     color_role: color.into(),
                     power: s.power,
-                    falloff: 10.0,
+                    falloff: crate::rooms_first::source_falloff(f,s),
                     actor_id: None,
                     cells: vec![],
                     strengths: vec![],

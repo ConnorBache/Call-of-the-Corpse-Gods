@@ -19,7 +19,7 @@ pub fn requested_pairs(depth: u32) -> usize { usize::from(depth >= 10) }
 
 pub fn validate_floor(f: &Floor) -> bool {
     let Some(pairs) = f.portals.as_ref() else { return f.portals.is_missing(); };
-    if pairs.len() > MAX_PAIRS || (!pairs.is_empty() && !(10.0..=40.0).contains(&f.depth)) { return false; }
+    if pairs.len() > MAX_PAIRS || (!pairs.is_empty() && f.rooms_first_history.is_missing() && !(10.0..=40.0).contains(&f.depth)) { return false; }
     let mut cells = HashSet::new();
     pairs.iter().enumerate().all(|(index,p)| p.color_index as usize == index
         && p.a < f.tiles.len() && p.b < f.tiles.len() && p.a != p.b

@@ -190,6 +190,26 @@ fn quiet_ui_unread_ability_and_stat_changes_repaint_all_responsive_modes(){
 }
 
 #[test]
+fn water_wave_column_phase_and_subpixel_translation_keep_the_same_shape() {
+    let phase_step = std::f64::consts::TAU / 8.;
+    for x in 0..7 {
+        assert!((water_phase_at_column(x)-water_phase_at_column(x+1)-phase_step).abs()<1e-12);
+    }
+    assert_eq!(water_phase_at_column(0),water_phase_at_column(8));
+    assert!(water_shift(std::f64::consts::FRAC_PI_2,24,1.) < 16);
+    let original = [0,16,0,64,96,64,32,0,32];
+    let mut cache = HashMap::new();
+    for fraction in -16..=16 {
+        let (_, translated, base, _) = wave_mask(&mut cache, crate::gpu_render::MaskKey::Ascii('~',3,3,400,false), &original,3,3,fraction);
+        assert_eq!(base,fraction.div_euclid(16));
+        for column in 0..3 {
+            assert_eq!(translated.iter().skip(column).step_by(3).map(|&x|x as u32).sum::<u32>(),
+                original.iter().skip(column).step_by(3).map(|&x|x as u32).sum::<u32>());
+        }
+    }
+}
+
+#[test]
 fn water_squiggle_is_cosmetic_bounded_and_repaints_without_trails(){
     let r=run();let frozen=r.clone();let mut v=crate::observe::observe(&r);
     let cell=v.cells.iter_mut().find(|c|c.actor_id.is_none()&&c.current).unwrap();

@@ -124,10 +124,12 @@ pub fn local_amount(run: &crate::Run, actor: &Actor, key: &str, fallback: f64) -
     actor.conditions.get(key).copied().filter(|v| valid_condition(key, *v)).unwrap_or(fallback)
 }
 pub fn condition_key(key: &str) -> bool {
-    matches!(key, "monsterHealAmount" | "monsterSpecialDamage")
+    matches!(key, "monsterHealAmount" | "monsterSpecialDamage"
+        | crate::rooms_population::BIRTH_HP | crate::rooms_population::REWARD)
 }
 pub fn valid_condition(key: &str, value: f64) -> bool {
     condition_key(key) && value.is_finite() && value >= 0.
+        && (key != crate::rooms_population::BIRTH_HP || value >= 1.)
         && if key == "monsterSpecialDamage" { (value * 2.).is_finite() && (value * 2.).fract() == 0. } else { value.fract() == 0. }
 }
 

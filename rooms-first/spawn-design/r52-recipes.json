@@ -1,0 +1,896 @@
+{
+  "source": "7d2768f49165510da7e8b16e4db297d4ee6a1e58",
+  "entries": [
+    {
+      "id": "rats",
+      "members": [
+        "rat",
+        "rat",
+        "rat"
+      ],
+      "role": "minion",
+      "band": 1,
+      "reveal": 1,
+      "allowed": [
+        "dungeon",
+        "cave",
+        "meadow",
+        "forest",
+        "mountain",
+        "icey-tundra"
+      ]
+    },
+    {
+      "id": "cave-bats",
+      "members": [
+        "cave-bat",
+        "cave-bat"
+      ],
+      "role": "minion",
+      "band": 1,
+      "reveal": 1,
+      "allowed": [
+        "cave",
+        "forest",
+        "mountain",
+        "icey-tundra"
+      ]
+    },
+    {
+      "id": "blorb",
+      "members": [
+        "blorb"
+      ],
+      "role": "minion",
+      "band": 1,
+      "reveal": 1,
+      "allowed": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "mountain",
+        "belly-of-the-beast"
+      ]
+    },
+    {
+      "id": "shellback-beetle",
+      "members": [
+        "shellback-beetle"
+      ],
+      "role": "minion",
+      "band": 1,
+      "reveal": 1,
+      "allowed": [
+        "cave",
+        "meadow",
+        "forest"
+      ]
+    },
+    {
+      "id": "hemogoblin-and-jackal",
+      "members": [
+        "hemogoblin",
+        "pale:Jackal"
+      ],
+      "role": "minion",
+      "band": 1,
+      "reveal": 1,
+      "allowed": [
+        "dungeon",
+        "early-flesh"
+      ]
+    },
+    {
+      "id": "needle-pack",
+      "members": [
+        "needleling",
+        "needleling",
+        "short-saidri"
+      ],
+      "role": "minion",
+      "band": 1,
+      "reveal": 3,
+      "allowed": [
+        "meadow",
+        "forest",
+        "saidribee-nest"
+      ]
+    },
+    {
+      "id": "pale-biters",
+      "members": [
+        "pale:Biter",
+        "pale:Biter"
+      ],
+      "role": "minion",
+      "band": 1,
+      "reveal": 5,
+      "allowed": [
+        "dungeon",
+        "cave",
+        "early-flesh"
+      ]
+    },
+    {
+      "id": "bear",
+      "members": [
+        "bear"
+      ],
+      "role": "miniboss",
+      "band": 1,
+      "reveal": 4,
+      "allowed": [
+        "cave",
+        "meadow",
+        "forest",
+        "mountain",
+        "icey-tundra"
+      ]
+    },
+    {
+      "id": "dryad-and-guard",
+      "members": [
+        "dryad",
+        "hemogoblin"
+      ],
+      "role": "minion",
+      "band": 2,
+      "reveal": 3,
+      "allowed": [
+        "belly-of-the-beast"
+      ]
+    },
+    {
+      "id": "pale-hunters",
+      "members": [
+        "pale:Breather",
+        "pale:Biter",
+        "pale:Spitter"
+      ],
+      "role": "minion",
+      "band": 2,
+      "reveal": 3,
+      "allowed": [
+        "dungeon",
+        "cave",
+        "early-flesh"
+      ]
+    },
+    {
+      "id": "hemogoblin-bloodmancer",
+      "members": [
+        "hemogoblin-bloodmancer"
+      ],
+      "role": "minion",
+      "band": 2,
+      "reveal": 4,
+      "allowed": [
+        "dungeon",
+        "early-flesh",
+        "belly-of-the-beast"
+      ]
+    },
+    {
+      "id": "pale-nest",
+      "members": [
+        "pale:Birther",
+        "pale:Screamer"
+      ],
+      "role": "minion",
+      "band": 2,
+      "reveal": 5,
+      "allowed": [
+        "dungeon",
+        "cave",
+        "early-flesh"
+      ]
+    },
+    {
+      "id": "giant-beetle",
+      "members": [
+        "giant-beetle"
+      ],
+      "role": "minion",
+      "band": 2,
+      "reveal": 5,
+      "allowed": [
+        "cave",
+        "meadow",
+        "forest"
+      ]
+    },
+    {
+      "id": "glim",
+      "members": [
+        "glim"
+      ],
+      "role": "minion",
+      "band": 2,
+      "reveal": 5,
+      "allowed": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "mountain",
+        "belly-of-the-beast"
+      ]
+    },
+    {
+      "id": "horn-1",
+      "members": [
+        "horn-1"
+      ],
+      "role": "minion",
+      "band": 2,
+      "reveal": 5,
+      "allowed": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "meadow",
+        "forest",
+        "archipelago",
+        "mountain",
+        "corn-dimension",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ]
+    },
+    {
+      "id": "tiger",
+      "members": [
+        "tiger"
+      ],
+      "role": "miniboss",
+      "band": 2,
+      "reveal": 4,
+      "allowed": [
+        "cave",
+        "meadow",
+        "forest",
+        "mountain",
+        "icey-tundra"
+      ]
+    },
+    {
+      "id": "witch",
+      "members": [
+        "witch"
+      ],
+      "role": "minion",
+      "band": 3,
+      "reveal": 3,
+      "allowed": [
+        "dungeon",
+        "cave",
+        "meadow",
+        "forest",
+        "archipelago",
+        "mountain",
+        "hell",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ]
+    },
+    {
+      "id": "bombardier",
+      "members": [
+        "bombardier"
+      ],
+      "role": "minion",
+      "band": 3,
+      "reveal": 3,
+      "allowed": [
+        "cave",
+        "meadow",
+        "forest"
+      ]
+    },
+    {
+      "id": "horn-2",
+      "members": [
+        "horn-2"
+      ],
+      "role": "minion",
+      "band": 3,
+      "reveal": 4,
+      "allowed": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "meadow",
+        "forest",
+        "archipelago",
+        "mountain",
+        "corn-dimension",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ]
+    },
+    {
+      "id": "long-saidri",
+      "members": [
+        "long-saidri"
+      ],
+      "role": "minion",
+      "band": 3,
+      "reveal": 4,
+      "allowed": [
+        "meadow",
+        "forest",
+        "saidribee-nest"
+      ]
+    },
+    {
+      "id": "troll",
+      "members": [
+        "troll"
+      ],
+      "role": "minion",
+      "band": 3,
+      "reveal": 5,
+      "allowed": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "meadow",
+        "forest",
+        "mountain",
+        "icey-tundra",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ]
+    },
+    {
+      "id": "wendigo",
+      "members": [
+        "wendigo"
+      ],
+      "role": "minion",
+      "band": 3,
+      "reveal": 5,
+      "allowed": [
+        "cave",
+        "mountain",
+        "icey-tundra"
+      ]
+    },
+    {
+      "id": "kelpie",
+      "members": [
+        "kelpie"
+      ],
+      "role": "minion",
+      "band": 3,
+      "reveal": 5,
+      "allowed": [
+        "meadow",
+        "forest",
+        "archipelago"
+      ]
+    },
+    {
+      "id": "inventor-and-mech",
+      "members": [
+        "hemogoblin-inventor",
+        "hemogoblin-mech"
+      ],
+      "role": "minion",
+      "band": 3,
+      "reveal": 5,
+      "allowed": [
+        "dungeon",
+        "early-flesh",
+        "belly-of-the-beast"
+      ]
+    },
+    {
+      "id": "greater-pale-hunters",
+      "members": [
+        "pale:Greater Biter",
+        "pale:Greater Spitter"
+      ],
+      "role": "minion",
+      "band": 3,
+      "reveal": 5,
+      "allowed": [
+        "dungeon",
+        "cave",
+        "early-flesh"
+      ]
+    },
+    {
+      "id": "dire-bear",
+      "members": [
+        "dire-bear"
+      ],
+      "role": "miniboss",
+      "band": 3,
+      "reveal": 4,
+      "allowed": [
+        "dungeon",
+        "cave",
+        "meadow",
+        "forest",
+        "mountain",
+        "icey-tundra"
+      ]
+    },
+    {
+      "id": "horn-3",
+      "members": [
+        "horn-3"
+      ],
+      "role": "minion",
+      "band": 4,
+      "reveal": 3,
+      "allowed": [
+        "early-flesh",
+        "meadow",
+        "forest",
+        "corn-dimension",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ]
+    },
+    {
+      "id": "horn-4",
+      "members": [
+        "horn-4"
+      ],
+      "role": "minion",
+      "band": 4,
+      "reveal": 3,
+      "allowed": [
+        "early-flesh",
+        "meadow",
+        "forest",
+        "corn-dimension",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ]
+    },
+    {
+      "id": "night-crawler",
+      "members": [
+        "night-crawler"
+      ],
+      "role": "minion",
+      "band": 4,
+      "reveal": 3,
+      "allowed": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "mountain",
+        "icey-tundra",
+        "hell",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ]
+    },
+    {
+      "id": "skin-walker",
+      "members": [
+        "skin-walker"
+      ],
+      "role": "minion",
+      "band": 4,
+      "reveal": 3,
+      "allowed": [
+        "dungeon",
+        "cave",
+        "meadow",
+        "forest",
+        "mountain",
+        "icey-tundra",
+        "hell",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ]
+    },
+    {
+      "id": "killspawn",
+      "members": [
+        "killspawn"
+      ],
+      "role": "minion",
+      "band": 4,
+      "reveal": 4,
+      "allowed": [
+        "early-flesh",
+        "hell",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ]
+    },
+    {
+      "id": "sabretooth",
+      "members": [
+        "sabretooth"
+      ],
+      "role": "minion",
+      "band": 4,
+      "reveal": 4,
+      "allowed": [
+        "cave",
+        "meadow",
+        "forest",
+        "mountain",
+        "icey-tundra"
+      ]
+    },
+    {
+      "id": "river-drake",
+      "members": [
+        "river-drake"
+      ],
+      "role": "minion",
+      "band": 4,
+      "reveal": 4,
+      "allowed": [
+        "meadow",
+        "forest",
+        "archipelago"
+      ]
+    },
+    {
+      "id": "greater-pale-pack",
+      "members": [
+        "pale:Greater Breather",
+        "pale:Greater Screamer",
+        "pale:Greater Birther"
+      ],
+      "role": "minion",
+      "band": 4,
+      "reveal": 5,
+      "allowed": [
+        "dungeon",
+        "cave",
+        "early-flesh"
+      ]
+    },
+    {
+      "id": "phoenix",
+      "members": [
+        "phoenix"
+      ],
+      "role": "minion",
+      "band": 4,
+      "reveal": 5,
+      "allowed": [
+        "dungeon",
+        "mountain",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ]
+    },
+    {
+      "id": "vampire",
+      "members": [
+        "vampire"
+      ],
+      "role": "minion",
+      "band": 4,
+      "reveal": 5,
+      "allowed": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "mountain",
+        "icey-tundra",
+        "hell",
+        "belly-of-the-beast"
+      ]
+    },
+    {
+      "id": "maulchild",
+      "members": [
+        "maulchild"
+      ],
+      "role": "minion",
+      "band": 4,
+      "reveal": 5,
+      "allowed": [
+        "early-flesh",
+        "hell",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ]
+    },
+    {
+      "id": "valta",
+      "members": [
+        "valta"
+      ],
+      "role": "miniboss",
+      "band": 4,
+      "reveal": 4,
+      "allowed": [
+        "cave",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ]
+    },
+    {
+      "id": "horn-5",
+      "members": [
+        "horn-5"
+      ],
+      "role": "minion",
+      "band": 5,
+      "reveal": 3,
+      "allowed": [
+        "early-flesh",
+        "meadow",
+        "forest",
+        "corn-dimension",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ]
+    },
+    {
+      "id": "horn-6",
+      "members": [
+        "horn-6"
+      ],
+      "role": "minion",
+      "band": 5,
+      "reveal": 4,
+      "allowed": [
+        "early-flesh",
+        "meadow",
+        "forest",
+        "corn-dimension",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ]
+    },
+    {
+      "id": "moonspawn",
+      "members": [
+        "moonspawn"
+      ],
+      "role": "minion",
+      "band": 5,
+      "reveal": 5,
+      "allowed": [
+        "cave",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ]
+    },
+    {
+      "id": "banshee",
+      "members": [
+        "banshee"
+      ],
+      "role": "minion",
+      "band": 5,
+      "reveal": 5,
+      "allowed": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "mountain",
+        "icey-tundra",
+        "hell",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ]
+    },
+    {
+      "id": "yeti",
+      "members": [
+        "yeti"
+      ],
+      "role": "miniboss",
+      "band": 5,
+      "reveal": 4,
+      "allowed": [
+        "cave",
+        "mountain",
+        "icey-tundra"
+      ]
+    },
+    {
+      "id": "horn-7",
+      "members": [
+        "horn-7"
+      ],
+      "role": "minion",
+      "band": 6,
+      "reveal": 3,
+      "allowed": [
+        "early-flesh",
+        "meadow",
+        "forest",
+        "corn-dimension",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ]
+    },
+    {
+      "id": "saidri-guardian",
+      "members": [
+        "saidri-guardian"
+      ],
+      "role": "minion",
+      "band": 6,
+      "reveal": 4,
+      "allowed": [
+        "saidribee-nest"
+      ]
+    },
+    {
+      "id": "cancer",
+      "members": [
+        "cancer"
+      ],
+      "role": "minion",
+      "band": 6,
+      "reveal": 5,
+      "allowed": [
+        "archipelago",
+        "icey-tundra",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ]
+    },
+    {
+      "id": "chimera",
+      "members": [
+        "chimera"
+      ],
+      "role": "miniboss",
+      "band": 6,
+      "reveal": 4,
+      "allowed": [
+        "dungeon",
+        "cave",
+        "mountain",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ]
+    },
+    {
+      "id": "chimera-pack",
+      "members": [
+        "chimera",
+        "chimera"
+      ],
+      "role": "minion",
+      "band": 7,
+      "reveal": 3,
+      "allowed": [
+        "dungeon",
+        "cave",
+        "mountain",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ]
+    },
+    {
+      "id": "sabretooth-pack",
+      "members": [
+        "sabretooth",
+        "sabretooth"
+      ],
+      "role": "minion",
+      "band": 7,
+      "reveal": 5,
+      "allowed": [
+        "cave",
+        "meadow",
+        "forest",
+        "mountain",
+        "icey-tundra"
+      ]
+    },
+    {
+      "id": "minotaur",
+      "members": [
+        "minotaur"
+      ],
+      "role": "miniboss",
+      "band": 7,
+      "reveal": 4,
+      "allowed": [
+        "dungeon",
+        "cave",
+        "meadow",
+        "forest",
+        "mountain",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ]
+    },
+    {
+      "id": "guardian-and-valta",
+      "members": [
+        "saidri-guardian",
+        "valta"
+      ],
+      "role": "minion",
+      "band": 8,
+      "reveal": 3,
+      "allowed": []
+    },
+    {
+      "id": "ursa-pair",
+      "members": [
+        "ursa-minor",
+        "ursa-major"
+      ],
+      "role": "minion",
+      "band": 8,
+      "reveal": 5,
+      "allowed": [
+        "cave",
+        "meadow",
+        "forest",
+        "mountain",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ]
+    },
+    {
+      "id": "dragon",
+      "members": [
+        "dragon"
+      ],
+      "role": "miniboss",
+      "band": 8,
+      "reveal": 4,
+      "allowed": [
+        "dungeon",
+        "cave",
+        "mountain",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ]
+    }
+  ],
+  "aquatic": [
+    "river-drake",
+    "kelpie",
+    "eel",
+    "shark"
+  ]
+}

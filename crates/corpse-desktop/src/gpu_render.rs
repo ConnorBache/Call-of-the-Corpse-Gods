@@ -30,6 +30,7 @@ pub enum MaskKey {
     Text(char,u16), Styled(char,u16,usize,u16), Prose(char,u32,bool),
     Ascii(char,i32,i32,u16,bool),
     Identity(String,i32,i32,u32,bool,u64,u64),
+    Wave(Box<MaskKey>,u8),
 }
 pub struct Mask { pub width:usize, pub height:usize, pub coverage:Vec<u8> }
 #[derive(Clone, Debug)]

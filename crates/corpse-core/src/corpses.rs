@@ -208,13 +208,13 @@ pub fn revive_corpse(a: &mut Actor, tick: f64) {
     a.last_seen = Field::Missing;
     let round = |v: f64| (v + 0.5).floor();
     if !copy {
-        a.max_hp = 100.
+        a.max_hp = a.conditions.get(crate::rooms_population::BIRTH_HP).copied().unwrap_or_else(|| 100.
             + 6. * round(
                 crate::combat::integer_stat(a.stats.defense)
                     + crate::combat::integer_stat(
                         crate::combat::integer_stat(a.stats.max_hp.value_or(0.)) / 6.,
                     ),
-            );
+            ));
         a.base_max_hp = Field::Missing;
     }
     a.hp = if a.abilities.iter().any(|x| x == "enemy:beast:phoenix") {

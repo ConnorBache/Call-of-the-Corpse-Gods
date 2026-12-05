@@ -190,6 +190,9 @@ pub fn validate(run: &Run) -> Result<()> {
         && crate::apollyon::current(run)) {
         return Err(StorageError("Invalid enemy offense tuning birth policy".into()));
     }
+    if !crate::rooms_first::validate(run) {
+        return Err(StorageError("Invalid rooms-first dungeon metadata".into()));
+    }
     if !run.chimera_offense_tuning_birth.is_missing() && !(run.chimera_offense_tuning_birth == crate::Field::Value(true)
         && crate::apollyon::current(run)) {
         return Err(StorageError("Invalid Chimera offense tuning birth policy".into()));
@@ -308,7 +311,7 @@ pub fn validate(run: &Run) -> Result<()> {
     crate::validation::validate(run)?;
     Ok(())
 }
-pub const TILES: [&str; 11] = [
+pub const TILES: [&str; 19] = [
     "wall",
     "floor",
     "water",
@@ -320,6 +323,7 @@ pub const TILES: [&str; 11] = [
     "pit",
     "shallow-water",
     "speed-up",
+    "lava", "acid", "brimstone", "teeth", "mouth", "brush", "grate", "wrongspace",
 ];
 const EXPANSION: [&str; 22] = [
     "currents",

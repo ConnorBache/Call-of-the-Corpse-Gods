@@ -1111,6 +1111,7 @@ pub fn passable(r: &Run, x: f64, y: f64) -> bool {
     let i = y as usize * f.width() + x as usize;
     f.tiles[i] != "wall"
         && f.tiles[i] != "tree"
+        && f.tiles[i] != "grate"
         && !f.grates.as_ref().is_some_and(|g| g.contains(&(i as f64)))
 }
 pub fn actor_passable(r: &Run, a: &Actor, x: f64, y: f64) -> bool {
@@ -1448,6 +1449,7 @@ fn move_actor_step(
             other.x = a.x;
             other.y = a.y;
             crate::travel::enemy_moved(r, oid).map_err(EngineError)?;
+            crate::terrain_runtime::rooms_arrival(r,oid,swapped_from)?;
             if actor(r, oid).is_some_and(crate::half_here::is_clone) {
                 crate::divine_environment::leave_black_pit(r, oid, swapped_from);
             }
@@ -1513,6 +1515,7 @@ pub(crate) fn finish_actor_arrival(
         }
     }
     crate::travel::enemy_moved(r, id).map_err(EngineError)?;
+    if crate::terrain_runtime::rooms_arrival(r,id,old)? { return Ok(()); }
     settle_doors(r);
     if id == r.player.id {
         stomp(r, true);
@@ -3407,6 +3410,7 @@ fn death_core_with_source(
         "environment"
     };
     if id == r.player.id {
+        crate::terrain_runtime::lava_death_fire(r, &a).map_err(EngineError)?;
         crate::events::terminal_health(r, a.hp);
         r.player.hp = 0.0;
         r.status = "dead".into();
@@ -3521,7 +3525,14 @@ fn death_core_with_source(
     if a.abilities.iter().any(|ability| ability == "enemy:beast:fungal-gas") {
         crate::fungi::sever_source(r, id);
     }
+    let lava = crate::terrain_runtime::lava_death_fire(r, &a).map_err(EngineError)?;
     if crate::finale::actual_death(r, &a).map_err(EngineError)? { return Ok(()); }
+    if lava {
+        crate::lifecycle::ursa_death_cry(r, id, point(&a));
+        r.actors_at_mut(r.depth).retain(|b| b.id != id);
+        r.floor_mut().unwrap().dirty = true;
+        return Ok(());
+    }
     if crate::monster_inventor::actual_death(r, id, point(&a), source, cause)
         .map_err(EngineError)?
     {
@@ -3771,6 +3782,7 @@ fn damage_environment_core(
         "lightning" => "Lightning",
         "cold" => "Iceblast",
         "acid" => "Acid",
+        "groundTeeth" => "Ground teeth",
         "water" if crate::revision50::enabled(r) => "Floods",
         "roots" if crate::revision50::enabled(r) => "Roots",
         "caustic" => "Caustic gas",
@@ -5008,6 +5020,9 @@ pub fn resolve_death(
         Some("equipment-loss") => Some("Health lost when equipment was removed"),
         None => None,
         Some("fire") => Some("Fire"),
+        Some("lava") => Some("Lava"),
+        Some("acid") => Some("Acid"),
+        Some("groundTeeth") => Some("Ground teeth"),
         Some("steam") => Some("Steam"),
         Some("caustic") => Some("Caustic gas"),
         Some("ichor") => Some("Caustic ichor"),

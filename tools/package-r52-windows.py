@@ -21,7 +21,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = 'x86_64-pc-windows-gnu'
 BINARY = ROOT / 'target' / TARGET / 'release/corpse-desktop.exe'
-SOURCE_DIRS = ('crates', 'fixtures', 'tools', 'docs', 'third-party-notices')
+SOURCE_DIRS = ('crates', 'fixtures', 'tools', 'docs', 'third-party-notices', 'rooms-first')
 SOURCE_FILES = ('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'AGENTS.md', 'BUILD-FROM-SOURCE.txt',
                 'docs/current-design-amendments.md', 'docs/complexity-ledger.md',
                 'docs/artifacts/physical-balance-v31-native-smoke-profiles.json',

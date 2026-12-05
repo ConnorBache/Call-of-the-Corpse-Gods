@@ -48,6 +48,7 @@ fn category<'a>(
     if source.kind == "torch" || source.kind == "brazier" {
         return &source.kind;
     }
+    if source.kind == "lava" { return "fire"; }
     if source.kind == "fire" {
         let burning = source.origin_known
             && source.x >= 0.

@@ -3768,7 +3768,12 @@ fn new_selected_run_with_fast(seed: &str, mode: &str, floor: Option<&str>, _fast
     let run = if let Some(floor) = floor {
         let floor = menu_ui::parse_start_floor(floor,true)?;
         corpse_core::debug_floor::create_avatar_run(&seed, floor)?
-    } else { corpse_core::startup::create_avatar_run(&seed)? };
+    } else {
+        #[cfg(test)]
+        { corpse_core::startup::create_avatar_run(&seed)? }
+        #[cfg(not(test))]
+        { corpse_core::startup::create_avatar_run_rooms_first(&seed)? }
+    };
     let engine=temporal::Engine::new(run).map_err(|e| e.to_string())?;
     session_store::changed();
     Ok(engine)

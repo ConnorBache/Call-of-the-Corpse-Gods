@@ -3,6 +3,8 @@ use super::make_equipment;
 use crate::{combat::integer_stat, model::*, rng::GenerationRng};
 #[path = "equipment_generation_revision50.rs"]
 mod revision50;
+pub(crate) use revision50::make_amulet as make_selected_amulet;
+pub(crate) fn live_ring_effects() -> &'static [&'static str] { &revision50::CURRENT_RINGS }
 #[path = "equipment_generation_revision51.rs"]
 mod revision51;
 const STATS: [&str; 8] = [

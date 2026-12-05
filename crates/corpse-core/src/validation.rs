@@ -531,6 +531,12 @@ fn item(i: &Value, quantity: bool, revision: f64) -> Result<()> {
 fn floor(f: &Value, n: usize, w: usize, h: usize) -> Result<()> {
     req(optional(f, "phantasmiiShardSeeded", |v| v == &Value::Bool(true)), "floor shard placement marker")?;
     extra_floor(f, n, w, h)?;
+    if let Some(state)=f.get("roomsHazardState") {
+        let state:crate::terrain_runtime::RoomsHazardState=serde_json::from_value(state.clone()).map_err(|e|fail(&format!("rooms hazard state: {e}")))?;
+        req(state.mouth_until.keys().all(|&i|i<n),"rooms mouth cells")?;
+        req(state.brimstone.keys().all(|&i|i<n),"rooms brimstone cells")?;
+        req(state.vents.iter().all(|(&i,v)| i<n && (10..=30).contains(&v.period) && (1..=12).contains(&v.radius)),"rooms vent settings")?;
+    }
     for k in [
         "currents",
         "rememberedCurrents",
@@ -602,7 +608,7 @@ fn floor(f: &Value, n: usize, w: usize, h: usize) -> Result<()> {
                 coordinate(s, w, h)
                     && nonnegative(&s["power"])
                     && nonnegative(&s["falloff"])
-                    && optional(s, "kind", |v| one(v, &["torch", "brazier", "beacon"])),
+                    && optional(s, "kind", |v| one(v, &["torch", "brazier", "beacon", "lava"])),
                 "light source",
             )?;
         }
@@ -884,7 +890,7 @@ fn valid_hazard(v: &Value) -> bool {
         })
         && optional(v, "bulwark", count)
         && optional(v, "lightSource", |v| {
-            one(v, &["torch", "brazier", "beacon"])
+            one(v, &["torch", "brazier", "beacon", "lava"])
         })
         && optional(v, "root", |r| {
             r.is_object()
@@ -926,7 +932,7 @@ fn extra_floor(f: &Value, n: usize, w: usize, h: usize) -> Result<()> {
         let a = array(&room["rewardCells"], "sphinx rewards")?;
         let cells = array(&room["cells"], "sphinx cells")?;
         req(
-            a.len() == 4 && a.iter().all(|i| cells.contains(i)),
+            (if f.get("roomsFirstTerrain").is_some() {a.len() == 1} else {a.len() == 4}) && a.iter().all(|i| cells.contains(i)),
             "sphinx reward coverage",
         )?;
     }

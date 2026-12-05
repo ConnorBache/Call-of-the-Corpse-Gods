@@ -78,7 +78,7 @@ pub fn passable(r: &Run, a: &Actor, x: f64, y: f64) -> bool {
     let phase = ability(a, "Phase Through", true);
     !crate::revision50_terrain::clay_blocks_run(r,a,x,y)
         && !crate::revision50_control_amulets::obstruction_blocks(r,a,x,y)
-        && (!["wall", "tree"].contains(&f.tiles[at].as_str()) || phase)
+        && (!["wall", "tree", "grate"].contains(&f.tiles[at].as_str()) || phase)
         && (!f.grates.as_ref().is_some_and(|v| v.contains(&(at as f64))) || phase)
 }
 pub fn can_traverse(r: &Run, a: &Actor, x: f64, y: f64) -> bool {
@@ -331,7 +331,7 @@ fn eligible_departure(r: &Run, a: &Actor) -> bool {
         && !has(a, "rooted")
         && !has(a, "aquatic")
         && habitat_valid(f, a, a.x, a.y)
-        && !["wall", "tree"].contains(&f.tiles[at].as_str())
+        && !["wall", "tree", "grate"].contains(&f.tiles[at].as_str())
         && !f.grates.as_ref().is_some_and(|g| g.contains(&(at as f64)))
 }
 pub fn queue_ally_stair_followers(r: &mut Run, destination: f64, landing: Point) {
@@ -1004,6 +1004,12 @@ pub fn fall_actors_one_level(
     candidates: &[f64],
     instigator: Option<f64>,
 ) -> Result<(), String> {
+    fall_actors(r,source_depth,candidates,instigator,false)
+}
+pub(crate) fn fall_mouth(r:&mut Run,source_depth:f64,id:f64) -> Result<(),String> {
+    fall_actors(r,source_depth,&[id],None,true)
+}
+fn fall_actors(r:&mut Run,source_depth:f64,candidates:&[f64],instigator:Option<f64>,mouth:bool) -> Result<(),String> {
     crate::finale::intercept_actor_falls(r, source_depth, candidates)?;
     if r.depth == source_depth && candidates.contains(&r.player.id)
         && !flying(r, &r.player) && crate::finale::intercept_fall(r)? { return Ok(()); }
@@ -1047,7 +1053,7 @@ pub fn fall_actors_one_level(
     });
     let mut falling: Vec<_> = cohort
         .into_iter()
-        .filter(|a| source.tiles[a.y as usize * w + a.x as usize] == "chasm")
+        .filter(|a| { let tile=&source.tiles[a.y as usize * w + a.x as usize]; tile=="chasm" || (mouth && tile=="mouth") })
         .collect();
     falling.sort_by(|a, b| a.id.total_cmp(&b.id));
     if player_pit && r.status == "playing" {

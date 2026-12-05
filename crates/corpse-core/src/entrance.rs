@@ -24,6 +24,12 @@ pub fn generation_anchor() -> generation::Point {
 pub fn metadata_cell(f: &Floor) -> Option<usize> {
     let e = f.entrance.as_ref()?;
     let (w, h) = (f.width(), f.height());
+    if let Some(approach) = f.rooms_first_up_approach.as_ref() {
+        if f.depth != 1. || *approach >= f.tiles.len() || !e.x.is_finite() || !e.y.is_finite()
+           || e.x.fract()!=0. || e.y.fract()!=0. || e.x<0. || e.y<0. || e.x>=w as f64 || e.y>=h as f64 || w==0 {return None;}
+        let (x,y) = (e.x as usize,e.y as usize);
+        return (x.abs_diff(approach % w)+y.abs_diff(approach/w)==1).then_some(y*w+x);
+    }
     if f.depth != 1.0
         || w < 3
         || h < 3
@@ -46,6 +52,9 @@ pub fn cell(f: &Floor) -> Option<usize> {
 /// Initial player landing keeps the door glyph visible immediately to its south.
 pub fn arrival(f: &Floor) -> Option<generation::Point> {
     let at = cell(f)?;
+    if let Some(approach)=f.rooms_first_up_approach.as_ref() {
+        return Some(generation::Point{x:(approach % f.width()) as i32,y:(approach / f.width()) as i32});
+    }
     let north = at.checked_sub(f.width())?;
     (["floor", "grass"].contains(&f.tiles[north].as_str()) && !hazardous(f, north))
         .then_some(generation::Point { x: (at % f.width()) as i32, y: (at / f.width()) as i32 - 1 })

@@ -1,0 +1,1070 @@
+{
+  "schema": "cotcg.monster-biomes/v1",
+  "roster": "apollyon-r52-8dbaefa",
+  "assignments": {
+    "shark": {"allow": ["archipelago"], "deny": []},
+    "bombardier": {
+      "allow": [
+        "cave",
+        "meadow",
+        "forest"
+      ],
+      "deny": []
+    },
+    "giant-beetle": {
+      "allow": [
+        "cave",
+        "meadow",
+        "forest"
+      ],
+      "deny": []
+    },
+    "shellback-beetle": {
+      "allow": [
+        "cave",
+        "meadow",
+        "forest"
+      ],
+      "deny": []
+    },
+    "bastidion": {
+      "allow": [
+        "cave",
+        "meadow",
+        "forest",
+        "mountain",
+        "icey-tundra"
+      ],
+      "deny": [
+        "early-flesh",
+        "archipelago"
+      ]
+    },
+    "vent-fungus": {
+      "allow": [
+        "cave",
+        "meadow",
+        "forest",
+        "mountain",
+        "icey-tundra"
+      ],
+      "deny": [
+        "early-flesh",
+        "archipelago"
+      ]
+    },
+    "hemogoblin": {
+      "allow": [
+        "dungeon",
+        "early-flesh",
+        "belly-of-the-beast"
+      ],
+      "deny": []
+    },
+    "hemogoblin-inventor": {
+      "allow": [
+        "dungeon",
+        "early-flesh",
+        "belly-of-the-beast"
+      ],
+      "deny": []
+    },
+    "hemogoblin-mech": {
+      "allow": [
+        "dungeon",
+        "early-flesh",
+        "belly-of-the-beast"
+      ],
+      "deny": []
+    },
+    "hemogoblin-bloodmancer": {
+      "allow": [
+        "dungeon",
+        "early-flesh",
+        "belly-of-the-beast"
+      ],
+      "deny": []
+    },
+    "horn-2": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "meadow",
+        "forest",
+        "archipelago",
+        "mountain",
+        "corn-dimension",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": []
+    },
+    "horn-7": {
+      "allow": [
+        "early-flesh",
+        "meadow",
+        "forest",
+        "corn-dimension",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": []
+    },
+    "horn-6": {
+      "allow": [
+        "early-flesh",
+        "meadow",
+        "forest",
+        "corn-dimension",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": []
+    },
+    "horn-5": {
+      "allow": [
+        "early-flesh",
+        "meadow",
+        "forest",
+        "corn-dimension",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": []
+    },
+    "horn-4": {
+      "allow": [
+        "early-flesh",
+        "meadow",
+        "forest",
+        "corn-dimension",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": []
+    },
+    "horn-3": {
+      "allow": [
+        "early-flesh",
+        "meadow",
+        "forest",
+        "corn-dimension",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": []
+    },
+    "horn-1": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "meadow",
+        "forest",
+        "archipelago",
+        "mountain",
+        "corn-dimension",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": []
+    },
+    "greater-ichor-shark": {
+      "allow": [],
+      "deny": [
+        "apollyonic"
+      ]
+    },
+    "greater-ichor-fish": {
+      "allow": [],
+      "deny": [
+        "apollyonic"
+      ]
+    },
+    "ichor-fish": {
+      "allow": [],
+      "deny": [
+        "apollyonic"
+      ]
+    },
+    "ichor-leviathan": {
+      "allow": [],
+      "deny": [
+        "apollyonic"
+      ]
+    },
+    "greater-ichor-leviathan": {
+      "allow": [],
+      "deny": [
+        "apollyonic"
+      ]
+    },
+    "lesser-ichor-leviathan": {
+      "allow": [],
+      "deny": [
+        "apollyonic"
+      ]
+    },
+    "ichor-shark": {
+      "allow": [],
+      "deny": [
+        "apollyonic"
+      ]
+    },
+    "ichor-fish-standard": {
+      "allow": [],
+      "deny": [
+        "apollyonic"
+      ]
+    },
+    "lesser-ichor-fish": {
+      "allow": [],
+      "deny": [
+        "apollyonic"
+      ]
+    },
+    "lesser-ichor-shark": {
+      "allow": [],
+      "deny": [
+        "apollyonic"
+      ]
+    },
+    "moonspawn": {
+      "allow": [
+        "cave",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": []
+    },
+    "valta": {
+      "allow": [
+        "cave",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": []
+    },
+    "chimera": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "mountain",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": [
+        "meadow",
+        "forest",
+        "archipelago",
+        "belly-of-the-beast"
+      ]
+    },
+    "dragon": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "mountain",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": [
+        "meadow",
+        "forest",
+        "archipelago",
+        "belly-of-the-beast"
+      ]
+    },
+    "minotaur": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "meadow",
+        "forest",
+        "mountain",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": [
+        "archipelago",
+        "belly-of-the-beast"
+      ]
+    },
+    "phoenix": {
+      "allow": [
+        "dungeon",
+        "mountain",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": [
+        "cave",
+        "meadow",
+        "forest",
+        "archipelago",
+        "belly-of-the-beast"
+      ]
+    },
+    "skin-walker": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "meadow",
+        "forest",
+        "mountain",
+        "icey-tundra",
+        "hell",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": [
+        "archipelago"
+      ]
+    },
+    "sphinx": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "mountain",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": [
+        "meadow",
+        "forest",
+        "archipelago",
+        "belly-of-the-beast"
+      ]
+    },
+    "witch": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "meadow",
+        "forest",
+        "archipelago",
+        "mountain",
+        "hell",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": [
+        "icey-tundra"
+      ]
+    },
+    "phantasmii-nightmare:tier-7": {
+      "allow": [],
+      "deny": []
+    },
+    "phantasmii-nightmare:tier-6": {
+      "allow": [],
+      "deny": []
+    },
+    "phantasmii-nightmare:tier-2": {
+      "allow": [],
+      "deny": []
+    },
+    "phantasmii-nightmare:tier-5": {
+      "allow": [],
+      "deny": []
+    },
+    "phantasmii-nightmare:tier-3": {
+      "allow": [],
+      "deny": []
+    },
+    "phantasmii-nightmare:tier-4": {
+      "allow": [],
+      "deny": []
+    },
+    "phantasmii-nightmare:tier-1": {
+      "allow": [],
+      "deny": []
+    },
+    "phantasmii-nightmare:tier-8": {
+      "allow": [],
+      "deny": []
+    },
+    "killspawn": {
+      "allow": [
+        "early-flesh",
+        "hell",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": []
+    },
+    "maulchild": {
+      "allow": [
+        "early-flesh",
+        "hell",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": []
+    },
+    "pale:Greater Birther": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh"
+      ],
+      "deny": []
+    },
+    "pale:Greater Biter": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh"
+      ],
+      "deny": []
+    },
+    "pale:Greater Breather": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh"
+      ],
+      "deny": []
+    },
+    "pale:Greater Jackal": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh"
+      ],
+      "deny": []
+    },
+    "pale:Greater Screamer": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh"
+      ],
+      "deny": []
+    },
+    "pale:Greater Spitter": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh"
+      ],
+      "deny": []
+    },
+    "pale:Birther": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh"
+      ],
+      "deny": []
+    },
+    "pale:Biter": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh"
+      ],
+      "deny": []
+    },
+    "pale:Breather": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh"
+      ],
+      "deny": []
+    },
+    "pale:Jackal": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh"
+      ],
+      "deny": []
+    },
+    "pale:Screamer": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh"
+      ],
+      "deny": []
+    },
+    "pale:Spitter": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh"
+      ],
+      "deny": []
+    },
+    "samara": {
+      "allow": [
+        "meadow",
+        "forest",
+        "hell",
+        "belly-of-the-beast"
+      ],
+      "deny": []
+    },
+    "dryad": {
+      "allow": [
+        "meadow",
+        "forest",
+        "hell",
+        "belly-of-the-beast"
+      ],
+      "deny": []
+    },
+    "kelpie": {
+      "allow": [
+        "meadow",
+        "forest",
+        "archipelago"
+      ],
+      "deny": []
+    },
+    "river-drake": {
+      "allow": [
+        "meadow",
+        "forest",
+        "archipelago"
+      ],
+      "deny": []
+    },
+    "long-saidri": {
+      "allow": [
+        "meadow",
+        "forest",
+        "saidribee-nest"
+      ],
+      "deny": []
+    },
+    "needleling": {
+      "allow": [
+        "meadow",
+        "forest",
+        "saidribee-nest"
+      ],
+      "deny": []
+    },
+    "short-saidri": {
+      "allow": [
+        "meadow",
+        "forest",
+        "saidribee-nest"
+      ],
+      "deny": []
+    },
+    "saidri-guardian": {
+      "allow": [
+        "saidribee-nest"
+      ],
+      "deny": [
+        "meadow",
+        "forest"
+      ]
+    },
+    "saidribee-queen": {
+      "allow": [
+        "saidribee-nest"
+      ],
+      "deny": [
+        "meadow",
+        "forest"
+      ]
+    },
+    "blorb": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "mountain",
+        "belly-of-the-beast"
+      ],
+      "deny": []
+    },
+    "glim": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "mountain",
+        "belly-of-the-beast"
+      ],
+      "deny": []
+    },
+    "ahvamitt": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "meadow",
+        "forest",
+        "archipelago",
+        "mountain",
+        "saidribee-nest",
+        "corn-dimension",
+        "icey-tundra",
+        "hell",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": []
+    },
+    "flesh-administrator": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "meadow",
+        "forest",
+        "archipelago",
+        "mountain",
+        "saidribee-nest",
+        "corn-dimension",
+        "icey-tundra",
+        "hell",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": []
+    },
+    "banshee": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "mountain",
+        "icey-tundra",
+        "hell",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": []
+    },
+    "night-crawler": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "mountain",
+        "icey-tundra",
+        "hell",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": []
+    },
+    "vampire": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "mountain",
+        "icey-tundra",
+        "hell",
+        "belly-of-the-beast"
+      ],
+      "deny": [
+        "rlyeh",
+        "apollyonic"
+      ]
+    },
+    "wendigo": {
+      "allow": [
+        "cave",
+        "mountain",
+        "icey-tundra"
+      ],
+      "deny": [
+        "dungeon",
+        "early-flesh",
+        "hell",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ]
+    },
+    "bear": {
+      "allow": [
+        "cave",
+        "meadow",
+        "forest",
+        "mountain",
+        "icey-tundra"
+      ],
+      "deny": [
+        "early-flesh"
+      ]
+    },
+    "cancer": {
+      "allow": [
+        "archipelago",
+        "icey-tundra",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": [
+        "cave",
+        "early-flesh",
+        "meadow",
+        "forest",
+        "mountain"
+      ]
+    },
+    "cave-bat": {
+      "allow": [
+        "cave",
+        "forest",
+        "mountain",
+        "icey-tundra"
+      ],
+      "deny": [
+        "early-flesh",
+        "meadow"
+      ]
+    },
+    "dire-bear": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "meadow",
+        "forest",
+        "mountain",
+        "icey-tundra"
+      ],
+      "deny": [
+        "early-flesh"
+      ]
+    },
+    "rat": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "meadow",
+        "forest",
+        "mountain",
+        "icey-tundra"
+      ],
+      "deny": [
+        "early-flesh"
+      ]
+    },
+    "sabretooth": {
+      "allow": [
+        "cave",
+        "meadow",
+        "forest",
+        "mountain",
+        "icey-tundra"
+      ],
+      "deny": [
+        "early-flesh"
+      ]
+    },
+    "tiger": {
+      "allow": [
+        "cave",
+        "meadow",
+        "forest",
+        "mountain",
+        "icey-tundra"
+      ],
+      "deny": [
+        "early-flesh"
+      ]
+    },
+    "troll": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "meadow",
+        "forest",
+        "mountain",
+        "icey-tundra",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": [
+        "hell"
+      ]
+    },
+    "ursa-major": {
+      "allow": [
+        "cave",
+        "meadow",
+        "forest",
+        "mountain",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": [
+        "early-flesh"
+      ]
+    },
+    "ursa-minor": {
+      "allow": [
+        "cave",
+        "meadow",
+        "forest",
+        "mountain",
+        "icey-tundra",
+        "hell",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": [
+        "early-flesh"
+      ]
+    },
+    "yeti": {
+      "allow": [
+        "cave",
+        "mountain",
+        "icey-tundra"
+      ],
+      "deny": [
+        "early-flesh",
+        "meadow",
+        "forest"
+      ]
+    },
+    "zillennia:ancient": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "meadow",
+        "forest",
+        "archipelago",
+        "mountain",
+        "saidribee-nest",
+        "corn-dimension",
+        "icey-tundra",
+        "hell",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": []
+    },
+    "zillennia:child": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "meadow",
+        "forest",
+        "archipelago",
+        "mountain",
+        "saidribee-nest",
+        "corn-dimension",
+        "icey-tundra",
+        "hell",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": []
+    },
+    "zillennia:greater": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "meadow",
+        "forest",
+        "archipelago",
+        "mountain",
+        "saidribee-nest",
+        "corn-dimension",
+        "icey-tundra",
+        "hell",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": []
+    },
+    "zillennia:hulking": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "meadow",
+        "forest",
+        "archipelago",
+        "mountain",
+        "saidribee-nest",
+        "corn-dimension",
+        "icey-tundra",
+        "hell",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": []
+    },
+    "zillennia:infant": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "meadow",
+        "forest",
+        "archipelago",
+        "mountain",
+        "saidribee-nest",
+        "corn-dimension",
+        "icey-tundra",
+        "hell",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": []
+    },
+    "zillennia:lesser": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "meadow",
+        "forest",
+        "archipelago",
+        "mountain",
+        "saidribee-nest",
+        "corn-dimension",
+        "icey-tundra",
+        "hell",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": []
+    },
+    "zillennia:mature": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "meadow",
+        "forest",
+        "archipelago",
+        "mountain",
+        "saidribee-nest",
+        "corn-dimension",
+        "icey-tundra",
+        "hell",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": []
+    },
+    "zillennia:timeless": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "meadow",
+        "forest",
+        "archipelago",
+        "mountain",
+        "saidribee-nest",
+        "corn-dimension",
+        "icey-tundra",
+        "hell",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": []
+    },
+    "zillennia:transcendent": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "meadow",
+        "forest",
+        "archipelago",
+        "mountain",
+        "saidribee-nest",
+        "corn-dimension",
+        "icey-tundra",
+        "hell",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": []
+    },
+    "zillennia:unqualified": {
+      "allow": [
+        "dungeon",
+        "cave",
+        "early-flesh",
+        "meadow",
+        "forest",
+        "archipelago",
+        "mountain",
+        "saidribee-nest",
+        "corn-dimension",
+        "icey-tundra",
+        "hell",
+        "belly-of-the-beast",
+        "rlyeh",
+        "apollyonic"
+      ],
+      "deny": []
+    },
+    "eel": {
+      "allow": [
+        "archipelago"
+      ],
+      "deny": []
+    }
+  }
+}

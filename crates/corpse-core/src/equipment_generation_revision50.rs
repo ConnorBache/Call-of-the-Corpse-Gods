@@ -47,7 +47,7 @@ pub fn create_with_item_rules(kind: &str, rng: &mut GenerationRng, id: f64, revi
         _ => Err(format!("No Revision 50 permanent group {kind}")),
     }
 }
-fn make_amulet(effect: &str, id: f64, revision: f64) -> Result<Item, String> {
+pub(crate) fn make_amulet(effect: &str, id: f64, revision: f64) -> Result<Item, String> {
     use crate::revision50_amulet_effects::{Effect, make_amulet_for_revision};
     let projectile = match effect {
         "lightning" => Some(Effect::Lightning), "firebolt" => Some(Effect::Firebolt),

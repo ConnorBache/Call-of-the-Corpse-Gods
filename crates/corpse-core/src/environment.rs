@@ -153,16 +153,19 @@ pub fn refresh_fire_views(e: &mut EnvironmentalState) {
     }
 }
 pub fn blocks_sight(f: &Floor, i: usize) -> bool {
+    f.tiles[i] == "brush" || closed_door(f,i)
+}
+fn closed_door(f:&Floor,i:usize) -> bool {
     f.doors
         .as_ref()
         .and_then(|d| d.get(&i.to_string()))
         .is_some_and(|d| !d.open)
 }
 pub fn blocks_movement(f: &Floor, i: usize) -> bool {
-    blocks_sight(f, i) || f.grates.as_ref().is_some_and(|g| g.contains(&(i as f64)))
+    closed_door(f,i) || f.tiles[i] == "grate" || f.grates.as_ref().is_some_and(|g| g.contains(&(i as f64)))
 }
 pub fn gas_passable(f: &Floor, i: usize) -> bool {
-    f.tiles[i] != "wall" && !blocks_sight(f, i)
+    f.tiles[i] != "wall" && !closed_door(f,i)
 }
 pub fn open_door(f: &mut Floor, i: usize) -> bool {
     if let Some(d) = f.doors.as_mut().and_then(|m| m.get_mut(&i.to_string())) {
@@ -715,6 +718,13 @@ pub fn add_gas(
     }
     let depth_bits = f.depth.to_bits();
     let e = initialize(f)?;
+    deposit_initialized_gas(e,depth_bits,i,gas,amount,source);
+    f.dirty = true;
+    Ok(true)
+}
+/// Caller has checked gas, bounds, blockers and amount. An eruption prepares
+/// the V-cell environmental layers once, not once per cell of its cloud.
+fn deposit_initialized_gas(e:&mut EnvironmentalState,depth_bits:u64,i:usize,gas:&str,amount:f64,source:f64) {
     if matches!(gas, "hallucinogenic" | DEATH_GAS) {
         let n = e.fire.len();
         let view = if gas == DEATH_GAS { &mut e.death_gas } else { &mut e.hallucinogenic };
@@ -762,8 +772,6 @@ pub fn add_gas(
             _ => unreachable!(),
         }
     }
-    f.dirty = true;
-    Ok(true)
 }
 pub fn gas_present(e: &EnvironmentalState, i: usize) -> bool {
     if let Some(g) = e.gas_type.as_ref() {
@@ -817,6 +825,19 @@ pub fn tick_vents(f: &mut Floor) -> Result<Vec<usize>, String> {
             let v = &f.vents.as_ref().unwrap()[index];
             (v.at as usize, v.gas.clone())
         };
+        if let Some(spec) = f.rooms_hazard_state.as_ref().and_then(|s|s.vents.get(&at)).copied() {
+            if !GAS_TYPES.contains(&gas.as_str()) { return Err(format!("Unknown gas type: {gas}")); }
+            let cloud=crate::terrain_runtime::vent_cells(f,at,spec.radius);
+            let depth_bits=f.depth.to_bits();
+            let e=initialize(f)?;
+            for cell in cloud {
+                deposit_initialized_gas(e,depth_bits,cell,&gas,1000.,-1.);
+            }
+            f.vents.as_mut().unwrap()[index].countdown = f64::from(spec.period);
+            f.dirty = true;
+            cells.push(at);
+            continue;
+        }
         add_gas(f, at, &gas, 1000., -1.)?;
         let v = &mut f.vents.as_mut().unwrap()[index];
         v.amount = 1000f64.into();
@@ -969,7 +990,7 @@ fn ignite_owned(
             "brazier"
         } else if ichor {
             "ichor"
-        } else if tile == "grass" || tile == "tree" {
+        } else if matches!(tile.as_str(),"grass" | "tree" | "brush") {
             "plain"
         } else {
             "creature"
@@ -985,7 +1006,8 @@ fn ignite_owned(
     if owner == -2. {
         p.player[i] = 1.;
     }
-    if tile == "grass" || tile == "tree" {
+    if matches!(tile.as_str(),"grass" | "tree" | "brush") {
+        crate::terrain_runtime::clear_burned_brush_darkness(f,i);
         f.tiles[i] = "floor".into();
         crate::ichor::enqueue_opening_revision(f, i, revision);
     }
@@ -1048,7 +1070,7 @@ pub fn place_sparkle(r: &mut Run, x: f64, y: f64) -> Result<(), String> {
 fn cond(a: &crate::Actor, k: &str) -> f64 {
     a.conditions.get(k).copied().unwrap_or(0.)
 }
-fn fire_immune(r: &Run, a: &crate::Actor) -> bool {
+pub(crate) fn fire_immune(r: &Run, a: &crate::Actor) -> bool {
     crate::revision51_ichor_fire::immune(r.simulation_revision.value_or(29.), a)
         || crate::revision50_potions::fire_immune(a) || a.abilities
         .iter()
@@ -1287,6 +1309,7 @@ pub fn tick_environment_options_with_falls(
         crate::events::at(r,"E78","wave-ichor",crate::events::Stage::Special,&cells);
     }
     if !crate::dreamwalking::context_dream(r) {crate::ichor::tick_fish(r)?;}
+    crate::terrain_runtime::tick_brimstone(r)?;
     let leaf_sources = refresh_razorleaves(r, &ids);
     let vent_events = tick_vents(r.floor_mut().unwrap())?;
     for at in vent_events {
@@ -1426,7 +1449,8 @@ pub fn tick_environment_options_with_falls(
         if crate::engine::actor(r, id).unwrap().dead.value_or(false) {
             continue;
         }
-        let a = crate::engine::actor(r, id).unwrap().clone();
+        if crate::terrain_runtime::rooms_exposure(r,id).map_err(|e|e.to_string())? {continue;}
+        let Some(a) = crate::engine::actor(r,id).filter(|a| !a.dead.value_or(false)).cloned() else { continue; };
         let f = r.floor().unwrap();
         let i = a.y as usize * f.width() + a.x as usize;
         let e = f.environment.as_ref().unwrap();
@@ -1763,6 +1787,7 @@ pub fn creature_hazard_at(r: &Run, a: &crate::Actor, i: usize) -> bool {
     if wet && !is_flying_in(r, a) && !has("etill-drown") && !has("enemy:beast:aquatic") {
         return true;
     }
+    if f.tiles[i] == "lava" && !crate::terrain_runtime::lava_safe(r,a) || f.tiles[i] == "acid" { return true; }
     let env = f.environment.as_ref();
     let fire = env.is_some_and(|e| burns_on_contact(r, e, i))
         || (crate::terrain_runtime::enabled(r) && crate::terrain_runtime::hellfire_at(f,i))
@@ -2026,7 +2051,7 @@ fn explode_retained(
                     Some("explosive" | "hydrogen")
                 );
             let burning = e.fire_kind.as_ref().unwrap()[at].as_deref() == Some("plain")
-                || ["grass", "tree"].contains(&f.tiles[at].as_str())
+                || ["grass", "tree", "brush"].contains(&f.tiles[at].as_str())
                 || [&f.slime, &f.roots, &f.razorleaves]
                     .iter()
                     .any(|field| field.as_ref().is_some_and(|v| v[at] > 0.));
