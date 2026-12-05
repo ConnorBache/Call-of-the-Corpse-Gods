@@ -582,3 +582,35 @@ fn ichor_fire_markerless_journal_replays_old_spread_before_adopting_slow_cadence
     assert!(!burning(&decoded.run,23));
     export_twice(&initial,&decoded);
 }
+
+#[test]
+fn heart_energy_markerless_journal_finishes_old_commands_before_rounding() {
+    let mut initial = room();
+    initial.firebolt_travel_from = 0usize.into();
+    initial.player.energy = 0.;
+    let id = initial.next_id;
+    initial.next_id += 2.;
+    let heart = corpse_core::Item {
+        id, name: "Hemogoblin <heart>".into(), kind: "heart".into(), energy: 4.4.into(),
+        ..Default::default()
+    };
+    initial.inventory.extend([heart.clone(), corpse_core::Item { id: id + 1., ..heart }]);
+    let mut old = Core::new(initial).unwrap();
+    old.run.whole_heart_energy_from = Field::Missing;
+    let mut checkpoint: serde_json::Value =
+        serde_json::from_str(&session_store::encode(&old, Kind::Fixture).unwrap()).unwrap();
+    checkpoint["run"].as_object_mut().unwrap().remove("wholeHeartEnergyFrom");
+    let header = log::Header::for_metadata_revision(Some(52.)).unwrap();
+    let mut file = log::encode_initial(&checkpoint.to_string(), &header).unwrap();
+    let command = Command::Use { id };
+    assert!(old.dispatch(&command).unwrap().took_turn);
+    assert_eq!(old.run.player.energy, 4.4);
+    append(&mut file, vec![Operation::Command { command: command.clone(), after: Stamp::capture(&old) }], true);
+
+    let (mut continued, _, migrated) = super::super::incremental_store::decode_with_migration(&file.bytes).unwrap();
+    assert!(migrated);
+    assert_eq!(continued.run.whole_heart_energy_from, Field::Value(1));
+    assert_eq!(continued.run.player.energy, 4.4);
+    assert!(continued.dispatch(&Command::Use { id: id + 1. }).unwrap().took_turn);
+    assert_eq!(continued.run.player.energy, 8.4);
+}

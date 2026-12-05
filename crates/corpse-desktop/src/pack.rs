@@ -1999,7 +1999,7 @@ fn describe_item_with_offense(run: &Run, i: &Item, offense: f64) -> String {
             },
             stat_line,
             rewards.blessings,
-            i.energy.value_or(0.)
+            rewards.energy
         );
         if marked_heart(i) {
             text.push_str(&format!("\nBorge-marked sacrifice: offer this exact heart at the Borge altar on depth {}.", i.borge_depth.value_or(0.)));
@@ -2186,7 +2186,7 @@ fn titlecase(s: &str) -> String {
 fn supply_note(run:&Run,item:&Item)->String {
     if item.kind=="heart" {
         if corpse_core::loot_redesign::current(run) {
-            return format!("{} energy",item.energy.value_or(0.));
+            return format!("{} energy", inventory::effective_heart_rewards(run, item).energy);
         }
         let stat=if corpse_core::fast_mode::enabled(run) {
             bonuses(inventory::effective_heart_rewards(run,item).bonus.as_ref(),None)
@@ -2390,6 +2390,7 @@ mod tests {
     #[test]
     fn fast_heart_description_matches_awarded_rewards_without_mutating_item() {
         let mut r = run(); r.simulation_revision = 52.0.into(); r.fast_mode = true.into();
+        r.whole_heart_energy_from = 0usize.into();
         let i = Item { id: 9999., name: "Rat heart".into(), kind: "heart".into(), exp: 0.25.into(),
             energy: 3.5.into(), bonus: PartialStats { offense: 0.125.into(), defense: 0.25.into(),
                 accuracy: 0.375.into(), dodge: 0.625.into(), dr: 0.75.into(), perception: 1.125.into(),
@@ -2399,12 +2400,12 @@ mod tests {
         assert!(note.contains("+2 Max Energy") && note.contains("+2 Max HP"), "{note}");
         assert!(!note.contains("maxEnergy") && !note.contains("maxHp"), "{note}");
         for value in ["+0 Damage", "+0 HP", "+0 Accuracy", "+2 Dodge", "+2 Damage Reduction",
-            "+2 Perception", "+2 Max Energy", "+2 Max HP", "0.5 blessings · 3.5 energy"] {
+            "+2 Perception", "+2 Max Energy", "+2 Max HP", "0.5 blessings · 4 energy"] {
             assert!(text.contains(value), "missing {value}: {text}");
         }
         assert_eq!(i, before);
         r.fast_mode = Field::Missing;
-        assert!(describe_item(&r, &i).contains("0.25 blessings · 3.5 energy"));
+        assert!(describe_item(&r, &i).contains("0.25 blessings · 4 energy"));
     }
     fn gear(id: f64, name: &str) -> Item {
         equipment::make_equipment(name, id).unwrap()

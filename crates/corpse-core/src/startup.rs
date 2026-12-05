@@ -676,6 +676,7 @@ pub(crate) fn new_run_shell_revision_policy(seed: &str, mode: &str, dev: bool, r
         strong_power_potions_birth: crate::Field::Missing,
         apollyon_ending: crate::Field::Missing,
         execute_rules_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
+        whole_heart_energy_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
         beckoning_rules_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
         riptide_rally_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
         star_power_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },

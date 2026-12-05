@@ -1790,6 +1790,8 @@ pub struct Run {
     pub phantasmii_birth_shards: Field<bool>,
     #[serde(rename = "executeRulesFrom", default, skip_serializing_if = "Field::is_missing")]
     pub execute_rules_from: Field<usize>,
+    #[serde(rename = "wholeHeartEnergyFrom", default, skip_serializing_if = "Field::is_missing")]
+    pub whole_heart_energy_from: Field<usize>,
     #[serde(rename = "combatPackRulesFrom", default, skip_serializing_if = "Field::is_missing")]
     pub combat_pack_rules_from: Field<usize>,
     #[serde(rename = "soulStoneFrom", default, skip_serializing_if = "Field::is_missing")]

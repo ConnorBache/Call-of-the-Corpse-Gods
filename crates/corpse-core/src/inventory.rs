@@ -378,7 +378,7 @@ pub fn command(r: &mut Run, c: &Command) -> Result<Option<bool>, EngineError> {
                 if let Some(b) = rewards.bonus.as_ref() {
                     equipment::add_bonus(&mut r.player.stats, b);
                 }
-                let energy = r.player.energy + item.energy.value_or(0.0);
+                let energy = r.player.energy + rewards.energy;
                 r.player.energy = if r
                     .player
                     .abilities
@@ -389,7 +389,7 @@ pub fn command(r: &mut Run, c: &Command) -> Result<Option<bool>, EngineError> {
                 } else {
                     energy.min(combat::effective_stats(r, &r.player).max_energy)
                 };
-                crate::soul_stone::replenish(r, r.player.id, item.energy.value_or(0.));
+                crate::soul_stone::replenish(r, r.player.id, rewards.energy);
                 progression::award(r, rewards.blessings);
                 let creature = heart_creature_type(&item).unwrap_or("Unknown creature".into());
                 let s = r.run_stats.get_or_insert_with(|| RunStatistics {
@@ -665,7 +665,7 @@ mod water_tests {
     }
 }
 #[path = "heart_items.rs"]
-mod heart_items;
+pub(crate) mod heart_items;
 pub use heart_items::{dropped_heart, heart_for, heart_for_revision, effective_heart_rewards, HeartRewards};
 #[path = "item_magic.rs"]
 mod item_magic;

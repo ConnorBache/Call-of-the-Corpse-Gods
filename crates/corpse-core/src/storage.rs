@@ -180,6 +180,7 @@ pub fn validate(run: &Run) -> Result<()> {
     crate::ragelight_rules::validate(run).map_err(StorageError)?;
     crate::steam_rules::validate(run).map_err(StorageError)?;
     crate::execute_rules::validate(run).map_err(StorageError)?;
+    crate::inventory::heart_items::validate_energy_policy(run).map_err(StorageError)?;
     crate::combat_pack_rules::validate(run).map_err(StorageError)?;
     crate::loot_redesign::validate(run).map_err(StorageError)?;
     if !run.linear_amulet_damage_birth.is_missing() && !(run.linear_amulet_damage_birth == crate::Field::Value(true)

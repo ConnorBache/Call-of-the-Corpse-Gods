@@ -880,7 +880,7 @@ fn heart(r: &Run, a: &Actor) -> String {
             }
         }
     }
-    let energy = i.energy.value_or(0.);
+    let energy = corpse_core::inventory::effective_heart_rewards(r, &i).energy;
     let energy = if r.danger_hearts_birth.value_or(false) {
         energy.to_string()
     } else {
@@ -2727,11 +2727,13 @@ mod tests {
     fn danger_heart_preview_matches_live_drop() {
         let mut r = base();
         r.danger_hearts_birth = true.into();
+        r.simulation_revision = 52.0.into();
+        r.whole_heart_energy_from = 0usize.into();
         let actor = corpse_core::population::create_actor_revision(
             "hemogoblin", 51., 4., 3., false, 52.,
         ).unwrap();
         let text = heart(&r, &actor);
-        assert_eq!(text, "Heart: 1 blessing · 4.4 Energy");
+        assert_eq!(text, "Heart: 1 blessing · 4 Energy");
         let mut heartless = actor;
         heartless.heartless = true.into();
         assert_eq!(heart(&r, &heartless), "Heart: none");

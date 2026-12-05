@@ -52,7 +52,7 @@ impl Snapshot {
     pub fn value(&self) -> Result<Value> {
         let mut v = serde_json::to_value(&*self.state)?;
         let o = v.as_object_mut().unwrap();
-        for k in ["history", "replay", "hasteSnapshot", "logArchive", "runId", "replaySnapshotFrom", "fireboltTravelFrom", "amuletRulesFrom", "potionRulesFrom", "ringRulesFrom", "gasRulesFrom", "commandmentRulesFrom", "screamerRulesFrom", "avatarStarterPolicy", "emberRulesFrom", "ragelightRulesFrom", "balanceRulesFrom", "collapseRulesFrom", "bloodMistFireRulesFrom", "halfHereLockFrom", "halfHereEnergyFrom", "screamerRangeFrom", "steamRulesFrom", "soulStoneFrom","executeRulesFrom", "beckoningRulesFrom","riptideRallyFrom", "starPowerFrom", "dreamShardsFrom", "stoneSealFrom", "adjacentAttackSightFrom", "ichorFireRulesFrom", "futureFloorRulesFrom"] {
+        for k in ["history", "replay", "hasteSnapshot", "logArchive", "runId", "replaySnapshotFrom", "fireboltTravelFrom", "amuletRulesFrom", "potionRulesFrom", "ringRulesFrom", "gasRulesFrom", "commandmentRulesFrom", "screamerRulesFrom", "avatarStarterPolicy", "emberRulesFrom", "ragelightRulesFrom", "balanceRulesFrom", "collapseRulesFrom", "bloodMistFireRulesFrom", "halfHereLockFrom", "halfHereEnergyFrom", "screamerRangeFrom", "steamRulesFrom", "soulStoneFrom","executeRulesFrom","wholeHeartEnergyFrom", "beckoningRulesFrom","riptideRallyFrom", "starPowerFrom", "dreamShardsFrom", "stoneSealFrom", "adjacentAttackSightFrom", "ichorFireRulesFrom", "futureFloorRulesFrom"] {
             o.shift_remove(k);
         }
         if let Some(c) = self.cursor {
@@ -128,6 +128,7 @@ impl Snapshot {
         o.shift_remove("phantasmiiBirthShards");
         o.shift_remove("steamRulesFrom");
         o.shift_remove("executeRulesFrom");
+        o.shift_remove("wholeHeartEnergyFrom");
         o.shift_remove("soulStoneFrom");
         o.shift_remove("beckoningRulesFrom");
         o.shift_remove("riptideRallyFrom");
@@ -177,6 +178,7 @@ impl Snapshot {
         restored.phantasmii_blessings_from = run.phantasmii_blessings_from.clone();
         restored.phantasmii_birth_shards = run.phantasmii_birth_shards.clone();
         restored.execute_rules_from = run.execute_rules_from.clone();
+        restored.whole_heart_energy_from = run.whole_heart_energy_from.clone();
         restored.combat_pack_rules_from = run.combat_pack_rules_from.clone();
         restored.soul_stone_from = run.soul_stone_from.clone();
         restored.beckoning_rules_from = run.beckoning_rules_from.clone();
@@ -623,6 +625,7 @@ pub fn remember_future(run: &mut Run, history: &History) -> Result<()> {
     copy.phantasmii_blessings_from = Field::Missing;
     copy.phantasmii_birth_shards = Field::Missing;
     copy.execute_rules_from = Field::Missing;
+    copy.whole_heart_energy_from = Field::Missing;
     copy.combat_pack_rules_from = if crate::combat_pack_rules::current(run) { 0usize.into() } else { Field::Missing };
     copy.soul_stone_from = Field::Missing;
     copy.beckoning_rules_from = Field::Missing;
@@ -688,6 +691,7 @@ fn commit_future41(run:&mut Run, history:&mut History, mut restored:Run, next_hi
     restored.phantasmii_blessings_from=run.phantasmii_blessings_from.clone();
     restored.phantasmii_birth_shards=run.phantasmii_birth_shards.clone();
     restored.execute_rules_from=run.execute_rules_from.clone();
+    restored.whole_heart_energy_from = run.whole_heart_energy_from.clone();
     restored.combat_pack_rules_from=run.combat_pack_rules_from.clone();
     restored.soul_stone_from=run.soul_stone_from.clone();
     restored.beckoning_rules_from=run.beckoning_rules_from.clone();
@@ -747,6 +751,7 @@ pub fn restore_future(run: &mut Run, history: &mut History) -> Result<bool> {
         restored.phantasmii_blessings_from = run.phantasmii_blessings_from.clone();
         restored.phantasmii_birth_shards = run.phantasmii_birth_shards.clone();
         restored.execute_rules_from = run.execute_rules_from.clone();
+        restored.whole_heart_energy_from = run.whole_heart_energy_from.clone();
         restored.combat_pack_rules_from = run.combat_pack_rules_from.clone();
         restored.soul_stone_from = run.soul_stone_from.clone();
         restored.beckoning_rules_from = run.beckoning_rules_from.clone();
@@ -922,7 +927,7 @@ fn snapshot_header(snapshot: &Snapshot, mask_dream_floors: bool) -> Run {
 fn inverse_header(snapshot: &Snapshot, mask_dream_floors: bool) -> Result<Value> {
     let _timing = crate::timing::span("history.journal_header");
     let mut value = serde_json::to_value(snapshot_header(snapshot, mask_dream_floors))?;
-    for key in ["history", "replay", "hasteSnapshot", "logArchive", "runId", "replaySnapshotFrom", "fireboltTravelFrom", "amuletRulesFrom", "potionRulesFrom", "ringRulesFrom", "gasRulesFrom", "commandmentRulesFrom", "screamerRulesFrom", "avatarStarterPolicy", "emberRulesFrom", "ragelightRulesFrom", "balanceRulesFrom", "collapseRulesFrom", "bloodMistFireRulesFrom", "halfHereLockFrom", "halfHereEnergyFrom", "screamerRangeFrom", "steamRulesFrom", "soulStoneFrom","executeRulesFrom", "beckoningRulesFrom","riptideRallyFrom", "starPowerFrom", "dreamShardsFrom", "stoneSealFrom", "adjacentAttackSightFrom", "ichorFireRulesFrom", "futureFloorRulesFrom"] {
+    for key in ["history", "replay", "hasteSnapshot", "logArchive", "runId", "replaySnapshotFrom", "fireboltTravelFrom", "amuletRulesFrom", "potionRulesFrom", "ringRulesFrom", "gasRulesFrom", "commandmentRulesFrom", "screamerRulesFrom", "avatarStarterPolicy", "emberRulesFrom", "ragelightRulesFrom", "balanceRulesFrom", "collapseRulesFrom", "bloodMistFireRulesFrom", "halfHereLockFrom", "halfHereEnergyFrom", "screamerRangeFrom", "steamRulesFrom", "soulStoneFrom","executeRulesFrom","wholeHeartEnergyFrom", "beckoningRulesFrom","riptideRallyFrom", "starPowerFrom", "dreamShardsFrom", "stoneSealFrom", "adjacentAttackSightFrom", "ichorFireRulesFrom", "futureFloorRulesFrom"] {
         value.as_object_mut().unwrap().shift_remove(key);
     }
     Ok(value)
@@ -1194,6 +1199,7 @@ pub struct Engine {
 impl Engine {
     /// O(world validation + history import); replay provenance checks/addition O(1).
     pub fn new(mut run: Run) -> Result<Self> {
+        crate::inventory::heart_items::admit_whole_energy(&mut run).map_err(StorageError)?;
         crate::balance_rules::admit_current(&mut run).map_err(StorageError)?;
         crate::combat_pack_rules::admit(&mut run).map_err(StorageError)?;
         crate::finale::admit_current(&mut run).map_err(StorageError)?;

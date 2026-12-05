@@ -2903,3 +2903,12 @@ gameplay RNG is consumed by cyclic emissions or cloud expiry.
 
 See [the native floor generation ledger](rooms-first-native-generation.md) for
 per-stage bounds, deterministic search limits, and the legacy compatibility path.
+
+### Whole-number heart energy
+
+The heart preview and consumption share an O(1) reward calculation. Round the
+per-heart energy to the nearest integer (halves up), then apply the Epidite's
+2× multiplier if blessed. Soul Stone uses the same amount; existing energy
+caps and non-heart sources are unchanged. Raw item values and stack identity
+are unchanged. Live saves adopt at the next replay command index; replay
+checks that boundary in O(1) per command, with one extra optional scalar.

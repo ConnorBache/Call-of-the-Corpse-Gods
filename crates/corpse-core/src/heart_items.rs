@@ -5,6 +5,7 @@ use crate::{engine::EngineError, model::*};
 #[derive(Debug, Clone, PartialEq)]
 pub struct HeartRewards {
     pub blessings: f64,
+    pub energy: f64,
     pub bonus: Option<PartialStats>,
 }
 pub fn effective_heart_rewards(run: &Run, item: &Item) -> HeartRewards {
@@ -22,7 +23,49 @@ pub fn effective_heart_rewards(run: &Run, item: &Item) -> HeartRewards {
             max_energy: scale(&b.max_energy), max_hp: scale(&b.max_hp),
         }
     });
-    HeartRewards { blessings: item.exp.value_or(0.) * multiplier, bonus }
+    let energy = item.energy.value_or(0.);
+    let energy = if item.kind == "heart" && whole_energy_current(run) {
+        // Preserve the Epidite's exact 2× bonus while keeping the raw item/stack
+        // data unchanged, including for hearts saved before this rule.
+        let scale = if item.blessed.value_or(false) { 2. } else { 1. };
+        (energy / scale).round() * scale
+    } else {
+        energy
+    };
+    HeartRewards { blessings: item.exp.value_or(0.) * multiplier, energy, bonus }
+}
+
+/// A missing boundary preserves the behavior of legacy replay and journal commands.
+fn whole_energy_current(run: &Run) -> bool {
+    run.simulation_revision.value_or(29.) >= 52.
+        && run.whole_heart_energy_from.as_ref().is_some()
+}
+
+pub(crate) fn validate_energy_policy(run: &Run) -> Result<(), String> {
+    if !run.whole_heart_energy_from.is_missing()
+        && (run.simulation_revision.value_or(29.) < 52.
+            || !run.whole_heart_energy_from.as_ref().is_some_and(|&n| n <= run.replay.len()))
+    {
+        return Err("Invalid whole heart energy command boundary".into());
+    }
+    Ok(())
+}
+
+pub(crate) fn admit_whole_energy(run: &mut Run) -> Result<(), String> {
+    validate_energy_policy(run)?;
+    if run.simulation_revision.value_or(29.) >= 52. && run.whole_heart_energy_from.is_missing() {
+        run.whole_heart_energy_from = run.replay.len().into();
+    }
+    Ok(())
+}
+
+pub(crate) fn apply_energy_replay_policy(run: &mut Run, from: &Field<usize>, cursor: usize) {
+    if run.simulation_revision.value_or(29.) < 52. { return; }
+    if from.as_ref() == Some(&cursor) {
+        run.whole_heart_energy_from = cursor.into();
+    } else if cursor == 0 {
+        run.whole_heart_energy_from = Field::Missing;
+    }
 }
 fn original(s: &str) -> &str {
     s.strip_prefix("Mercuria’s ")
@@ -291,6 +334,7 @@ mod fast_reward_tests {
     fn room(fast: bool) -> Run {
         let mut r: Run = serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
         r.simulation_revision = 52.0.into();
+        r.whole_heart_energy_from = 0usize.into();
         r.fast_mode = if fast { true.into() } else { Field::Missing };
         r.player.abilities.clear(); r.player.active.clear(); r.player.conditions.clear();
         r.inventory.clear(); r.offers.clear(); r.exp = 0.; r.player.energy = 0.;
@@ -333,7 +377,7 @@ mod fast_reward_tests {
         r.inventory.push(i.clone());
         assert_eq!(crate::inventory::command(&mut r, &Command::Use { id: i.id }).unwrap(), Some(true));
         let mut expected = base; crate::equipment::add_bonus(&mut expected, effective_heart_rewards(&r, &i).bonus.as_ref().unwrap());
-        assert_eq!(r.player.stats, expected); assert_eq!(r.exp, 0.5); assert_eq!(r.player.energy, 3.5);
+        assert_eq!(r.player.stats, expected); assert_eq!(r.exp, 0.5); assert_eq!(r.player.energy, 4.);
         assert_eq!(r.player.adaptive_hearts.as_ref().unwrap().get("Rat"), Some(&1.));
         assert_eq!(r.run_stats.as_ref().unwrap().hearts_eaten.get("Rat"), Some(&1.));
         assert_eq!(r.inventory[0].bonus, i.bonus); assert_eq!(r.inventory[0].exp, i.exp);
@@ -343,7 +387,7 @@ mod fast_reward_tests {
         let mut loaded: Run = serde_json::from_str(&raw).unwrap();
         assert_eq!(loaded, r);
         crate::inventory::command(&mut loaded, &Command::Use { id: i.id }).unwrap();
-        assert_eq!(loaded.exp, 1.); assert_eq!(loaded.player.energy, 7.);
+        assert_eq!(loaded.exp, 1.); assert_eq!(loaded.player.energy, 8.);
         assert_eq!(loaded.player.stats.dodge, r.player.stats.dodge + 2.);
         assert_eq!(loaded.run_stats.as_ref().unwrap().hearts_eaten.get("Rat"), Some(&2.));
     }
@@ -364,19 +408,57 @@ mod fast_reward_tests {
         r.inventory.push(i.clone());
         crate::inventory::command(&mut r, &Command::Use { id: i.id }).unwrap();
         assert_eq!(r.player.stats.offense, 8.); assert_eq!(r.player.stats.defense, 4.);
-        assert_eq!(r.player.energy, 7.);
+        assert_eq!(r.player.energy, 8.);
         assert_eq!(r.inventory[0].bonus, blessed.bonus);
     }
     #[test]
-    fn normal_consumption_preserves_existing_rounding_and_save_shape() {
+    fn normal_consumption_rounds_energy_without_changing_stat_rewards() {
         let mut r = room(false); let i = heart(); let mut expected = r.player.stats.clone();
         crate::equipment::add_bonus(&mut expected, i.bonus.as_ref().unwrap());
         r.inventory.push(i.clone());
         crate::inventory::command(&mut r, &Command::Use { id: i.id }).unwrap();
-        assert_eq!(r.player.stats, expected); assert_eq!(r.exp, 0.25); assert_eq!(r.player.energy, 3.5);
+        assert_eq!(r.player.stats, expected); assert_eq!(r.exp, 0.25); assert_eq!(r.player.energy, 4.);
         let raw = crate::storage::serialize(&r).unwrap(); assert!(!raw.contains("fastMode"));
         let loaded: Run = serde_json::from_str(&raw).unwrap(); assert_eq!(loaded, r);
     }
+    #[test]
+    fn continuing_an_old_save_rounds_existing_hearts_without_rewriting_replay() {
+        use crate::{replay::{ReplayRecord, ReplaySession}, temporal::Engine};
+        let mut initial = room(false);
+        initial.actors_at_mut(initial.depth).clear();
+        initial.whole_heart_energy_from = Field::Missing;
+        let mut i = heart();
+        i.id = initial.next_id;
+        i.energy = 4.4.into();
+        i.exp = Field::Missing;
+        i.bonus = Field::Missing;
+        i.quantity = Field::Missing;
+        let second = Item { id: i.id + 1., ..i.clone() };
+        initial.next_id += 2.;
+        initial.inventory.extend([i.clone(), second]);
+        let cmd = Command::Use { id: i.id };
+        let mut old = Engine::new_for_replay(initial.clone()).unwrap();
+        assert!(old.dispatch(&cmd).unwrap().took_turn);
+        assert_eq!(old.run.player.energy, 4.4);
+        let original_record = ReplayRecord::from_run(&old.run);
+        assert!(original_record.whole_heart_energy_from.is_missing());
+        let mut legacy_replay = ReplaySession::from_initial(initial.clone(), original_record).unwrap();
+        assert!(legacy_replay.step().unwrap());
+        assert_eq!(legacy_replay.engine.run.player.energy, 4.4);
+
+        let mut continued = Engine::load(&old.save().unwrap()).unwrap();
+        assert_eq!(continued.run.whole_heart_energy_from, 1usize.into());
+        assert_eq!(continued.run.inventory[0].energy, i.energy);
+        assert!(continued.dispatch(&Command::Use { id: i.id + 1. }).unwrap().took_turn);
+        assert_eq!(continued.run.player.energy, 8.4);
+
+        let mut replay = ReplaySession::from_initial(initial, ReplayRecord::from_run(&continued.run)).unwrap();
+        assert!(replay.step().unwrap());
+        assert_eq!(replay.engine.run.player.energy, 4.4);
+        assert!(replay.step().unwrap());
+        assert_eq!(replay.engine.run.player.energy, continued.run.player.energy);
+    }
+
     #[test]
     fn compressed_rewards_halve_fast_blessings_but_keep_stat_multiplier() {
         let mut r = room(true); let i = heart();
@@ -485,7 +567,7 @@ mod danger_heart_tests {
         r.inventory.push(item);
         assert_eq!(crate::inventory::command(&mut r, &crate::Command::Use { id }).unwrap(), Some(true));
         assert_eq!(r.run_stats.as_ref().unwrap().blessings_received, blessings + exp);
-        assert_eq!(r.player.energy, energy.min(crate::combat::effective_stats(&r, &r.player).max_energy));
+        assert_eq!(r.player.energy, energy.round().min(crate::combat::effective_stats(&r, &r.player).max_energy));
         assert_eq!(r.player.stats, hp_stats);
         assert_eq!(r.exp, exp);
         assert!(r.run_stats.as_ref().unwrap().blessings_complete);
