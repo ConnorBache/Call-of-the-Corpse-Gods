@@ -20,7 +20,8 @@ pub fn roster_for_run(r:&Run)->&'static [&'static str] {
 }
 pub fn roster(current:bool)->&'static [&'static str] {if current {&CURRENT_ORDINARY} else {&ORDINARY}}
 pub const FIRE_IMMUNITY:&str="r50FireImmunity";
-pub fn new_effect(effect:&str)->bool {ORDINARY[11..].contains(&effect)}
+pub const FLOODS: &str = "floods";
+pub fn new_effect(effect:&str)->bool {effect==FLOODS || ORDINARY[11..].contains(&effect)}
 pub fn condition_key(key:&str)->bool {matches!(key,FIRE_IMMUNITY|"r50FireImmunityFresh")}
 pub fn fire_immune(a:&Actor)->bool {engine::condition(a,FIRE_IMMUNITY)>0.}
 #[derive(Clone,Debug,PartialEq,Serialize,Deserialize)]
@@ -252,6 +253,16 @@ pub fn apply(r:&mut Run,effect:&str,target:Option<f64>,x:f64,y:f64,strength:f64,
         "cleansing"=>{if let Some(id)=target {cleanse(r,id)}},
         "fire immunity"=>{if let Some(id)=target {crate::potions::timed_status(r,id,FIRE_IMMUNITY,20.*strength,fresh);}},
         "darkness"=>darkness(r,x,y,strength),
+        FLOODS=>{
+            if r.simulation_revision.value_or(29.)<52. {
+                return Err(EngineError("Potion of Floods requires revision 52.".into()));
+            }
+            let f=r.floor().ok_or_else(||EngineError("Missing potion impact floor.".into()))?;
+            let w=f.width();
+            let cells:Vec<_>=square(f,x,y,2).into_iter().filter(|&at|
+                ((at%w) as f64-x).powi(2)+((at/w) as f64-y).powi(2)<=4.).collect();
+            crate::revision50_control_amulets::flood_potion_terrain(r,&cells);
+        },
         "flooding"=>{
             let cells:Vec<_>=square(r.floor().unwrap(),x,y,1).into_iter().filter(|&at|crate::revision50_control_amulets::can_replace_terrain(r,at)).collect();
             for &at in &cells {crate::revision50_wave_teleport::quench(r.floor_mut().unwrap(),at);}

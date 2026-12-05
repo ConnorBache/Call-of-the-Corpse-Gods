@@ -4,7 +4,12 @@ use crate::{combat::integer_stat, model::*, rng::GenerationRng};
 #[path = "equipment_generation_revision50.rs"]
 mod revision50;
 pub(crate) use revision50::make_amulet as make_selected_amulet;
-pub(crate) fn live_ring_effects() -> &'static [&'static str] { &revision50::CURRENT_RINGS }
+/// New Rooms First drops omit Flight. Keep the original pool for legacy
+/// worlds and replays, including Flight Rings players already own there.
+pub(crate) const ROOMS_FIRST_RING_EFFECTS: &[&str] = &[
+    "stealth", "light", "regeneration", "vampirism", "reaping", "willpower",
+    "protection", "slaying", "swimming",
+];
 #[path = "equipment_generation_revision51.rs"]
 mod revision51;
 const STATS: [&str; 8] = [
