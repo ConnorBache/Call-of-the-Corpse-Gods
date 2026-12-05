@@ -1,0 +1,156 @@
+name: Build R52 Collapse and Terrain release package
+on:
+  push:
+    branches:
+      - release-publishing/r52-dec05-collapse
+    paths:
+      - .github/workflows/publish-r52-dec05-collapse.yml
+      - release-staging/r52-windows/**
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: r52-dec05-collapse-windows-release
+  cancel-in-progress: true
+jobs:
+  build:
+    if: github.repository == 'ConnorBache/Call-of-the-Corpse-Gods' && github.ref == 'refs/heads/release-publishing/r52-dec05-collapse'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: release-staging/r52-windows
+          path: publication
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: 610e66438726123d3bab4394e9f6e4c24a04fe5e
+          path: game-source
+      - name: Install Linux SDL test library
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libsdl2-dev python3.12-venv
+      - name: Pin Linux rooms-first solver to the shipping versions and generate witnesses
+        run: |
+          python3.12 -m venv "$RUNNER_TEMP/rooms-python"
+          "$RUNNER_TEMP/rooms-python/bin/python" -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: --require-hashes -r publication/release-staging/r52-windows/rooms-first-linux-requirements.txt
+          echo "$RUNNER_TEMP/rooms-python/bin" >> "$GITHUB_PATH"
+          export PATH="$RUNNER_TEMP/rooms-python/bin:$PATH"
+          mkdir -p "$RUNNER_TEMP/corpse-r52-release"
+          python publication/release-staging/r52-windows/rooms-first-witness.py "$RUNNER_TEMP/rooms-python/bin/python" game-source/rooms-first/game_bridge/generate.py "$RUNNER_TEMP/corpse-r52-release/rooms-first-linux.json"
+      - name: Build, test, and verify package
+        env:
+          CORPSE_ROOMS_FIRST_SCRIPT: ${{ github.workspace }}/game-source/rooms-first/game_bridge/generate.py
+          CORPSE_ROOMS_FIRST_PYTHON: ${{ runner.temp }}/rooms-python/bin/python
+        run: bash publication/release-staging/r52-windows/build-and-publish-r52-dec05-collapse.sh build
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r52-dec05-collapse-base-package
+          path: ${{ runner.temp }}/corpse-r52-release/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+  windows-smoke:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: release-staging/r52-windows
+          path: publication
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          ref: 610e66438726123d3bab4394e9f6e4c24a04fe5e
+          path: game-source
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r52-dec05-collapse-base-package
+          path: ${{ runner.temp }}/base
+      - name: Include isolated version-locked interpreter and generator in the Windows package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git -C game-source rev-parse HEAD) -cne '610e66438726123d3bab4394e9f6e4c24a04fe5e' -or (git -C game-source rev-parse 'HEAD^{tree}') -cne '33e5a6f62636bdf2614ff69eaa311f1294dcb185') { throw 'Unexpected generator source checkout' }
+          $base = Join-Path $env:RUNNER_TEMP 'base'
+          $shipping = Join-Path $env:RUNNER_TEMP 'corpse-r52-release'
+          $private = Join-Path $env:RUNNER_TEMP 'rooms-python'
+          $archive = Join-Path $shipping 'Call-of-the-Corpse-Gods-R52-Collapse-Windows-x64.zip'
+          $assetInput = Join-Path $base 'Call-of-the-Corpse-Gods-R52-Collapse-Windows-x64.zip'
+          if ((Get-FileHash $assetInput).Hash -ine ((Get-Content (Join-Path $base 'SHA256SUMS.txt') -Raw).Split(' ')[0])) { throw 'Unexpected native input ZIP hash' }
+          New-Item -ItemType Directory $shipping | Out-Null
+          python publication/release-staging/r52-windows/stage-rooms-python.py $private
+          if ($LASTEXITCODE -ne 0) { throw 'Private runtime installation failed' }
+          python publication/release-staging/r52-windows/bundle-rooms-first.py $assetInput game-source $private $archive
+          if ($LASTEXITCODE -ne 0) { throw 'Generator package assembly failed' }
+          if ((Get-FileHash $archive).Hash -ine ((Get-Content (Join-Path $shipping 'SHA256SUMS.txt') -Raw).Split(' ')[0])) { throw 'Unexpected final ZIP checksum' }
+          Expand-Archive -LiteralPath $archive -DestinationPath (Join-Path $env:RUNNER_TEMP 'game')
+      - name: Require identical cross-platform dungeon witnesses and play the packaged native game
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $game = Join-Path $env:RUNNER_TEMP 'game'
+          $winWitness = Join-Path $env:RUNNER_TEMP 'rooms-first-windows.json'
+          python publication/release-staging/r52-windows/rooms-first-witness.py (Join-Path $game 'rooms-first/python/python.exe') (Join-Path $game 'rooms-first/game_bridge/generate.py') $winWitness
+          if ($LASTEXITCODE -ne 0) { throw 'Windows sidecar witness generation failed' }
+          $hostWitness = Join-Path $env:RUNNER_TEMP 'base/rooms-first-linux.json'
+          if ((Get-FileHash $winWitness).Hash -ine (Get-FileHash $hostWitness).Hash) {
+            Get-Content $hostWitness
+            Get-Content $winWitness
+            throw 'The packaged Windows generator and pinned Linux generator disagreed'
+          }
+          publication/release-staging/r52-windows/rooms-first-smoke.ps1 -Game $game -Evidence (Join-Path $env:RUNNER_TEMP 'evidence') -GeneratorKey 'roomsFirstNativeBirth' -GeneratorValue 'True'
+          publication/release-staging/r52-windows/rooms-first-smoke.ps1 -Game $game -Evidence (Join-Path $env:RUNNER_TEMP 'evidence/paralysis') -GeneratorKey 'roomsFirstNativeBirth' -GeneratorValue 'True' -ParalysisFixture (Join-Path $env:RUNNER_TEMP 'base/paralysis-fixture.json') -Expected (Join-Path $env:RUNNER_TEMP 'base/paralysis-expected.json')
+          'Actual packaged Windows title and new descent verified. Four cross-platform rooms-first witnesses matched.' >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r52-dec05-collapse-package
+          path: ${{ runner.temp }}/corpse-r52-release/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: failure()
+        with:
+          name: r52-dec05-collapse-windows-diagnostics
+          path: |
+            ${{ runner.temp }}/evidence/*.png
+            ${{ runner.temp }}/evidence/windows-game-*.txt
+          if-no-files-found: warn
+          retention-days: 3
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r52-dec05-collapse-native-windows-captures
+          path: |
+            ${{ runner.temp }}/evidence/*.png
+            ${{ runner.temp }}/evidence/windows-smoke.json
+            ${{ runner.temp }}/evidence/paralysis/*.png
+            ${{ runner.temp }}/evidence/paralysis/windows-smoke.json
+          if-no-files-found: error
+          retention-days: 14
+  publish:
+    needs: windows-smoke
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: release-staging/r52-windows
+          path: publication
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: r52-dec05-collapse-package
+          path: ${{ runner.temp }}/corpse-r52-release
+      - name: Verify uploaded bytes and publish the verified GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash publication/release-staging/r52-windows/build-and-publish-r52-dec05-collapse.sh publish
+

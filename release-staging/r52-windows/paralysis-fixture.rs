@@ -1,5 +1,5 @@
 // Create disposable test data in CI. This file is never in the player archive.
-use corpse_core::{Command, Field, engine, environment, portals, startup, storage};
+use corpse_core::{Command, Field, GasVent, engine, environment, portals, startup, terrain_runtime::RoomsVent};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let destination = std::env::args().nth(2).ok_or("missing fixture output")?;
     let mut r = startup::create_avatar_run_rooms_first_native("0-1-2:4")?;
@@ -10,7 +10,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let i = y * w + x;
     assert!(x + 1 < w);
     r.player.conditions.clear();
-    r.player.conditions.insert("paralyzed".into(), 5.);
     r.player.abilities.clear();
     r.player.active.clear();
     r.actors_at_mut(r.depth).clear();
@@ -19,12 +18,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     f.tiles[i + 1] = "floor".into();
     f.fungal_roots = Field::Missing;
     f.environment = Field::Missing;
-    assert!(environment::add_gas(f, i, "paralysis", 3., -1.)?);
-    let saved = storage::serialize(&r)?;
-    assert!(corpse_core::temporal::Engine::load(&saved).is_ok(), "fixture must reload as a genuine run");
-    std::fs::write(destination, saved)?;
+    f.vents=vec![GasVent {at:i as f64,gas:"paralysis".into(),countdown:1.,
+        phase:"waiting".into(),..Default::default()}].into();
+    let state=f.rooms_hazard_state.get_or_insert_with(Default::default);
+    state.vents.clear();
+    state.vent_clouds.clear();
+    state.vents.insert(i,RoomsVent {radius:4,period:10,cyclic:true});
+    let mut runtime=corpse_core::temporal::Engine::new(r)?;
+    assert!(runtime.dispatch(&Command::Wait)?.took_turn);
+    assert!(engine::condition(&runtime.run.player,"paralyzed")>0.);
+    assert_eq!(environment::gas_kind_at_tile(runtime.run.floor().unwrap(),i),Some("paralysis"));
+    let saved=runtime.save()?;
+    let mut r=corpse_core::temporal::Engine::load(&saved)?.run;
+    std::fs::write(destination,saved)?;
     let initial = r.tick;
-    for _ in 0..40 {
+    for _ in 0..100 {
         let f = r.floor().unwrap();
         let at = portals::cell(f, r.player.x, r.player.y).unwrap();
         let gas = environment::gas_kind_at_tile(f, at);
@@ -39,5 +47,5 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         assert!(engine::dispatch(&mut r, &Command::Wait)?.took_turn);
     }
-    Err("The fixture did not recover within forty turns".into())
+    Err("The fixture did not recover within one hundred turns".into())
 }
