@@ -30,6 +30,9 @@ public static class CorpseWin {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hwnd, out Rect rect);
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hwnd, ref Point p);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr info);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr info);
 }
 '@
 
@@ -65,7 +68,9 @@ function Capture-Client($hwnd, $path) {
 }
 
 $start = [System.Diagnostics.ProcessStartInfo]::new($exe)
-$start.UseShellExecute = $true
+$start.UseShellExecute = $false
+$start.RedirectStandardOutput = $true
+$start.RedirectStandardError = $true
 $start.WorkingDirectory = $Game
 # Explicit seed/save and profile; no developer tools or existing save in use.
 foreach ($arg in @('--seed','0-1-2:4','--save',$save,'--profile',$profile,'--appearance',$appearance,'--replay-dir',$replays)) {
@@ -79,6 +84,8 @@ try {
 } finally {
     $env:Path = $priorPath
 }
+$outTask = $process.StandardOutput.ReadToEndAsync()
+$errTask = $process.StandardError.ReadToEndAsync()
 try {
     $end = [DateTime]::UtcNow.AddSeconds(40)
     do {
@@ -93,14 +100,33 @@ try {
     [void][CorpseWin]::SetForegroundWindow($hwnd)
     Start-Sleep -Milliseconds 500
     Capture-Client $hwnd (Join-Path $Evidence 'Windows main menu.png')
-    $shell.SendKeys('{ENTER}')
-    $end = [DateTime]::UtcNow.AddSeconds(180)
+    # Click the actual Descend button inside the shared 1280x800 title canvas.
+    # Use screen coordinates and physical mouse down/up, not WScript SendKeys.
+    $client = [CorpseWin+Rect]::new()
+    $origin = [CorpseWin+Point]::new()
+    if (![CorpseWin]::GetClientRect($hwnd,[ref]$client) -or ![CorpseWin]::ClientToScreen($hwnd,[ref]$origin)) {
+      throw 'Could not locate Descend button'
+    }
+    $scale = [Math]::Min(($client.Right-$client.Left)/1280.0,($client.Bottom-$client.Top)/800.0)
+    $clickX = $origin.X + [int](($client.Right-$client.Left - 1280*$scale)/2 + 894*$scale)
+    $clickY = $origin.Y + [int](($client.Bottom-$client.Top - 800*$scale)/2 + 685*$scale)
+    if (![CorpseWin]::SetCursorPos($clickX,$clickY)) { throw 'Could not point to Descend' }
+    Start-Sleep -Milliseconds 120
+    [CorpseWin]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 120
+    [CorpseWin]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 600
+    Capture-Client $hwnd (Join-Path $Evidence 'Windows after pressing Descend.png')
+    $end = [DateTime]::UtcNow.AddSeconds(110)
     do {
       Start-Sleep -Milliseconds 400
       $process.Refresh()
       if ($process.HasExited) { throw "Game exited before generating the new run: $($process.ExitCode)" }
     } until ((Test-Path $save) -or ([DateTime]::UtcNow -ge $end))
-    if (!(Test-Path $save)) { throw 'No autosave after starting a real game from the title' }
+    if (!(Test-Path $save)) {
+      Capture-Client $hwnd (Join-Path $Evidence 'Windows failed descent.png')
+      throw 'No autosave after clicking Descend in the real packaged game'
+    }
     $saveReader = Join-Path $PSScriptRoot 'read-native-smoke-save.py'
     $savedJson = python $saveReader $save
     if ($LASTEXITCODE -ne 0) { throw 'Could not verify generated native save' }
@@ -116,7 +142,11 @@ try {
     Capture-Client $hwnd $gameCapture
     if ((Get-FileHash $menuCapture).Hash -eq (Get-FileHash $gameCapture).Hash) { throw 'Gameplay screenshot did not differ from the title' }
     $initialTick = [int]$saved.tick
-    $shell.SendKeys('.')
+    [void][CorpseWin]::SetForegroundWindow($hwnd)
+    if ([CorpseWin]::GetForegroundWindow() -ne $hwnd) { throw 'Game lost foreground focus before Wait' }
+    [CorpseWin]::keybd_event(190,52,0,[UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 120
+    [CorpseWin]::keybd_event(190,52,2,[UIntPtr]::Zero)
     $end = [DateTime]::UtcNow.AddSeconds(12)
     do {
       Start-Sleep -Milliseconds 350
@@ -131,5 +161,11 @@ try {
     if (!$process.HasExited) {
       if (!$process.CloseMainWindow() -or !$process.WaitForExit(3500)) { $process.Kill() }
     }
+    $out = $outTask.GetAwaiter().GetResult()
+    $err = $errTask.GetAwaiter().GetResult()
+    $out | Set-Content -Encoding utf8 (Join-Path $Evidence 'windows-game-stdout.txt')
+    $err | Set-Content -Encoding utf8 (Join-Path $Evidence 'windows-game-stderr.txt')
+    if ($out) { Write-Host $out }
+    if ($err) { Write-Host $err }
     $process.Dispose()
 }

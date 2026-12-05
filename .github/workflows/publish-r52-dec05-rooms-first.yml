@@ -113,6 +113,15 @@ jobs:
           retention-days: 3
           compression-level: 0
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: failure()
+        with:
+          name: r52-dec05-rooms-first-windows-diagnostics
+          path: |
+            ${{ runner.temp }}/evidence/*.png
+            ${{ runner.temp }}/evidence/windows-game-*.txt
+          if-no-files-found: warn
+          retention-days: 3
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: r52-dec05-rooms-first-native-windows-captures
           path: |
