@@ -5,6 +5,7 @@ use crate::appearance_profile::Profile;
 /// The two logical text sizes shared by the gameplay HUD and its panels.
 pub const GAME_UI_TEXT_SIZE: u16 = 11;
 pub const GAME_UI_SMALL_TEXT_SIZE: u16 = 9;
+pub const WARNING_TITLE_SIZE: u16 = GAME_UI_TEXT_SIZE;
 
 pub fn gameplay_font_size(requested: u16) -> u16 {
     if requested < GAME_UI_TEXT_SIZE { GAME_UI_SMALL_TEXT_SIZE } else { GAME_UI_TEXT_SIZE }

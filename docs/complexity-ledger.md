@@ -2879,3 +2879,22 @@ Stair palette reference: [Brogue CE's tile catalog and color definitions](https:
 Brogue CE uses the same item-color foreground and stair-specific background for
 ordinary up/down stairs. The native game retains its own glyphs and the
 separate blue Flesh Entrance.
+
+### Rooms First vent cycle
+
+Generated vents in runs born under the cyclic-vent policy emit only Caustic or
+Paralysis gas. They snapshot a radius-bounded orthogonal footprint (respecting
+closed doors, with transparent grates) at the pulse, hold it for
+`ceil(period/2)` environment turns, then clear only their own gas. Periods
+remain 10–30 turns. Ordinary gas is simulated unchanged and takes priority in
+an overlapping cell; other vent footprints also survive one vent's expiry.
+Historical saves/replays without the birth flag keep ordinary vent diffusion.
+
+Every environment turn, checking M vents and C active footprints costs
+O(M log M) map lookups, plus O(P B log B) for P pulses and B searched/retained
+tiles per pulse, including footprint route lookups (radius at most 12 in a
+79×29 floor). Retained storage is O(C B) for footprints. Gas queries for A
+exposed creatures add O(A(C log B + M)) worst-case; floor observation builds
+a cell lookup once in O(M log M + C log M + C B) expected time and O(M + C B)
+temporary memory before constant expected lookup per observed tile. No
+gameplay RNG is consumed by cyclic emissions or cloud expiry.

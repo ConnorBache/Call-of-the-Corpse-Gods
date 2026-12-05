@@ -12,7 +12,7 @@ fn has(a: &Actor, id: &str) -> bool {
 }
 fn standing_in_steam(f: &corpse_core::Floor, a: &Actor) -> bool {
     corpse_core::portals::cell(f,a.x,a.y).is_some_and(|at| {
-        f.environment.as_ref().and_then(|e| corpse_core::environment::gas_kind_at(e,at)) == Some("steam")
+        corpse_core::environment::gas_kind_at_tile(f,at) == Some("steam")
     })
 }
 fn exposure(r: &Run, x: f64, y: f64, verb: &str, entering: bool) -> Option<String> {
@@ -53,10 +53,10 @@ fn exposure(r: &Run, x: f64, y: f64, verb: &str, entering: bool) -> Option<Strin
         return (corpse_core::environment::steam_can_scald(r, p) && !already_in_steam)
             .then(|| format!("{verb} in steam? It can scald you while you are in it."));
     }
-    // Reuse simulation occupancy at the player's own cell. O(1) with the fixed
-    // gas catalog; no extra floor/visibility query or concentration threshold.
+    // Reuse simulation occupancy at the player's own cell, including cyclic
+    // vent gas; no extra visibility query or concentration threshold.
     if entering && corpse_core::portals::cell(f, p.x, p.y).is_some_and(|at| {
-        f.environment.as_ref().is_some_and(|e| corpse_core::environment::gas_present(e, at))
+        corpse_core::environment::gas_kind_at_tile(f,at).is_some()
     }) { return None; }
     let gas = h.gas.as_ref()?;
     let kind = gas.r#type.as_str();

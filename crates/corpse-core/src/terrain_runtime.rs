@@ -102,6 +102,10 @@ use serde::{Deserialize, Serialize};
 pub struct RoomsHazardState {
     #[serde(default, skip_serializing_if="BTreeMap::is_empty")]
     pub vents: BTreeMap<usize, RoomsVent>,
+    /// Active footprint of each cyclic vent. Kept separate from ordinary
+    /// diffusion so only the vent’s own gas disappears at the cycle boundary.
+    #[serde(default, skip_serializing_if="BTreeMap::is_empty")]
+    pub vent_clouds: BTreeMap<usize, Vec<usize>>,
     #[serde(default, skip_serializing_if="BTreeMap::is_empty")]
     pub mouth_until: BTreeMap<usize, u64>,
     #[serde(default, skip_serializing_if="BTreeMap::is_empty")]
@@ -110,7 +114,58 @@ pub struct RoomsHazardState {
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct RoomsVent { pub radius: u32, pub period: u32 }
+pub struct RoomsVent {
+    pub radius: u32,
+    pub period: u32,
+    #[serde(default, skip_serializing_if="is_false")]
+    pub cyclic: bool,
+}
+
+fn is_false(value: &bool) -> bool { !*value }
+
+impl RoomsVent {
+    pub fn cloud_turns(self) -> u32 { self.period.div_ceil(2) }
+}
+
+/// O(C log B + M) worst case, where C is the number of active cyclic vents,
+/// B is the largest active footprint, and M is the number of vents on the floor.
+/// The first (row-major) vent wins if different timed gases overlap.
+pub(crate) fn vent_gas_at(f: &Floor, at: usize) -> Option<&str> {
+    let vents = f.vents.as_ref()?;
+    let active = &f.rooms_hazard_state.as_ref()?.vent_clouds;
+    let (&source, _) = active.iter().find(|(_, cells)| cells.binary_search(&at).is_ok())?;
+    vents.iter().find(|v| v.at as usize == source).map(|v| v.gas.as_str())
+}
+
+/// O(M log M + C log M + B) time and O(M) scratch; observation adds its own
+/// B-cell lookup index. B is the sum of active footprints.
+pub(crate) fn active_vent_cells(f: &Floor) -> impl Iterator<Item = (usize, &str)> {
+    let active=f.rooms_hazard_state.as_ref().map(|s|&s.vent_clouds).filter(|v|!v.is_empty());
+    let vents: BTreeMap<_,_> = active.into_iter().flat_map(|_|f.vents.as_ref().into_iter().flatten())
+        .map(|v| (v.at as usize,v.gas.as_str())).collect();
+    active.into_iter().flatten().flat_map(move |(source,cells)| vents.get(source).copied().into_iter()
+        .flat_map(move |gas| cells.iter().map(move |&cell| (cell,gas))))
+}
+
+/// Validate saved timed clouds without recomputing their earlier door state.
+pub(crate) fn validate_vent_clouds(f: &Floor, cyclic: bool) -> bool {
+    let Some(state)=f.rooms_hazard_state.as_ref() else { return !cyclic; };
+    let vents=f.vents.as_ref().map_or(&[][..],Vec::as_slice);
+    state.vents.iter().all(|(&at,s)| {
+        at < f.tiles.len() && (10..=30).contains(&s.period)
+            && (1..=12).contains(&s.radius) && s.cyclic == cyclic
+            && (!cyclic || vents.iter().any(|v|v.at==at as f64
+                && matches!(v.gas.as_str(),"caustic"|"paralysis")))
+    }) && state.vent_clouds.iter().all(|(&at,cells)| {
+        let Some(s)=state.vents.get(&at).filter(|s|s.cyclic) else { return false; };
+        cells.binary_search(&at).is_ok()
+            && cells.last().is_some_and(|&i|i<f.tiles.len())
+            && cells.windows(2).all(|pair|pair[0]<pair[1])
+            && vents.iter().any(|v|v.at==at as f64 && v.phase=="waiting"
+                && v.countdown>f64::from(s.period-s.cloud_turns())
+                && v.countdown<=f64::from(s.period))
+    })
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all="camelCase")]
@@ -343,7 +398,7 @@ mod rooms_hazard_tests {
         f.tiles[at+2]="floor".into();
         f.tiles[at+3]="floor".into();
         f.vents=vec![crate::GasVent{at:at as f64,gas:"caustic".into(),countdown:1.,phase:"waiting".into(),..Default::default()}].into();
-        f.rooms_hazard_state.get_or_insert_with(Default::default).vents.insert(at,RoomsVent{radius:2,period:17});
+        f.rooms_hazard_state.get_or_insert_with(Default::default).vents.insert(at,RoomsVent{radius:2,period:17,cyclic:false});
         assert_eq!(vent_cells(f,at,2),vec![at,at+1,at+2]);
         assert!(crate::environment::blocks_movement(f,at+1));
         assert!(!crate::environment::blocks_sight(f,at+1));
@@ -352,6 +407,63 @@ mod rooms_hazard_tests {
         assert_eq!(f.vents.as_ref().unwrap()[0].phase,"waiting");
         assert!(crate::environment::tick_vents(f).unwrap().is_empty());
         assert_eq!(f.vents.as_ref().unwrap()[0].countdown,16.);
+    }
+
+    #[test]
+    fn cyclic_vent_exactly_preserves_at_least_half_the_cloud_and_leaves_other_gas() {
+        for period in [10u32,17,30] {
+            let mut r=sample();
+            let f=r.floor_mut().unwrap();
+            let at=2*f.width()+2;
+            f.tiles[at]="floor".into();
+            f.tiles[at+1]="grate".into();
+            f.tiles[at+2]="floor".into();
+            f.tiles[at+3]="floor".into();
+            f.vents=vec![crate::GasVent{at:at as f64,gas:"paralysis".into(),countdown:3.,phase:"waiting".into(),..Default::default()}].into();
+            f.rooms_hazard_state.get_or_insert_with(Default::default).vents.insert(at,RoomsVent{radius:2,period,cyclic:true});
+            assert!(crate::environment::add_gas(f,at+2,"flammable",100.,-2.).unwrap());
+            let mut air=0;
+            for turn in 1..=period*2+2 {
+                let phase = (turn+period-3)%period;
+                let active = turn>=3 && phase < period.div_ceil(2);
+                let pulse=crate::environment::tick_vents(f).unwrap();
+                assert_eq!(pulse,if turn>=3 && phase==0 {vec![at]} else {vec![]});
+                assert_eq!(crate::environment::gas_kind_at_tile(f,at+1),active.then_some("paralysis"));
+                assert_eq!(crate::environment::gas_kind_at_tile(f,at+2),Some("flammable"));
+                assert_eq!(crate::environment::gas_kind_at_tile(f,at+3),None);
+                assert_eq!(crate::hazard_memory::observed_hazards_at(f,at+1,f64::from(turn))
+                    .gas.as_ref().map(|g|g.r#type.as_str()), active.then_some("paralysis"));
+                assert!(validate_vent_clouds(f,true));
+                air+=u32::from(active);
+                if turn==3 {
+                    let saved=serde_json::to_string(f).unwrap();
+                    let restored:Floor=serde_json::from_str(&saved).unwrap();
+                    assert_eq!(crate::environment::gas_kind_at_tile(&restored,at+1),Some("paralysis"));
+                    assert_eq!(restored.rooms_hazard_state, f.rooms_hazard_state);
+                }
+            }
+            assert_eq!(air,period.div_ceil(2)*2);
+        }
+    }
+
+    #[test]
+    fn cyclic_gas_applies_real_environmental_paralysis_and_caustic_damage() {
+        for gas in ["paralysis","caustic"] {
+            let mut r=sample();
+            let (x,y)=(r.player.x as usize,r.player.y as usize);
+            let f=r.floor_mut().unwrap();
+            let at=y*f.width()+x;
+            f.tiles[at]="floor".into();
+            f.vents=vec![crate::GasVent{at:at as f64,gas:gas.into(),countdown:1.,phase:"waiting".into(),..Default::default()}].into();
+            f.rooms_hazard_state.get_or_insert_with(Default::default).vents.insert(at,RoomsVent {radius:1,period:10,cyclic:true});
+            let hp=r.player.hp;
+            crate::environment::tick_environment(&mut r).unwrap();
+            if gas=="paralysis" {
+                assert!(crate::engine::condition(&r.player,"paralyzed")>0.);
+            } else { assert!(r.player.hp<hp); }
+            assert_eq!(crate::environment::gas_kind_at_tile(r.floor().unwrap(),at),Some(gas));
+            assert_eq!(crate::environment::gas_kind_at(r.floor().unwrap().environment.as_ref().unwrap(),at),None);
+        }
     }
 
     #[test]

@@ -12,11 +12,22 @@ pub const PARALYZED:&str="You are paralyzed. Press space to wait until un-paraly
  pub outcome:Option<Rc<crate::render::View>>,
  paralysis:bool,
  pub waiting:bool,
+ cloud_contact:bool,
+ cloud_waiting:bool,
  presented:bool,
  space_down:bool,
  bypass:bool,
 }
 pub enum Decision {Pass,Block,Continue(Option<Command>)}
+/// A typed cloud can still affect the player on a turn without a visible
+/// paralysis counter. The wait ends only when both the cloud and status clear.
+fn touching_paralysis_gas(r:&Run)->bool {
+ let Some(f)=r.floor() else {return false;};
+ let Some(at)=corpse_core::portals::cell(f,r.player.x,r.player.y) else {return false;};
+ !corpse_core::dreamwalking::active(r)
+  && !r.player.abilities.iter().any(|id|id=="enemy:beast:gas-immunity")
+  && corpse_core::environment::gas_kind_at_tile(f,at)==Some("paralysis")
+}
 impl Pause {
  pub fn fall_active(&self)->bool{self.pending.is_some()||self.outcome.is_some()}
  pub fn active(&self)->bool{self.pending.is_some()||self.outcome.is_some()||self.paralysis&&!self.waiting}
@@ -24,20 +35,28 @@ impl Pause {
  pub fn reset(&mut self){let enabled=self.enabled;*self=Self::default();self.enabled=enabled;}
  pub fn presented(&mut self){if self.active(){self.presented=true;}}
  pub fn observe(&mut self,r:Option<&Run>){
-  let paralyzed=r.is_some_and(|r|r.status=="playing"&&r.offers.is_empty()&&corpse_core::engine::condition(&r.player,"paralyzed")>0.);
-  if paralyzed!=self.paralysis {self.paralysis=paralyzed;self.presented=false;if !paralyzed{self.waiting=false;}}
+  let playable=r.filter(|r|r.status=="playing"&&r.offers.is_empty());
+  self.cloud_contact=playable.is_some_and(touching_paralysis_gas);
+  let paralyzed=self.cloud_contact||playable.is_some_and(|r|corpse_core::engine::condition(&r.player,"paralyzed")>0.);
+  self.cloud_waiting|=self.waiting&&self.cloud_contact;
+  if paralyzed!=self.paralysis {self.paralysis=paralyzed;self.presented=false;if !paralyzed{self.stop_waiting();}}
   if r.is_none(){self.reset();}
  }
- pub fn stop_waiting(&mut self){self.waiting=false;self.presented=false;}
- pub fn defer(&mut self,c:&Command){self.pending=Some(c.clone());self.confirm_jump=false;self.presented=false;self.waiting=false;}
+ pub fn waiting_step(&self)->bool{self.waiting&&self.paralysis}
+ pub fn interrupt_for_health(&mut self){if !self.cloud_waiting{self.stop_waiting();}}
+ pub fn stop_waiting(&mut self){self.waiting=false;self.cloud_waiting=false;self.presented=false;}
+ pub fn defer(&mut self,c:&Command){self.pending=Some(c.clone());self.confirm_jump=false;self.stop_waiting();}
  pub fn defer_jump(&mut self,c:&Command){self.defer(c);self.confirm_jump=true;}
- pub fn hold_outcome(&mut self,view:crate::render::View){self.outcome=Some(Rc::new(view));self.presented=false;self.waiting=false;}
+ pub fn hold_outcome(&mut self,view:crate::render::View){self.outcome=Some(Rc::new(view));self.stop_waiting();}
  pub fn take_bypass(&mut self)->bool{std::mem::take(&mut self.bypass)}
  pub fn release(&mut self,e:&Event){if matches!(e,Event::KeyUp{keycode:Some(Keycode::Space),..}){self.space_down=false;}}
  pub fn event(&mut self,e:&Event)->Decision{
   let fresh=matches!(e,Event::KeyDown{keycode:Some(Keycode::Space),repeat:false,..})&&!self.space_down;
   match e {Event::KeyDown{keycode:Some(Keycode::Space),..}=>self.space_down=true,Event::KeyUp{keycode:Some(Keycode::Space),..}=>self.space_down=false,_=>{}}
-  if self.waiting && matches!(e,Event::KeyDown{repeat:false,..}|Event::MouseButtonDown{..}) {self.stop_waiting();return Decision::Block;}
+  if self.waiting && matches!(e,Event::KeyDown{..}|Event::MouseButtonDown{..}) {
+   if !self.cloud_waiting && matches!(e,Event::KeyDown{repeat:false,..}|Event::MouseButtonDown{..}) {self.stop_waiting();}
+   return Decision::Block;
+  }
   if !self.active(){return Decision::Pass;}
   if self.pending.is_some()&&self.confirm_jump&&matches!(e,Event::KeyDown{keycode:Some(Keycode::Escape|Keycode::N),repeat:false,..}) {
    self.pending=None;self.confirm_jump=false;self.presented=false;return Decision::Continue(None);
@@ -46,7 +65,7 @@ impl Pause {
    self.presented=false;
    if let Some(c)=self.pending.take(){self.confirm_jump=false;self.bypass=true;return Decision::Continue(Some(c));}
    if self.outcome.take().is_some(){return Decision::Continue(None);}
-   self.waiting=true;return Decision::Continue(None);
+   self.waiting=true;self.cloud_waiting=self.cloud_contact;return Decision::Continue(None);
   }
   if matches!(e,Event::Quit{..}|Event::Window{..}|Event::RenderTargetsReset{..}|Event::RenderDeviceReset{..}){Decision::Pass}else{Decision::Block}
  }
@@ -76,10 +95,10 @@ pub fn needs_ack(r:&Run,c:&Command)->bool {
 }
 pub fn paint(p:&mut crate::render::Painter,text:&str){p.centered_sheet(|p|{
  p.rect(280,320,720,110,[12,10,20]);p.border(280,320,720,110,[255,217,53]);
- if text==PARALYZED {p.text("You are paralyzed.",304,340,20,[255,248,232]);p.text("Press space to wait until un-paralyzed",304,378,18,[255,248,232]);}
- else if text==DEATH {p.text(DEATH,304,340,20,[255,248,232]);p.text(CONTINUE,304,378,18,[255,248,232]);}
- else if text==crate::hazards_ui::CHASM_QUESTION {p.text(text,304,340,20,[255,248,232]);p.text("Space to jump · Esc to cancel",304,378,18,[255,248,232]);}
- else {p.text(text,304,359,20,[255,248,232]);}
+ if text==PARALYZED {p.text("You are paralyzed.",304,340,crate::typography_ui::WARNING_TITLE_SIZE,[255,248,232]);p.text("Press space to wait until un-paralyzed",304,378,18,[255,248,232]);}
+ else if text==DEATH {p.text(DEATH,304,340,crate::typography_ui::WARNING_TITLE_SIZE,[255,248,232]);p.text(CONTINUE,304,378,18,[255,248,232]);}
+ else if text==crate::hazards_ui::CHASM_QUESTION {p.text(text,304,340,crate::typography_ui::WARNING_TITLE_SIZE,[255,248,232]);p.text("Space to jump · Esc to cancel",304,378,18,[255,248,232]);}
+ else {p.text(text,304,359,crate::typography_ui::WARNING_TITLE_SIZE,[255,248,232]);}
 });}
 #[cfg(test)]mod tests{
  use super::*;use sdl2::keyboard::Mod;
@@ -103,6 +122,57 @@ pub fn paint(p:&mut crate::render::Painter,text:&str){p.centered_sheet(|p|{
   assert!(count>0&&count<10);assert_eq!(corpse_core::engine::condition(&e.run.player,"paralyzed"),0.);assert!(!fx.gameplay_pause.waiting);
  }
 
+ #[test]fn one_space_waits_through_cloud_and_remaining_status_without_reprompting() {
+  let mut r=room();
+  let at=corpse_core::portals::cell(r.floor().unwrap(),r.player.x,r.player.y).unwrap();
+  let n=r.floor().unwrap().tiles.len();
+  let mut e=corpse_core::EnvironmentalState { paralysis:vec![0.;n], ..Default::default() };
+  e.paralysis[at]=30.;
+  r.floor_mut().unwrap().environment=e.into();
+  let mut p=Pause::default();
+  p.observe(Some(&r));
+  assert!(p.active());p.presented();
+  assert!(matches!(p.event(&key(Keycode::Space,false)),Decision::Continue(None)));
+  p.event(&release());
+  assert!(matches!(p.event(&key(Keycode::Space,false)),Decision::Block));
+  p.interrupt_for_health();
+  p.observe(Some(&r));
+  assert!(p.waiting_step()&&!p.active());
+  let f=r.floor_mut().unwrap();
+  f.environment.as_mut().unwrap().paralysis[at]=0.;
+  r.player.conditions.insert("paralyzed".into(),2.);
+  p.observe(Some(&r));assert!(p.waiting_step()&&!p.active());
+  r.player.conditions.remove("paralyzed");
+  p.observe(Some(&r));assert!(!p.waiting_step()&&!p.active());
+ }
+ #[test]fn one_space_dispatches_real_waits_until_the_paralysis_cloud_and_status_clear() {
+  let mut r=room();
+  r.player.conditions.clear();r.player.abilities.clear();r.player.active.clear();
+  r.actors_at_mut(r.depth).clear();
+  let at=corpse_core::portals::cell(r.floor().unwrap(),r.player.x,r.player.y).unwrap();
+  let f=r.floor_mut().unwrap();
+  f.tiles.fill("wall".into());
+  f.tiles[at]="floor".into();
+  f.vents=corpse_core::Field::Missing;
+  f.environment=corpse_core::Field::Missing;
+  assert!(corpse_core::environment::add_gas(f,at,"paralysis",3.,-1.).unwrap());
+  let mut e=crate::temporal::Engine::new(r).unwrap();
+  let mut fx=crate::effects::Effects::default();
+  fx.gameplay_pause.enabled=true;
+  fx.gameplay_pause.observe(Some(&e.run));fx.gameplay_pause.presented();
+  assert!(matches!(fx.gameplay_pause.event(&key(Keycode::Space,false)),Decision::Continue(None)));
+  let mut count=0;
+  while fx.gameplay_pause.waiting_step()&&count<40 {
+   assert!(!fx.gameplay_pause.active());
+   crate::dispatch(&mut e,&mut fx,count as f64*1000.,&Command::Wait).unwrap();
+   fx.gameplay_pause.observe(Some(&e.run));
+   count+=1;
+  }
+  assert!(count>1&&count<40,"waited {count} turns");
+  assert!(!fx.gameplay_pause.waiting_step());
+  assert!(!touching_paralysis_gas(&e.run));
+  assert_eq!(corpse_core::engine::condition(&e.run.player,"paralyzed"),0.);
+ }
  #[test]fn paralysis_wait_is_not_rest_until_change(){let mut r=room();r.player.conditions.insert("paralyzed".into(),3.);let mut p=Pause::default();p.observe(Some(&r));p.presented();p.event(&key(Keycode::Space,false));r.player.hp-=1.;r.actors_at_mut(r.depth)[0].state="hunting".into();p.observe(Some(&r));assert!(p.waiting,"damage/new threat alone must not cancel the requested paralysis wait");r.status="dead".into();p.observe(Some(&r));assert!(!p.waiting);}
 
  fn stairs_room()->Run {

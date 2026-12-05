@@ -755,7 +755,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
             if health_warning.observe(run.as_ref().filter(|r|screen==Screen::Game&&r.run.status=="playing").map(|r|(r.run.player.hp,r.run.player.max_hp))){dirty=true;tile_plan.invalidate();tile_overlays.invalidate();force_texture_upload=true;}
             effects.gameplay_pause.observe(run.as_ref().filter(|_|screen==Screen::Game).map(|r|&r.run));
             if health_warning.active()&&!effects.gameplay_pause.fall_active() {
-                effects.gameplay_pause.stop_waiting();
+                effects.gameplay_pause.interrupt_for_health();
                 match health_warning.event(&event){
                     health_warning::Decision::Dismiss=>{dirty=true;tile_plan.invalidate();tile_overlays.invalidate();force_texture_upload=true;continue;},
                     health_warning::Decision::Block=>continue,
@@ -846,11 +846,12 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                 painter.blessing_layout(&offers)
             });
             let dock=if screen!=Screen::Game || run.as_ref().is_some_and(|r|debug_loadout.active(&r.run)){None}
-                else if let Some(layout)=blessing_layout.as_ref(){Some(layout.bounds)}
                 else if let Some(report)=tile_report.as_ref(){Some(inspection_ui::drawer_bounds(report,&painter))}
                 else if inspecting{Some(render::CREATURES_DOCK)}
                 else{None};
-            let to_sheet=|x,y|if context_detail.is_some() && dock.is_none() {
+            let to_sheet=|x,y|if blessing_layout.is_some() {
+                painter.logical_point_for_sheet(x,y,canvas.window().size())
+            }else if context_detail.is_some() && dock.is_none() {
                 painter.logical_point_for_detail(context_detail.as_ref().unwrap().bounds(&painter),context_anchor,x,y,canvas.window().size())
             }else{match dock{
                 Some(rect)=>painter.logical_point_for_dock(rect,x,y,canvas.window().size()),
@@ -2983,7 +2984,8 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
         // One normal Wait per displayed animation boundary, never a tight simulation loop.
         if screen==Screen::Game && effects.gameplay_pause.waiting && !effects.presentation_pending(now) && !health_warning.active() {
             if let Some(r)=run.as_mut() {
-                if r.run.status=="playing" && r.run.offers.is_empty() && corpse_core::engine::condition(&r.run.player,"paralyzed")>0. {
+                effects.gameplay_pause.observe(Some(&r.run));
+                if effects.gameplay_pause.waiting_step() {
                     match dispatch(r,&mut effects,now,&Command::Wait) {
                         Ok(_)=>{if r.run.status!="playing"||!r.run.offers.is_empty(){effects.gameplay_pause.stop_waiting();}},
                         Err(e)=>{notice=e.to_string();effects.gameplay_pause.stop_waiting();},
@@ -2992,7 +2994,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                 effects.gameplay_pause.observe(Some(&r.run));dirty=true;
             }
         }
-        if health_warning.active(){effects.gameplay_pause.stop_waiting();}
+        if health_warning.active(){effects.gameplay_pause.interrupt_for_health();}
 
         if let Some(r) = run.as_ref() {
             if let Err(e) = autosave.flush_tracked(std::path::Path::new(&save_path), r, session_kind, false)
@@ -3477,7 +3479,7 @@ fn ability_aim_banner(p:&Painter)->(i32,i32,i32,i32) {
 /// Paint-only persistence banner, drawn last over the complete frame.
 fn paint_save_failure(painter:&mut Painter,error:&str){
     painter.rect(8,8,1264,76,[35,10,14]);
-    painter.text("Save failed. Your window stays open so you can retry or export the run.",20,17,16,[255,180,160]);
+    painter.text("Save failed. Your window stays open so you can retry or export the run.",20,17,typography_ui::WARNING_TITLE_SIZE,[255,180,160]);
     let lines=painter.wrap_text_role(typography_ui::Role::Primary,error,1228,13);
     for(i,line)in lines.iter().take(2).enumerate(){painter.text(line,20,43+i as i32*17,13,[245,210,204]);}
 }

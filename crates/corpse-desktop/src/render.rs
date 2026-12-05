@@ -37,7 +37,11 @@ pub const WIDTH: usize = 1280;
 pub const HEIGHT: usize = 800; // Authored menu and dialog sheets.
 pub const GAME_HEIGHT: usize = 720;
 pub const GAME_UI_UNIT: i32 = 8;
-pub const BLESSING_DOCK: crate::modal_ui::Rect=crate::modal_ui::Rect(345,70,590,660);
+const BLESSING_MAX_WIDTH: i32 = 590;
+const BLESSING_MAX_HEIGHT: i32 = 660;
+const BLESSING_TEXT_SIZE: u16 = crate::typography_ui::GAME_UI_TEXT_SIZE;
+const BLESSING_TEXT_LINE: i32 = 16;
+const BLESSING_DESCRIPTION_Y: i32 = 30;
 pub struct BlessingLayout { pub bounds:crate::modal_ui::Rect, cards:Vec<(crate::modal_ui::Rect,Vec<String>)> }
 impl BlessingLayout {
     pub fn hit(&self,x:i32,y:i32)->Option<usize> { self.cards.iter().position(|(rect,_)|rect.contains(x,y)) }
@@ -2236,23 +2240,28 @@ impl Painter {
     /// Resolve both hit regions and paint sizes from the visible choices.
     pub fn blessing_layout(&self, offers:&[crate::ability_ui::AbilityView]) -> BlessingLayout {
         use crate::typography_ui::Role;
-        let mut cards=vec![];
         let n=offers.len().min(3);
         let names=offers.iter().take(n);
-        let max_w=names.clone().map(|a|self.widest_text_line(Role::Headings,&a.name,crate::game_hud::ABILITY_LABEL_SIZE)
-                 .max(self.widest_text_line(Role::Tooltips,&a.description,15))).max().unwrap_or(0);
-        let w=(max_w+64).clamp(234,BLESSING_DOCK.2);
-        let mut y=BLESSING_DOCK.1+16;
-        let line=22;
-        let rows_per_card=((BLESSING_DOCK.3-32)/(n.max(1) as i32)-55).max(line)/line;
-        for a in names {
-            let rows=self.compact_text_rows(Role::Tooltips,&a.description,w-64,15)
-                .into_iter().take(rows_per_card as usize).collect::<Vec<_>>();
-            let h=40+rows.len() as i32*line;
-            cards.push((crate::modal_ui::Rect(BLESSING_DOCK.0+16,y,w-32,h),rows));
-            y+=h+10;
-        }
-        let bounds=crate::modal_ui::Rect(BLESSING_DOCK.0,BLESSING_DOCK.1,w,y-BLESSING_DOCK.1+6);
+        let max_w=names.clone().map(|a|self.widest_text_line(Role::Headings,&a.name,BLESSING_TEXT_SIZE)
+                 .max(self.widest_text_line(Role::Tooltips,&a.description,BLESSING_TEXT_SIZE))).max().unwrap_or(0);
+        let w=(max_w+64).clamp(234,BLESSING_MAX_WIDTH);
+        let pad=16;
+        let gap=10;
+        let card_padding=BLESSING_DESCRIPTION_Y+6;
+        let rows_per_card=((BLESSING_MAX_HEIGHT-2*pad-(n.saturating_sub(1) as i32)*gap)
+            /n.max(1) as i32-card_padding).max(BLESSING_TEXT_LINE)/BLESSING_TEXT_LINE;
+        let rows=names.map(|a| self.compact_text_rows(Role::Tooltips,&a.description,w-64,BLESSING_TEXT_SIZE)
+            .into_iter().take(rows_per_card as usize).collect::<Vec<_>>()).collect::<Vec<_>>();
+        let height_for=|rows: &Vec<String>| card_padding+rows.len() as i32*BLESSING_TEXT_LINE;
+        let h=2*pad+n.saturating_sub(1) as i32*gap+rows.iter().map(height_for).sum::<i32>();
+        let bounds=crate::modal_ui::Rect((WIDTH as i32-w)/2,(HEIGHT as i32-h)/2,w,h);
+        let mut y=bounds.1+pad;
+        let cards=rows.into_iter().map(|rows| {
+            let h=height_for(&rows);
+            let rect=crate::modal_ui::Rect(bounds.0+pad,y,w-2*pad,h);
+            y+=h+gap;
+            (rect,rows)
+        }).collect();
         BlessingLayout { bounds, cards }
     }
     /// O(viewport pixels + bounded offers/text raster work).
@@ -2260,20 +2269,20 @@ impl Painter {
         use crate::typography_ui::Role;
         let layout=self.blessing_layout(offers);
         let (x,y,w,h)=layout.bounds.tuple();
-        self.docked_sheet(layout.bounds,|p| {
+        self.centered_sheet(|p| {
             p.native_fill(0,0,p.width as i32,p.height as i32,[5,4,12],232);
             p.rect(x,y,w,h,[11,13,21]);p.border(x,y,w,h,[53,55,68]);
             for (i,((rect,rows),a)) in layout.cards.iter().zip(offers).enumerate() {
                 let (x,y,w,h)=rect.tuple();
                 p.rect(x,y,w,h,if i==selected {[36,41,53]} else {[11,13,21]});
                 p.border(x,y,w,h,[53,55,68]);p.rect(x,y,3,h,a.color);
-                let size=crate::game_hud::ABILITY_LABEL_SIZE;
+                let size=BLESSING_TEXT_SIZE;
                 let name=p.fit_text_role(Role::Headings,&a.name,w-28,size);
                 p.text_role(Role::Headings,&name,x+14,y+9,size,a.color);
                 let old=p.clip;
-                p.clip=Some((x+14,y+34,w-28,h-34));
+                p.clip=Some((x+14,y+BLESSING_DESCRIPTION_Y,w-28,h-BLESSING_DESCRIPTION_Y));
                 for (i,line) in rows.iter().enumerate() {
-                    p.text_role(Role::Tooltips,line,x+14,y+34+i as i32*22,15,MUTED);
+                    p.text_role(Role::Tooltips,line,x+14,y+BLESSING_DESCRIPTION_Y+i as i32*BLESSING_TEXT_LINE,size,MUTED);
                 }
                 p.clip=old;
             }
@@ -2281,8 +2290,8 @@ impl Painter {
     }
     pub(crate) fn hazard_layout(&self, message: &str) -> (crate::modal_ui::Rect, Vec<String>) {
         use crate::typography_ui::Role;
-        let width = self.widest_text_line(Role::Tooltips, message, 18).saturating_add(76).clamp(250, HAZARD_DOCK.2);
-        let lines = self.compact_text_rows(Role::Tooltips, message, width - 76, 18);
+        let width = self.widest_text_line(Role::Tooltips, message, crate::typography_ui::WARNING_TITLE_SIZE).saturating_add(76).clamp(250, HAZARD_DOCK.2);
+        let lines = self.compact_text_rows(Role::Tooltips, message, width - 76, crate::typography_ui::WARNING_TITLE_SIZE);
         let height = 59 + lines.len().min(6) as i32 * 24;
         (crate::modal_ui::Rect(HAZARD_DOCK.0, HAZARD_DOCK.1, width, height), lines)
     }
@@ -2306,7 +2315,7 @@ impl Painter {
         let clip=self.clip;
         self.clip=Some(bounds.tuple());
         for (i,line) in lines.iter().take(6).enumerate() {
-            self.text_role(Role::Tooltips,line,x+24,y+15+i as i32*24,18,INK);
+            self.text_role(Role::Tooltips,line,x+24,y+15+i as i32*24,crate::typography_ui::WARNING_TITLE_SIZE,INK);
         }
         self.text("[Y] Yes    [N] No",x+24,y+h-28,18,GOLD);
         self.clip=clip;
@@ -3288,15 +3297,6 @@ mod tests {
         assert_eq!(toolbar_action(100, 788), None);
     }
     #[test]
-    fn blessing_hits_exclude_button_gaps() {
-        for i in 0..3 {
-            assert_eq!(blessing_choice_at(389, 180 + i * 170), Some(i as usize));
-            assert_eq!(blessing_choice_at(906, 337 + i * 170), Some(i as usize));
-            assert_eq!(blessing_choice_at(389, 338 + i * 170), None);
-        }
-        assert_eq!(blessing_choice_at(907, 180), None);
-    }
-    #[test]
     fn downscaled_thin_rectangles_survive_with_clipping() {
         let mut p = Painter::new();
         p.resize(1180, 812);
@@ -3621,13 +3621,6 @@ pub fn creature_at(p: &Painter, view: &View, offset: usize, x: i32, y: i32) -> O
         top += h;
     }
     None
-}
-
-pub fn blessing_choice_at(x: i32, y: i32) -> Option<usize> {
-    if !(373..907).contains(&x) {
-        return None;
-    }
-    (0..3).find(|i| (180 + *i as i32 * 170..338 + *i as i32 * 170).contains(&y))
 }
 
 fn resource_max_label(max: f64) -> String {

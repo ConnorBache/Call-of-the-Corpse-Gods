@@ -7,7 +7,7 @@ fn compact_dialog_input_damage_and_canvas_restore_share_one_transform() {
         let map=crate::modal_ui::map_menu_area(p.frame().map);
         let corner=(p.native_x((map.0+map.2)as f64)as usize,p.native_y((map.1+map.3)as f64)as usize);
         let old=(p.scale,p.origin,p.logical_width(),p.logical_height());
-        let sheets=[CREATURES_DOCK,BLESSING_DOCK,HAZARD_DOCK,crate::context_detail::SHEET,
+        let sheets=[CREATURES_DOCK,HAZARD_DOCK,crate::context_detail::SHEET,
             crate::modal_ui::inspection_bounds(&p.profile)];
         let window=((w/2)as u32,(h/2)as u32);
         for b in sheets {
@@ -24,9 +24,6 @@ fn compact_dialog_input_damage_and_canvas_restore_share_one_transform() {
             assert!((got.0-center.0).abs()<=3&&(got.1-center.1).abs()<=3);
             assert_eq!((p.scale,p.origin,p.logical_width(),p.logical_height()),old);
         }
-        let choice=p.docked_sheet(BLESSING_DOCK,|s|(s.native_x(500.),s.native_y(220.)));
-        let choice=p.logical_point_for_dock(BLESSING_DOCK,choice.0,choice.1,(w as u32,h as u32));
-        assert_eq!(blessing_choice_at(choice.0,choice.1),Some(0));
     }
 }
 #[test]
@@ -66,10 +63,10 @@ fn transient_layouts_skip_blank_rows_and_hit_the_measured_card() {
     choice.description="Short copy.".into();
     let trimmed=p.blessing_layout(&[choice.clone()]);
     assert_eq!(short.bounds,trimmed.bounds);
-    assert!(short.bounds.3 < BLESSING_DOCK.3);
+    assert!(short.bounds.3 < BLESSING_MAX_HEIGHT);
     let at=(short.bounds.0+25,short.bounds.1+24);
-    let pixel=p.docked_sheet(short.bounds,|p|(p.native_x(at.0 as f64),p.native_y(at.1 as f64)));
-    let sheet=p.logical_point_for_dock(short.bounds,pixel.0,pixel.1,(1920,1080));
+    let pixel=p.centered_sheet(|p|(p.native_x(at.0 as f64),p.native_y(at.1 as f64)));
+    let sheet=p.logical_point_for_sheet(pixel.0,pixel.1,(1920,1080));
     assert_eq!(short.hit(sheet.0,sheet.1),Some(0));
     assert_eq!(short.hit(at.0,short.bounds.1+short.bounds.3-1),None);
     choice.description="First detail.\nSecond detail.\nThird detail.".into();
@@ -94,4 +91,47 @@ fn transient_layouts_skip_blank_rows_and_hit_the_measured_card() {
     let one=crate::chronicle_overlay::bounds_painter(&p,&shutter,0.,true,1).unwrap();
     let many=crate::chronicle_overlay::bounds_painter(&p,&shutter,0.,true,20).unwrap();
     assert!(one.3<many.3);
+}
+
+#[test]
+fn blessing_cards_center_on_the_drawable_and_use_eleven_for_both_text_roles() {
+    use crate::typography_ui::Role;
+    let run=corpse_core::startup::create_avatar_run("02-03-09:center-blessings").unwrap();
+    let offers=["pelian-fated-duel","anavani-shine","ursa-oblivious"].map(|id| {
+        crate::ability_ui::observe(&run,id)
+    });
+    assert_eq!(offers.each_ref().map(|offer| offer.name.as_str()),["Fated Duel","Shine","Oblivious"]);
+    let mut p=Painter::new();
+    assert_eq!(BLESSING_TEXT_SIZE,11);
+    for (w,h) in [(1920,1080),(1537,911),(960,1200),(960,720)] {
+        p.resize(w,h);
+        p.set_responsive_canvas(true);
+        if let Some(dir) = std::env::var("CORPSE_COMPACT_DIALOG_OUTPUT").ok().filter(|_| (w,h)==(1920,1080)) {
+            p.game_at(&crate::observe::observe(&run),"",false,0.);
+            p.blessing_choices(&offers,0);
+            std::fs::create_dir_all(&dir).unwrap();
+            let f=std::fs::File::create(format!("{dir}/level-up.png")).unwrap();
+            let mut enc=png::Encoder::new(f,w as u32,h as u32);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header().unwrap().write_image_data(&p.pixels).unwrap();
+        }
+        for n in 1..=3 {
+            let layout=p.blessing_layout(&offers[..n]);
+            let b=layout.bounds;
+            let drawn=p.sheet_damage_rect(b.0,b.1,b.2,b.3).unwrap();
+            assert!((drawn.x+drawn.right()).abs_diff(w)<=2);
+            assert!((drawn.y+drawn.bottom()).abs_diff(h)<=2);
+            let window=((w/2) as u32,(h/2) as u32);
+            for (index,(card,rows)) in layout.cards.iter().enumerate() {
+                assert_eq!(rows.join(" "), offers[index].description);
+                assert!(rows.iter().all(|row| p.measure_text_role(Role::Tooltips,row,11)<=f64::from(b.2-64)));
+                assert!(p.measure_text_role(Role::Headings,&offers[index].name,11)<=f64::from(card.2-28));
+                let native=p.centered_sheet(|p|(p.native_x((card.0+25) as f64),p.native_y((card.1+20) as f64)));
+                let point=p.logical_point_for_sheet(native.0/2,native.1/2,window);
+                assert_eq!(layout.hit(point.0,point.1),Some(index));
+                assert_eq!(layout.hit(card.0,card.1+card.3),None);
+            }
+        }
+    }
 }

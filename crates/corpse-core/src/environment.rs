@@ -800,11 +800,19 @@ pub fn gas_kind_at(e: &EnvironmentalState, i: usize) -> Option<&str> {
         best
     }
 }
+/// The floor gas seen by creatures and hazard warnings. Ordinary gas stays
+/// authoritative at a mixed tile; cyclic vents never overwrite or consume it.
+pub fn gas_kind_at_tile(f: &Floor, i: usize) -> Option<&str> {
+    f.environment.as_ref().and_then(|e|gas_kind_at(e,i))
+        .or_else(||crate::terrain_runtime::vent_gas_at(f,i))
+}
+
 /// Frozen cells deliberately do not stop vent countdowns (v48 custom contract).
 /// Returns erupted vent cells for the caller's visibility-gated log/events.
 pub fn tick_vents(f: &mut Floor) -> Result<Vec<usize>, String> {
     let _timing_function = crate::timing::span("environment.vents");
     let mut erupted = vec![];
+    let mut clearing = vec![];
     if let Some(vents) = f.vents.as_mut() {
         for (i, v) in vents.iter_mut().enumerate() {
             if v.phase != "waiting" {
@@ -814,10 +822,19 @@ pub fn tick_vents(f: &mut Floor) -> Result<Vec<usize>, String> {
                 v.countdown -= 1.
             }
             if v.countdown > 0. {
+                let at=v.at as usize;
+                if let Some(s)=f.rooms_hazard_state.as_ref().filter(|s|s.vent_clouds.contains_key(&at))
+                    .and_then(|s|s.vents.get(&at)) {
+                    if v.countdown <= f64::from(s.period - s.cloud_turns()) { clearing.push(at); }
+                }
                 continue;
             }
             erupted.push(i);
         }
+    }
+    for at in clearing {
+        f.rooms_hazard_state.as_mut().unwrap().vent_clouds.remove(&at);
+        f.dirty = true;
     }
     let mut cells = vec![];
     for index in erupted {
@@ -828,10 +845,15 @@ pub fn tick_vents(f: &mut Floor) -> Result<Vec<usize>, String> {
         if let Some(spec) = f.rooms_hazard_state.as_ref().and_then(|s|s.vents.get(&at)).copied() {
             if !GAS_TYPES.contains(&gas.as_str()) { return Err(format!("Unknown gas type: {gas}")); }
             let cloud=crate::terrain_runtime::vent_cells(f,at,spec.radius);
-            let depth_bits=f.depth.to_bits();
-            let e=initialize(f)?;
-            for cell in cloud {
-                deposit_initialized_gas(e,depth_bits,cell,&gas,1000.,-1.);
+            if spec.cyclic {
+                if !matches!(gas.as_str(),"caustic"|"paralysis") { return Err(format!("Invalid cyclic vent gas: {gas}")); }
+                f.rooms_hazard_state.as_mut().unwrap().vent_clouds.insert(at,cloud);
+            } else {
+                let depth_bits=f.depth.to_bits();
+                let e=initialize(f)?;
+                for cell in cloud {
+                    deposit_initialized_gas(e,depth_bits,cell,&gas,1000.,-1.);
+                }
             }
             f.vents.as_mut().unwrap()[index].countdown = f64::from(spec.period);
             f.dirty = true;
@@ -1454,9 +1476,10 @@ pub fn tick_environment_options_with_falls(
         let f = r.floor().unwrap();
         let i = a.y as usize * f.width() + a.x as usize;
         let e = f.environment.as_ref().unwrap();
-        let gas = e.gas_type.as_ref().unwrap()[i].clone();
-        let owner = e.gas_owner.as_ref().unwrap()[i];
-        let player = e.gas_player.as_ref().unwrap()[i];
+        let gas = gas_kind_at_tile(f,i).map(str::to_owned);
+        let physical = e.gas_type.as_ref().unwrap()[i].is_some();
+        let owner = if physical {e.gas_owner.as_ref().unwrap()[i]} else {-1.};
+        let player = if physical {e.gas_player.as_ref().unwrap()[i]} else {0.};
         let source = source_actor(r, owner, player);
         {
             let e = r.floor_mut().unwrap().environment.as_mut().unwrap();
@@ -1821,8 +1844,7 @@ pub fn creature_hazard_at(r: &Run, a: &crate::Actor, i: usize) -> bool {
     {
         return true;
     }
-    let Some(e) = env else { return false };
-    let gas = gas_kind_at(e, i);
+    let gas = gas_kind_at_tile(f,i);
     if gas == Some("steam") {
         return steam_can_scald(r, a);
     }

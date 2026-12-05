@@ -172,7 +172,7 @@ fn open_for_stair(s: &str) -> bool {
     matches!(s, "floor" | "grass" | "shallow-water" | "speed-up")
 }
 
-fn floor_from_plan(p: Plan, depth: u32) -> Result<Floor, String> {
+fn floor_from_plan(p: Plan, depth: u32, cyclic_vents: bool) -> Result<Floor, String> {
     let n = WIDTH * HEIGHT;
     if (p.width, p.height, p.depth) != (WIDTH, HEIGHT, depth)
         || [p.tiles.len(),p.materials.len(),p.ground.len()].into_iter().any(|len| len != n)
@@ -270,10 +270,16 @@ fn floor_from_plan(p: Plan, depth: u32) -> Result<Floor, String> {
     for v in p.vents {
         let at = index(v.at)?;
         if !(10..=30).contains(&v.period) || v.first_pulse > v.period || !(1..=12).contains(&v.radius)
-            || hazards.vents.insert(at,crate::terrain_runtime::RoomsVent {radius:v.radius,period:v.period}).is_some() {
+            || !matches!(v.gas.as_str(),"caustic"|"paralysis"|"flammable")
+            || hazards.vents.insert(at,crate::terrain_runtime::RoomsVent {radius:v.radius,period:v.period,cyclic:cyclic_vents}).is_some() {
             return Err("Invalid or repeated rooms-first gas vent".into());
         }
-        vents.push(GasVent { at: at as f64, gas:v.gas, countdown:v.first_pulse as f64,
+        // Do not consume/rearrange any of the planner's seed rolls. Retain
+        // caustic/paralysis; deterministically split its old third choice.
+        let gas=if cyclic_vents && v.gas=="flammable" {
+            if (at + v.period as usize) % 2 == 0 {"caustic".into()} else {"paralysis".into()}
+        } else {v.gas};
+        vents.push(GasVent { at: at as f64, gas, countdown:v.first_pulse as f64,
             phase:"waiting".into(), ..Default::default() });
     }
     let grates = p.tiles.iter().enumerate().filter(|(_, t)| *t=="grate").map(|(i,_)| i as f64).collect::<Vec<_>>();
@@ -309,7 +315,7 @@ pub(crate) fn ensure_floors(r: &mut Run, to: u32) -> Result<(), String> {
         let payload = planner(&draft, depth, draft.floors.last().and_then(|f| f.rooms_first_history.as_ref()))?;
         let plan: Plan = serde_json::from_value(payload.clone())
             .map_err(|e| format!("Invalid rooms-first layout for floor {depth}: {e}"))?;
-        let mut floor = floor_from_plan(plan, depth)?;
+        let mut floor = floor_from_plan(plan, depth, draft.rooms_first_cyclic_vents_birth.value_or(false))?;
         crate::rooms_population::install(&mut draft, &mut floor, &payload)
             .map_err(|e| format!("Invalid rooms-first population for floor {depth}: {e}"))?;
         draft.floors.push(Arc::new(floor));
@@ -340,6 +346,7 @@ pub(crate) fn validate(r:&Run) -> bool {
         f.depth==depth as f64 && f.width()==WIDTH && f.height()==HEIGHT && len==WIDTH*HEIGHT
         && f.rooms_first_terrain.as_ref().is_some_and(|v| v.len()==len && v.iter().all(|s| base_tile(s).is_ok()))
         && f.rooms_first_materials.as_ref().is_some_and(|v| v.len()==len)
+        && crate::terrain_runtime::validate_vent_clouds(f,r.rooms_first_cyclic_vents_birth.value_or(false))
         && f.rooms_first_up_approach.as_ref().is_some_and(|&i| i<len)
         && history.next_up_anchor.is_some_and(|p|index(p).is_ok())==(depth<40)
         && history.sphinx_first_depth.is_none_or(|v|(16..=depth).contains(&v))

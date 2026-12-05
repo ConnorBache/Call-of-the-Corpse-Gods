@@ -536,6 +536,9 @@ fn floor(f: &Value, n: usize, w: usize, h: usize) -> Result<()> {
         req(state.mouth_until.keys().all(|&i|i<n),"rooms mouth cells")?;
         req(state.brimstone.keys().all(|&i|i<n),"rooms brimstone cells")?;
         req(state.vents.iter().all(|(&i,v)| i<n && (10..=30).contains(&v.period) && (1..=12).contains(&v.radius)),"rooms vent settings")?;
+        req(state.vent_clouds.iter().all(|(&i,cells)| state.vents.get(&i).is_some_and(|v|v.cyclic)
+            && cells.binary_search(&i).is_ok() && cells.last().is_some_and(|&at|at<n)
+            && cells.windows(2).all(|v|v[0]<v[1])),"rooms vent cloud cells")?;
     }
     for k in [
         "currents",

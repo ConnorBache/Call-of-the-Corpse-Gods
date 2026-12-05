@@ -914,7 +914,7 @@ impl SettingsView {
         if let Some(confirm) = &self.confirm {
             p.rect(370, 275, 540, 190, [11, 13, 21]);
             p.border(370, 275, 540, 190, GOLD);
-            p.text("Confirm", 400, 300, 24, GOLD);
+            p.text("Confirm", 400, 300, crate::typography_ui::WARNING_TITLE_SIZE, GOLD);
             let text = match confirm {
                 Confirmation::Delete(id) => format!(
                     "Delete {}? This cannot be undone.",

@@ -11,6 +11,7 @@ fn value(v: &Field<Vec<f64>>, i: usize) -> f64 {
 pub struct ObservationContext<'a> {
     roots: HashMap<usize, RootObservation>,
     vents: HashMap<usize, &'a crate::GasVent>,
+    vent_clouds: HashMap<usize, &'a str>,
     sources: HashMap<usize, &'a crate::FloorLightSourcesEntry>,
     permanent: HashSet<usize>,
 }
@@ -73,6 +74,8 @@ pub fn observation_context_revision(f: &Floor, revision: f64) -> ObservationCont
         .flatten()
         .map(|v| (v.at as usize, v))
         .collect();
+    let mut vent_clouds = HashMap::new();
+    for (at,gas) in crate::terrain_runtime::active_vent_cells(f) { vent_clouds.entry(at).or_insert(gas); }
     let sources: HashMap<_, _> = f
         .light_sources
         .as_ref()
@@ -93,6 +96,7 @@ pub fn observation_context_revision(f: &Floor, revision: f64) -> ObservationCont
     ObservationContext {
         roots,
         vents,
+        vent_clouds,
         sources,
         permanent,
     }
@@ -114,6 +118,7 @@ pub fn observed_hazards_with_context(
     let ObservationContext {
         roots,
         vents,
+        vent_clouds,
         sources,
         permanent,
     } = context;
@@ -160,6 +165,11 @@ pub fn observed_hazards_with_context(
             out.fire = Field::Value("embers".into())
         } else if e.fire.get(at).copied().unwrap_or(0.) > 0. {
             out.fire = Field::Value(kind.unwrap_or("creature").into());
+        }
+    }
+    if out.gas.is_missing() {
+        if let Some(&gas)=vent_clouds.get(&at) {
+            out.gas=GasPresence { r#type:gas.into(), concentration:1000. }.into();
         }
     }
     if permanent.contains(&at) {

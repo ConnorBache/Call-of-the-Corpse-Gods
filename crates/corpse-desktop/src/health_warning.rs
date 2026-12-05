@@ -24,7 +24,7 @@ impl Warning {
   if matches!(event,Event::Quit{..}|Event::Window{..}|Event::RenderTargetsReset{..}|Event::RenderDeviceReset{..}){Decision::Pass}else{Decision::Block}
  }
 }
-pub fn paint(p:&mut crate::render::Painter,level:u8){p.centered_sheet(|p|{p.rect(430,324,420,100,[12,10,20]);p.border(430,324,420,100,[255,75,85]);p.text(&format!("Health at or below {level}%"),452,342,20,[255,100,110]);p.text("Press space to continue",452,381,17,[255,248,232]);});}
+pub fn paint(p:&mut crate::render::Painter,level:u8){p.centered_sheet(|p|{p.rect(430,324,420,100,[12,10,20]);p.border(430,324,420,100,[255,75,85]);p.text(&format!("Health at or below {level}%"),452,342,crate::typography_ui::WARNING_TITLE_SIZE,[255,100,110]);p.text("Press space to continue",452,381,17,[255,248,232]);});}
 #[cfg(test)]mod tests{
  use super::*;use sdl2::keyboard::Mod;
  fn key(k:Keycode,repeat:bool)->Event{Event::KeyDown{timestamp:0,window_id:0,keycode:Some(k),scancode:None,keymod:Mod::NOMOD,repeat}}
