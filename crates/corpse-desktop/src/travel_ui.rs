@@ -239,6 +239,7 @@ struct Knowledge {
     portals: Vec<Option<usize>>,
     portal_entries: HashSet<usize>,
     stochastic: HashSet<usize>,
+    safe_stochastic: HashSet<usize>,
     ordered_pairs: HashSet<(usize, usize)>,
     start: usize,
     phase: usize,
@@ -248,6 +249,12 @@ struct Knowledge {
     swimming_haste: bool,
     chill: Vec<bool>,
     airborne: bool,
+    // None is the ordinary fixed flight state. Finite levitation adds elapsed
+    // normal ticks to the search; zero-world Fast/Haste steps spend no flight.
+    flight_ticks: Option<usize>,
+    haste_ticks: usize,
+    ongoing_haste: bool,
+    slow_ticks: usize,
     wall_phase: bool,
     forced: bool,
     rooted: bool,
@@ -270,6 +277,15 @@ impl Knowledge {
         let revised_actions = r.simulation_revision.value_or(29.) >= 52.;
         let slowed = c(p, "slowed") > 0.;
         let airborne = travel::flying(r, p);
+        let duration = |status, fresh| {
+            (c(p, status).ceil() as usize).saturating_add(usize::from(c(p, fresh) != 0.))
+        };
+        let flight_ticks = (revised_actions && airborne && c(p, "flying") > 0.).then(|| {
+            let mut without_levitation = p.clone();
+            without_levitation.conditions.shift_remove("flying");
+            (!travel::flying(r, &without_levitation))
+                .then(|| duration("flying", "flyingFresh").min(n * 16 + 1))
+        }).flatten();
         let mut out = Self {
             width,
             height: f.height(),
@@ -288,6 +304,7 @@ impl Knowledge {
             portals: vec![None; n],
             portal_entries: HashSet::new(),
             stochastic: HashSet::new(),
+            safe_stochastic: HashSet::new(),
             ordered_pairs: HashSet::new(),
             start: p.y as usize * width + p.x as usize,
             phase: if revised_actions {ActionStage::observe(r) as usize
@@ -299,10 +316,14 @@ impl Knowledge {
                 else {crate::statuses_ui::is_hasted(r, p)},
             revised_actions,
             fast: corpse_core::ai::fast_movement_enabled(r,p),
-            swimming_haste: revised_actions && !slowed && !airborne
+            swimming_haste: revised_actions && !slowed && (!airborne || flight_ticks.is_some())
                 && corpse_core::revision50_rings::has_effect(r,p,corpse_core::revision50_rings::SWIMMING),
             chill: vec![false;n],
             airborne,
+            flight_ticks,
+            haste_ticks: duration("hasted", "hastedFresh"),
+            ongoing_haste: flight_ticks.is_some() && crate::statuses_ui::has_non_water_haste(r, p),
+            slow_ticks: duration("slowed", "slowedFresh"),
             wall_phase: ability(p, "Phase Through", true),
             forced: c(p, "forcedMove") != 0.,
             rooted: has(p, "enemy:beast:rooted"),
@@ -407,7 +428,14 @@ impl Knowledge {
                     exits.retain(|&exit| !typed_speed || !out.known[exit] || out.tiles[exit] == "speed-up");
                     if exits.is_empty() { continue; }
                     out.portal_entries.insert(at);
-                    if exits.len() == 2 { out.stochastic.insert(at); }
+                    if exits.len() == 2 {
+                        out.stochastic.insert(at);
+                        if exits.iter().all(|&exit| out.known.get(exit) == Some(&true)
+                            && !out.needs_flight(exit))
+                        {
+                            out.safe_stochastic.insert(at);
+                        }
+                    }
                     else if let Some(&exit) = exits.first().filter(|&&exit| out.known.get(exit)==Some(&true)) {
                         out.portals[at] = Some(exit);
                     }
@@ -473,7 +501,37 @@ impl Knowledge {
         self.hasted || (self.swimming_haste && self.known[at] && self.ichor[at] == 0.
             && matches!(self.tiles[at].as_str(), "water" | "shallow-water"))
     }
-    fn phases(&self) -> usize { if self.revised_actions {8} else {4} }
+    fn action_phases(&self) -> usize { if self.revised_actions {8} else {4} }
+    fn phases(&self) -> usize {
+        self.action_phases() * (self.flight_ticks.unwrap_or(0) + 1)
+    }
+    fn airborne_at(&self, state: usize) -> bool {
+        if let Some(limit) = self.flight_ticks { state / self.action_phases() < limit }
+        else { self.airborne }
+    }
+    fn projected_haste(&self, at: usize, state: usize) -> bool {
+        if self.flight_ticks.is_none() { return self.hasted_at(at); }
+        let elapsed = state / self.action_phases();
+        // After levitation expires, timed haste no longer affects whether the
+        // route can take a flight-only shortcut; retain conservative ground timing.
+        (elapsed >= self.slow_ticks && (self.ongoing_haste || elapsed < self.haste_ticks))
+            || (!self.airborne_at(state) && self.swimming_haste && self.known[at]
+                && self.ichor[at] == 0. && matches!(self.tiles[at].as_str(), "water" | "shallow-water"))
+    }
+    fn needs_flight(&self, at: usize) -> bool {
+        self.deep(at) || matches!(self.tiles[at].as_str(), "chasm" | "mouth")
+    }
+    fn finish_step(&self, at: usize, state: usize, next_phase: usize, ticks: usize) -> Option<(usize, usize)> {
+        let Some(limit) = self.flight_ticks else { return Some((at, next_phase)); };
+        let elapsed = state / self.action_phases();
+        let next_elapsed = elapsed.saturating_add(ticks).min(limit);
+        // Flight protects entry before the turn, but chasm settling and currents
+        // use the state after the normal-turn condition countdown.
+        if elapsed < limit && next_elapsed == limit && self.needs_flight(at) {
+            return None;
+        }
+        Some((at, next_elapsed * self.action_phases() + next_phase))
+    }
     fn diagonal(&self, from: usize, to: usize) -> bool {
         movement::diagonal_step_allowed(
             &self.tiles,
@@ -489,12 +547,12 @@ impl Knowledge {
             self.wall_phase,
         )
     }
-    fn traversable(&self, from: usize, to: usize) -> bool {
+    fn traversable(&self, from: usize, to: usize, airborne: bool) -> bool {
         ((!matches!(self.tiles[to].as_str(), "wall" | "tree") && !self.grates[to])
             || self.wall_phase)
             && (self.forced || self.diagonal(from, to))
             && (self.forced || (!self.rooted && self.habitat(self.start) && self.habitat(to)))
-            && (self.tiles[to] != "chasm" || self.airborne)
+            && (!matches!(self.tiles[to].as_str(), "chasm" | "mouth") || airborne)
     }
     fn current(&self, i: usize) -> Option<usize> {
         let code = self.currents[i];
@@ -532,36 +590,43 @@ impl Knowledge {
         state: usize,
         target: usize,
     ) -> Option<(usize, usize)> {
+        let airborne = self.airborne_at(state);
+        let phase = state % self.action_phases();
         if (entered != target && matches!(self.tiles[entered].as_str(), "up" | "down" | "pit"))
             || !self.known[entered]
-            || self.deep(entered)
+            || (self.deep(entered) && !(self.revised_actions && airborne))
             || !self.diagonal(from, entered)
-            || (!self.traversable(from, entered)
+            || (!self.traversable(from, entered, airborne)
                 && !self.doors[entered]
-                && !(entered == target && matches!(self.tiles[entered].as_str(), "chasm" | "pit")))
+                && !(entered == target && matches!(self.tiles[entered].as_str(), "chasm" | "pit")
+                    && (self.flight_ticks.is_none() || !self.airborne)))
         {
             return None;
         }
         // Do not turn one possible random outcome into a promised route. A
         // stochastic entry may only be the final explicitly selected square.
         if self.stochastic.contains(&entered) {
-            return (entered == target).then_some((entered, 0));
+            return (entered == target
+                && (self.flight_ticks.is_none() || !airborne
+                    || (!self.needs_flight(entered) && self.safe_stochastic.contains(&entered))))
+                .then_some((entered, state - phase));
         }
         let crossed = if self.ordered_pairs.contains(&(from,entered)) { entered } else if self.portal_entries.contains(&entered) {
             let mate = self.portals[entered]?;
-            if !self.known[mate] || self.deep(mate) || !self.habitat(mate)
+            if !self.known[mate] || (self.deep(mate) && !(self.revised_actions && airborne)) || !self.habitat(mate)
                 || (!self.wall_phase && (matches!(self.tiles[mate].as_str(), "wall" | "tree") || self.grates[mate]))
-                || (self.tiles[mate] == "chasm" && !self.airborne)
+                || (matches!(self.tiles[mate].as_str(), "chasm" | "mouth") && !airborne)
                 || (self.occupied.contains(&mate) && entered != target && mate != target) {
                 return None;
             }
             mate
         } else { entered };
         let came_bit = if self.revised_actions {4} else {2};
-        let chilled=self.revised_actions && state&3==ActionStage::ReadyHaste as usize && self.chill[from];
+        let chilled=self.revised_actions && phase&3==ActionStage::ReadyHaste as usize && self.chill[from];
+        let slowed = self.flight_ticks.is_some() && state / self.action_phases() < self.slow_ticks;
         if self.revised_actions {
-            let (next, ticks) = ActionStage::from_index(state & 3).advance(self.hasted_at(from)&&!chilled,self.fast&&!chilled);
-            if !ticks { return Some((crossed,next as usize + (state & came_bit))); }
+            let (next, ticks) = ActionStage::from_index(phase & 3).advance(self.projected_haste(from,state)&&!chilled,self.fast&&!chilled);
+            if !ticks { return self.finish_step(crossed,state,next as usize + (phase & came_bit),0); }
         } else if state & 1 == 0 && self.hasted {
             return Some((crossed, 1 + (state & came_bit)));
         }
@@ -574,12 +639,15 @@ impl Knowledge {
                     < ((from % self.width) as f64 - qx).hypot((from / self.width) as f64 - qy)
             })
         {
-            return Some((crossed, 1 + came_bit));
+            return self.finish_step(crossed,state,1 + came_bit,0);
         }
-        let arrival = if self.airborne { crossed } else {
+        let arrival = if airborne { crossed } else {
             self.current(crossed).filter(|at| !self.occupied.contains(at)).unwrap_or(crossed)
         };
-        (self.known[arrival] && !self.deep(arrival)).then_some((arrival, 0))
+        if !self.known[arrival] || (self.deep(arrival) && !(self.revised_actions && airborne)) {
+            return None;
+        }
+        self.finish_step(arrival, state, 0, 1 + usize::from(slowed || chilled))
     }
     /// One multi-goal search over the same bounded movement graph as click
     /// travel. Unknown cells contribute frontier adjacency only, never terrain.
@@ -614,6 +682,7 @@ impl Knowledge {
             return vec![];
         }
         let target = y * self.width + x;
+        if !self.known[target] { return vec![]; }
         if direct
             && x.abs_diff(self.start % self.width)
                 .max(y.abs_diff(self.start / self.width))
@@ -704,6 +773,40 @@ fn displaced(
     displaced_to_goal(start, initial_phase, phases, width, height,
         |at| at == target || target_alias == Some(at), transition, avoid, avoid_first)
 }
+#[derive(Clone, Copy)]
+struct RouteLabel {
+    prev: usize,
+    entered: usize,
+    distance: usize,
+    priority: u64,
+    cost: u64,
+}
+impl Default for RouteLabel {
+    fn default() -> Self {
+        Self { prev: usize::MAX, entered: 0, distance: usize::MAX, priority: u64::MAX, cost: u64::MAX }
+    }
+}
+enum RouteLabels {
+    Dense(Vec<RouteLabel>),
+    Sparse(HashMap<usize, RouteLabel>),
+}
+impl RouteLabels {
+    fn get(&self, key: usize) -> RouteLabel {
+        match self {
+            Self::Dense(labels) => labels[key],
+            Self::Sparse(labels) => labels.get(&key).copied().unwrap_or_default(),
+        }
+    }
+    fn set(&mut self, key: usize, label: RouteLabel) {
+        match self {
+            Self::Dense(labels) => labels[key] = label,
+            Self::Sparse(labels) => { labels.insert(key, label); }
+        }
+    }
+}
+
+/// O(S) scratch and O(S) unweighted/O(S log S) weighted for S reached nodes
+/// (eight grid neighbors per node); S ≤ 8V(T+1) with T normal flight ticks.
 fn displaced_to_goal(
     start: usize,
     initial_phase: usize,
@@ -720,11 +823,9 @@ fn displaced_to_goal(
     if start >= cells || initial_phase >= phases {
         return vec![];
     }
-    let mut prev = vec![usize::MAX; count];
-    let mut distances = vec![usize::MAX; count];
-    let mut costs = vec![u64::MAX; count];
-    let mut priorities = vec![u64::MAX; count];
-    let mut entered_at = vec![0; count];
+    let mut labels = if phases <= 8 {
+        RouteLabels::Dense(vec![RouteLabel::default(); count])
+    } else { RouteLabels::Sparse(HashMap::new()) };
     let scale = count as u64 + 1;
     let exposure_scale = scale * scale;
     let weighted = avoid.is_some() || avoid_first.is_some();
@@ -740,10 +841,7 @@ fn displaced_to_goal(
     let mut head = 0;
     let mut order = 0;
     let mut goal = None;
-    prev[initial] = initial;
-    distances[initial] = 0;
-    costs[initial] = 0;
-    priorities[initial] = 0;
+    labels.set(initial, RouteLabel { prev: initial, entered: start, distance: 0, cost: 0, priority: 0 });
     while if weighted {
         !heap.is_empty()
     } else {
@@ -752,27 +850,24 @@ fn displaced_to_goal(
         let e = if weighted {
             heap.pop().unwrap()
         } else {
-            let mut e = queue[head];
+            let e = queue[head];
             head += 1;
-            e.cost = costs[e.state];
             e
         };
         let from = e.state % cells;
         let phase = e.state / cells;
-        if e.priority != priorities[e.state] || e.cost != costs[e.state] {
-            continue;
-        }
+        let label = labels.get(e.state);
+        if weighted && (e.priority, e.cost) != (label.priority,label.cost) { continue; }
         if let Some(g) = goal {
-            if if weighted {
-                (e.priority, e.cost) > (priorities[g], costs[g])
-            } else {
-                distances[e.state] > distances[g]
-            } {
-                break;
-            }
+            let g = labels.get(g);
+            if if weighted { (label.priority,label.cost) > (g.priority,g.cost) }
+               else { label.distance > g.distance } { break; }
         }
         if is_goal(from) {
-            if goal.is_none_or(|g| (e.priority, e.cost) < (priorities[g], costs[g])) {
+            if goal.is_none_or(|g| {
+                let g = labels.get(g);
+                (label.priority,label.cost) < (g.priority,g.cost)
+            }) {
                 goal = Some(e.state)
             }
             continue;
@@ -790,15 +885,16 @@ fn displaced_to_goal(
                 continue;
             }
             let key = next_phase * cells + at;
-            let priority = e.priority + u64::from(avoid_first.is_some_and(|v| v[entered] || v[at]));
-            let cost = e.cost
+            let priority = label.priority + u64::from(avoid_first.is_some_and(|v| v[entered] || v[at]));
+            let cost = label.cost
                 + u64::from(avoid.is_some_and(|v| v[entered] || v[at])) * exposure_scale
                 + scale
                 + u64::from(dx != 0 && dy != 0);
-            if (priority, cost) >= (priorities[key], costs[key]) {
+            let previous = labels.get(key);
+            if (priority, cost) >= (previous.priority, previous.cost) {
                 continue;
             }
-            if weighted || prev[key] == usize::MAX {
+            if weighted || previous.prev == usize::MAX {
                 order += 1;
                 let next = Entry {
                     state: key,
@@ -812,17 +908,14 @@ fn displaced_to_goal(
                     queue.push(next)
                 }
             }
-            prev[key] = e.state;
-            distances[key] = distances[e.state] + 1;
-            costs[key] = cost;
-            priorities[key] = priority;
-            entered_at[key] = entered;
+            labels.set(key, RouteLabel { prev: e.state, entered, distance: label.distance + 1, priority, cost });
         }
     }
     let Some(mut key) = goal else { return vec![] };
     let mut path = vec![];
     while key != initial {
-        let entered = entered_at[key];
+        let label = labels.get(key);
+        let entered = label.entered;
         let at = key % cells;
         path.push(Step {
             x: entered % width,
@@ -831,7 +924,7 @@ fn displaced_to_goal(
             arrival_y: at / width,
             uncertain: false,
         });
-        key = prev[key];
+        key = label.prev;
     }
     path.reverse();
     path
@@ -857,8 +950,28 @@ pub fn start(r: &Run, x: usize, y: usize) -> Start {
     let path = path_to(r, x, y, true);
     let p = &r.player;
     let adjacent = (x as f64 - p.x).abs().max((y as f64 - p.y).abs()) <= 1.;
+    let attack = adjacent && blocking_actor(r, x, y);
+    if adjacent && path.is_empty() && !attack && c(p, "flying") > 0. {
+        let view = crate::dream_ui::observation_run(r);
+        let r = view.as_ref();
+        let mask = vision::terrain_visibility(r);
+        if let Some(mut k) = Knowledge::observe(r, &mask, |a| vision::visible_actor(r, a))
+            .filter(|k| k.flight_ticks.is_some() && x < k.width && y < k.height)
+        {
+            k.flight_ticks = None;
+            // An explicit click still falls back to a manual step for unknown
+            // terrain, bump-attacks, and ordinary jump confirmations. Do not
+            // convert a known failed flight crossing into an unsafe direct move.
+            let entered = y * k.width + x;
+            if k.transition(k.start, entered, k.phase, entered)
+                .is_some_and(|(at, _)| k.needs_flight(at) || k.stochastic.contains(&entered))
+            {
+                return Start::NoPath;
+            }
+        }
+    }
     if adjacent
-        && (blocking_actor(r, x, y)
+        && (attack
             || path.is_empty()
             || path.first().is_some_and(|s| s.x == x && s.y == y))
     {
@@ -1533,3 +1646,7 @@ mod tests {
     }
 
 }
+
+#[cfg(test)]
+#[path = "revision52_flight_pathing_tests.rs"]
+mod revision52_flight_pathing_tests;

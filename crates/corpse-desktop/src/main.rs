@@ -39,6 +39,7 @@ mod embedded_assets;
 mod entity_profile;
 mod hazards_ui;
 mod future_confirmation;
+mod prompt_buttons;
 mod inspection_ui;
 mod manual;
 mod bestiary_progress;
@@ -754,15 +755,16 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                 && !matches!(event, Event::Quit { .. } | Event::Window { .. }) { continue; }
             if health_warning.observe(run.as_ref().filter(|r|screen==Screen::Game&&r.run.status=="playing").map(|r|(r.run.player.hp,r.run.player.max_hp))){dirty=true;tile_plan.invalidate();tile_overlays.invalidate();force_texture_upload=true;}
             effects.gameplay_pause.observe(run.as_ref().filter(|_|screen==Screen::Game).map(|r|&r.run));
+            let prompt_click = prompt_buttons::sheet_click(&event, &painter, canvas.window().size());
             if health_warning.active()&&!effects.gameplay_pause.fall_active() {
                 effects.gameplay_pause.interrupt_for_health();
-                match health_warning.event(&event){
+                match health_warning.event_with_click(&event,prompt_click){
                     health_warning::Decision::Dismiss=>{dirty=true;tile_plan.invalidate();tile_overlays.invalidate();force_texture_upload=true;continue;},
                     health_warning::Decision::Block=>continue,
                     health_warning::Decision::Pass=>{},
                 }
             }
-            match effects.gameplay_pause.event(&event) {
+            match effects.gameplay_pause.event_with_click(&event,prompt_click) {
                 gameplay_pause::Decision::Continue(command)=>{
                     if let (Some(command),Some(r))=(command,run.as_mut()) {
                         notice=match dispatch(r,&mut effects,start.elapsed().as_millis() as f64,&command){Ok(_)=>String::new(),Err(e)=>e.to_string()};
@@ -773,7 +775,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                 gameplay_pause::Decision::Pass=>{},
             }
             let terminal_status=run.as_ref().filter(|_|screen==Screen::Game).map(|r|r.run.status.as_str()).unwrap_or("playing");
-            match death_pause.event_for_status(terminal_status,&event) {
+            match death_pause.event_for_status_with_click(terminal_status,&event,gameplay_pause::continue_click(prompt_click)) {
                 death_pause::Decision::Advance => {
                     if terminal_status == "dead" {
                         ending_fade.acknowledge_death();
@@ -795,7 +797,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
             // Track Space release above, but don't let queued clicks/Enter
             // activate unseen results-screen controls during the reveal.
             if results_fade.is_some() && death_pause::ResultsFade::blocks_input(&event) { continue; }
-            match health_warning.event(&event){
+            match health_warning.event_with_click(&event,prompt_click){
                 health_warning::Decision::Dismiss=>{dirty=true;tile_plan.invalidate();tile_overlays.invalidate();force_texture_upload=true;continue;},
                 health_warning::Decision::Block=>continue,
                 health_warning::Decision::Pass=>{},
@@ -1046,7 +1048,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
             }
             // A dismissal owns the press: do not move, rally or open a second panel underneath it.
             use sdl2::mouse::MouseButton::{Left,Right};
-            if let Event::MouseButtonDown{x,y,mouse_btn:button @ (Left|Right),..}=event {
+            if let Event::MouseButtonDown{x,y,mouse_btn:button @ (Left|Right),clicks,..}=event {
                 let left=button==Left;
                 let should_close=|bounds:modal_ui::Rect, (x,y):(i32,i32)|
                     !bounds.contains(x,y) || left && modal_ui::close_button(bounds).contains(x,y);
@@ -1060,7 +1062,15 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                     let window=canvas.window().size();
                     if let Some((_,message))=&hazard_prompt {
                         let b=painter.hazard_layout(message).0;
-                        if should_close(b,painter.logical_point_for_dock(b,rx,ry,window)) {
+                        let point=painter.logical_point_for_dock(b,rx,ry,window);
+                        let answer = if left && clicks == 1 { prompt_buttons::hit(&prompt_buttons::yes_no(b),point) } else { None };
+                        if let Some(key) = answer {
+                            if let Some(result) = answer_hazard_prompt(&mut hazard_prompt,key,run.as_mut(),
+                                &mut effects,&mut condition_meters,start.elapsed().as_millis() as f64) {
+                                notice=result;
+                            }
+                            dirty=true;
+                        } else if should_close(b,point) {
                             hazard_prompt=None;dirty=true;
                         }
                         continue;
@@ -1248,21 +1258,9 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                         continue;
                     }
                     if hazard_prompt.is_some() {
-                        if let Some(command) = future_confirmation::answer(&mut hazard_prompt, key) {
-                            if matches!(&command, Command::Ability { id, .. } if id == "morae-see-the-future" || id == "numo-revert") {
-                                condition_meters.reset();
-                            }
-                            if let Some(r) = run.as_mut() {
-                                notice = match dispatch(
-                                    r,
-                                    &mut effects,
-                                    start.elapsed().as_millis() as f64,
-                                    &command,
-                                ) {
-                                    Ok(_) => String::new(),
-                                    Err(e) => e.to_string(),
-                                };
-                            }
+                        if let Some(result) = answer_hazard_prompt(&mut hazard_prompt,key,run.as_mut(),
+                            &mut effects,&mut condition_meters,start.elapsed().as_millis() as f64) {
+                            notice=result;
                         }
                         continue;
                     }
@@ -3456,6 +3454,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
             screen,engine:run.as_ref(),cursor:keyboard_cursor.active(),tile:hover_tile,inventory,
             help:help.active(),resting:resting.is_some(),item:pending_item.is_some(),ability:pending_ability.is_some(),
             history:history.is_some(),context:context_detail.is_some(),ability_detail:ability_detail.is_some(),
+            hazard_prompt:hazard_prompt.is_some(),
             ability_detail_bounds:ability_detail.as_ref().zip(run.as_ref()).and_then(|((id,anchor),r)|
                 painter.ability_detail_damage(&ability_ui::observe_detail(&r.run,id),*anchor)),
         })? {break 'running;}
@@ -3688,6 +3687,23 @@ mod tests {
         assert_eq!(key_command(Keycode::Period), Some(Command::Wait));
         assert_eq!(key_command(Keycode::Escape), None);
     }
+}
+
+/// Keyboard answers and dock button clicks consume the same queued command.
+fn answer_hazard_prompt(
+    pending: &mut Option<(Command, String)>,
+    key: Keycode,
+    engine: Option<&mut temporal::Engine>,
+    effects: &mut effects::Effects,
+    meters: &mut statuses_ui::ConditionMeters,
+    now: f64,
+) -> Option<String> {
+    let command = future_confirmation::answer(pending, key)?;
+    if matches!(&command, Command::Ability { id, .. } if id == "morae-see-the-future" || id == "numo-revert") {
+        meters.reset();
+    }
+    Some(dispatch(engine?, effects, now, &command)
+        .map(|_| String::new()).unwrap_or_else(|err| err.to_string()))
 }
 
 /// Core command + receipt/event processing, plus O(I) dagger lookup for I items.

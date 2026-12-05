@@ -1885,9 +1885,11 @@ fn actor_action_inner(r: &mut Run, id: f64, bonus: bool, paralyzed: &[f64], cach
             }
             return Ok(());
         }
-        if !bonus && ai::automatic_birth_twins(r, id)? { return Ok(()); }
+        let sighted_birth = ai::birthers_require_sight_of_player(r);
+        if !bonus && !sighted_birth && ai::automatic_birth_twins(r, id, false)? { return Ok(()); }
         if crate::revision50_control_amulets::discord_turn(r,id,bonus)? {return Ok(());}
         if a.state == "ally" {
+            if !bonus && sighted_birth && ai::automatic_birth_twins(r, id, false)? { return Ok(()); }
             ally_turn(r, id, bonus, cache)?;
             return Ok(());
         }
@@ -1991,6 +1993,14 @@ fn actor_action_inner(r: &mut Run, id: f64, bonus: bool, paralyzed: &[f64], cach
             }
             a.conditions.insert("targetId".into(), p.id);
             a.last_seen = Field::Value(ActorLastSeen { x: p.x, y: p.y });
+        }
+        if !bonus && sighted_birth && condition(&a, "seesPlayer") > 0.
+            && crate::enemy_traits::auto_twins(r, &a)
+        {
+            // Commit this turn's awareness once, then let a successful birth
+            // consume the action. The normal detection lottery is not repeated.
+            *actor_mut_trusted(r, id).unwrap() = a.clone();
+            if ai::automatic_birth_twins(r, id, true)? { return Ok(()); }
         }
         let resting = !bonus && ai::advance_rest(r, &mut a, detected_player);
         *actor_mut_trusted(r, id).unwrap() = a.clone();

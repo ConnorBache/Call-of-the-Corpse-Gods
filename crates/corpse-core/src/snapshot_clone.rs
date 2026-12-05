@@ -81,6 +81,8 @@ fn clone_snapshot_state(run:&Run)->Run {
             phantasmii_birth_shards: Default::default(),
             execute_rules_from: Default::default(),
             whole_heart_energy_from: Default::default(),
+            vent_dispersion_from: Default::default(),
+            vision_birthers_from: Default::default(),
             combat_pack_rules_from: match run.combat_pack_rules_from { crate::Field::Value(_) => 0usize.into(), _ => crate::Field::Missing },
             soul_stone_from: Default::default(),
             loot_redesign_birth: run.loot_redesign_birth.clone(),

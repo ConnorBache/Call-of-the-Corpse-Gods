@@ -63,7 +63,7 @@ fn r52_shallow_water_has_normal_cost_for_visible_and_remembered_routes_in_both_p
 }
 
 #[test]
-fn r52_deep_water_is_not_an_endpoint_or_bridge_with_swimming_flight_drown_or_memory() {
+fn r52_deep_water_requires_sustained_flight_for_a_route_including_remembered_water() {
     for current in [false, true] { for mobility in ["ordinary", "swimming", "flight", "drown"] {
         let mut r = room();
         match mobility {
@@ -74,8 +74,16 @@ fn r52_deep_water_is_not_an_endpoint_or_bridge_with_swimming_flight_drown_or_mem
         }
         for y in 1..W-1 { set_tile(&mut r, 4, y, "water"); }
         let k = Knowledge::observe(&r, &[current; N], |_| false).unwrap();
-        assert!(k.path(7,4,false).is_empty(), "deep bridge: {current}/{mobility}");
-        assert!(k.path(4,4,true).is_empty(), "deep target: {current}/{mobility}");
+        let crossing = k.path(7,4,false);
+        let over_water = k.path(4,4,true);
+        if mobility == "flight" {
+            assert_eq!(entered(&crossing), straight());
+            assert!(has_deep(&crossing,&k));
+            assert_eq!(over_water.last().map(|s| (s.arrival_x,s.arrival_y)),Some((4,4)));
+        } else {
+            assert!(crossing.is_empty(), "deep bridge: {current}/{mobility}");
+            assert!(over_water.is_empty(), "deep target: {current}/{mobility}");
+        }
         // One shallow connection, not the adjacent deep squares, opens the route.
         set_tile(&mut r, 4, 4, "shallow-water");
         let k = Knowledge::observe(&r, &[current; N], |_| false).unwrap();

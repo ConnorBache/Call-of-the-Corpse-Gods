@@ -807,22 +807,126 @@ pub fn gas_kind_at_tile(f: &Floor, i: usize) -> Option<&str> {
         .or_else(||crate::terrain_runtime::vent_gas_at(f,i))
 }
 
+/// A live load adopts the new vent behavior after the already-recorded commands.
+pub fn admit_vent_dispersion(r: &mut Run) -> Result<(), String> {
+    validate_vent_dispersion(r)?;
+    if r.rooms_first_cyclic_vents_birth.value_or(false) && r.vent_dispersion_from.is_missing() {
+        r.vent_dispersion_from = r.replay.len().into();
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_vent_dispersion(r: &Run) -> Result<(), String> {
+    if !r.vent_dispersion_from.is_missing()
+        && !(r.rooms_first_cyclic_vents_birth.value_or(false)
+            && matches!(r.vent_dispersion_from, Field::Value(n) if n <= r.replay.len()))
+    {
+        return Err("Invalid vent dispersion command boundary".into());
+    }
+    Ok(())
+}
+
+pub(crate) fn apply_vent_dispersion_replay_policy(r: &mut Run, from: &Field<usize>, cursor: usize) {
+    if from.as_ref() == Some(&cursor) { r.vent_dispersion_from = cursor.into(); }
+    else if cursor == 0 { r.vent_dispersion_from = Field::Missing; }
+}
+
+fn gas_volume_at(f: &Floor, at: usize) -> f64 {
+    f.environment.as_ref().and_then(|e| e.gas_volume.as_ref())
+        .and_then(|v| v.get(at)).copied().unwrap_or(0.)
+}
+
+/// Meter gas only at the source. A larger authored radius increases pressure;
+/// narrow or closed spaces build less pressure. The normal diffusion pass alone
+/// determines the cloud footprint, and normal dissipation removes all gas.
+fn emit_cyclic_vent_gas(f: &mut Floor, at: usize, gas: &str, radius: u32, gas_ready: &mut bool) -> Result<(), String> {
+    if !gas_passable(f, at) { return Ok(()); }
+    if f.environment.as_ref().and_then(|e| gas_kind_at(e, at)).is_some_and(|g| g != gas) {
+        return Ok(()); // Do not replace a different gas occupying the source.
+    }
+    let size = GridSize { width: f.width(), height: f.height() };
+    let open = propagation::NEIGHBORS.iter()
+        .filter(|&&(dx, dy)| size.adjacent(at, dx, dy).is_some_and(|i| gas_passable(f, i))).count();
+    // Target a few units after the first spread pass, not a 1000-unit gas bomb.
+    // A sealed vent has no plume; a single outlet (e.g. grate) gets a small jet.
+    let target = if open == 0 { 2. }
+        else { (open + 1) as f64 * f64::from(3 + radius.div_ceil(2)) };
+    let existing = if f.environment.as_ref().and_then(|e| gas_kind_at(e, at)) == Some(gas) {
+        gas_volume_at(f, at)
+    } else { 0. };
+    if existing < target {
+        // The ordinary kernel may leave untyped volume after dissipation.
+        // It is not a cloud and must not be retyped into a new high-volume one.
+        if existing == 0. && gas_volume_at(f, at) > 0. {
+            crate::capture_pilot::mark_gas_write(f.depth.to_bits(), at, true);
+            let e = f.environment.as_mut().unwrap();
+            e.gas_volume.as_mut().unwrap()[at] = 0.;
+        }
+        if !*gas_ready {
+            initialize(f)?;
+            *gas_ready = true;
+        }
+        let depth_bits = f.depth.to_bits();
+        deposit_initialized_gas(f.environment.as_mut().unwrap(), depth_bits, at, gas, target - existing, -1.);
+        f.dirty = true;
+    }
+    Ok(())
+}
+
 /// Frozen cells deliberately do not stop vent countdowns (v48 custom contract).
 /// Returns erupted vent cells for the caller's visibility-gated log/events.
 pub fn tick_vents(f: &mut Floor) -> Result<Vec<usize>, String> {
+    tick_vents_with_dispersion(f, false)
+}
+
+fn tick_vents_with_dispersion(f: &mut Floor, disperse: bool) -> Result<Vec<usize>, String> {
     let _timing_function = crate::timing::span("environment.vents");
     let mut erupted = vec![];
     let mut clearing = vec![];
+    let mut feeding = vec![];
+    // Transitional footprint from a save made while a previous-build vent was on.
+    // Never clear anything from the ordinary gas layer.
+    if disperse {
+        if let Some(state) = f.rooms_hazard_state.as_mut().filter(|s| !s.vent_clouds.is_empty()) {
+            if let Some(vents) = f.vents.as_mut() {
+                for v in vents.iter_mut().filter(|v| state.vent_clouds.contains_key(&(v.at as usize))) {
+                    v.phase = "feeding".into();
+                }
+            }
+            state.vent_clouds.clear();
+            f.dirty = true;
+        }
+    }
+    let size = GridSize { width: f.width(), height: f.height() };
     if let Some(vents) = f.vents.as_mut() {
         for (i, v) in vents.iter_mut().enumerate() {
-            if v.phase != "waiting" {
-                continue;
-            }
+            if v.phase != "waiting" && !(disperse && matches!(v.phase.as_str(), "feeding" | "vent-rest")) { continue; }
             if v.countdown > 0. {
                 v.countdown -= 1.
             }
+            let at = v.at as usize;
+            if v.phase == "vent-rest" && v.gas == "paralysis" && v.countdown < 6.
+                && f.environment.as_ref().is_some_and(|e| {
+                    std::iter::once(at).chain(propagation::NEIGHBORS.iter()
+                        .filter_map(|&(dx, dy)| size.adjacent(at, dx, dy)))
+                        .any(|cell| gas_kind_at(e, cell) == Some("paralysis"))
+                })
+            {
+                // The exposure refreshes paralysis for five turns. Leave an
+                // escape window after nearby gas clears before the next pulse.
+                v.countdown = 6.;
+            }
             if v.countdown > 0. {
-                let at=v.at as usize;
+                if v.phase == "feeding" {
+                    if f.rooms_hazard_state.as_ref().and_then(|s| s.vents.get(&at))
+                        .is_some_and(|spec| spec.cyclic && v.countdown > f64::from(spec.period - spec.cloud_turns()))
+                    {
+                        feeding.push(i);
+                    } else {
+                        v.phase = "vent-rest".into();
+                        f.dirty = true;
+                    }
+                }
                 if let Some(s)=f.rooms_hazard_state.as_ref().filter(|s|s.vent_clouds.contains_key(&at))
                     .and_then(|s|s.vents.get(&at)) {
                     if v.countdown <= f64::from(s.period - s.cloud_turns()) { clearing.push(at); }
@@ -837,6 +941,13 @@ pub fn tick_vents(f: &mut Floor) -> Result<Vec<usize>, String> {
         f.dirty = true;
     }
     let mut cells = vec![];
+    let mut gas_ready = false;
+    for index in feeding {
+        let v = &f.vents.as_ref().unwrap()[index];
+        let (at, gas) = (v.at as usize, v.gas.clone());
+        let spec = f.rooms_hazard_state.as_ref().unwrap().vents[&at];
+        emit_cyclic_vent_gas(f, at, &gas, spec.radius, &mut gas_ready)?;
+    }
     for index in erupted {
         let (at, gas) = {
             let v = &f.vents.as_ref().unwrap()[index];
@@ -844,6 +955,26 @@ pub fn tick_vents(f: &mut Floor) -> Result<Vec<usize>, String> {
         };
         if let Some(spec) = f.rooms_hazard_state.as_ref().and_then(|s|s.vents.get(&at)).copied() {
             if !GAS_TYPES.contains(&gas.as_str()) { return Err(format!("Unknown gas type: {gas}")); }
+            if spec.cyclic && disperse {
+                if !matches!(gas.as_str(), "caustic" | "paralysis") {
+                    return Err(format!("Invalid cyclic vent gas: {gas}"));
+                }
+                // A confined plume can take longer to clear. Let the source
+                // actually clear rather than sustain an uninterrupted cloud.
+                if f.environment.as_ref().and_then(|e| gas_kind_at(e, at)) == Some(gas.as_str())
+                    && gas_volume_at(f, at) > 0.
+                {
+                    f.vents.as_mut().unwrap()[index].countdown = 1.;
+                    continue;
+                }
+                emit_cyclic_vent_gas(f, at, &gas, spec.radius, &mut gas_ready)?;
+                let v = &mut f.vents.as_mut().unwrap()[index];
+                v.countdown = f64::from(spec.period);
+                v.phase = "feeding".into();
+                f.dirty = true;
+                cells.push(at);
+                continue;
+            }
             let cloud=crate::terrain_runtime::vent_cells(f,at,spec.radius);
             if spec.cyclic {
                 if !matches!(gas.as_str(),"caustic"|"paralysis") { return Err(format!("Invalid cyclic vent gas: {gas}")); }
@@ -1333,7 +1464,8 @@ pub fn tick_environment_options_with_falls(
     if !crate::dreamwalking::context_dream(r) {crate::ichor::tick_fish(r)?;}
     crate::terrain_runtime::tick_brimstone(r)?;
     let leaf_sources = refresh_razorleaves(r, &ids);
-    let vent_events = tick_vents(r.floor_mut().unwrap())?;
+    let disperse_vents = r.vent_dispersion_from.as_ref().is_some();
+    let vent_events = tick_vents_with_dispersion(r.floor_mut().unwrap(), disperse_vents)?;
     for at in vent_events {
         let f = r.floor().unwrap();
         let width = f.width();
@@ -2449,4 +2581,131 @@ pub(crate) fn capture_pilot_gas_borrowed(r:&Run,depth_bits:u64,index:usize)->Res
     let e=match &f.environment{Field::Missing=>return Ok(PilotGas::Missing),Field::Null=>return Ok(PilotGas::Null),Field::Value(e)=>e};
     let kind=match &e.gas_type{Field::Missing=>PilotCell::Missing,Field::Null=>PilotCell::Null,Field::Value(v)=>PilotCell::Value(v.get(index).ok_or("gas type shape mismatch")?.as_deref())};
     Ok(PilotGas::Value{kind,volume:pilot_number_borrow(&e.gas_volume,index)?,owner:pilot_number_borrow(&e.gas_owner,index)?,player:pilot_number_borrow(&e.gas_player,index)?})
+}
+
+
+#[cfg(test)]
+mod dispersing_vent_tests {
+    use super::*;
+    use crate::{GasVent, terrain_runtime::RoomsVent};
+
+    fn vent_room(gas: &str, period: u32, delay: f64, tunnel: bool) -> (Floor, usize) {
+        let r: Run = serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        let mut f = r.floor().unwrap().clone();
+        let w = f.width();
+        let at = 5 * w + 5;
+        f.tiles.fill("wall".into());
+        f.environment = Field::Missing;
+        f.doors = Field::Missing;
+        if tunnel {
+            for i in 0..6 { f.tiles[at+i] = if i==1 { "grate" } else { "floor" }.into(); }
+        } else {
+            for dy in -4isize..=4 {
+                for dx in -4isize..=4 {
+                    f.tiles[(at as isize + dy * w as isize + dx) as usize] = "floor".into();
+                }
+            }
+        }
+        f.vents = vec![GasVent { at: at as f64, gas: gas.into(), countdown: delay,
+            phase: "waiting".into(), ..Default::default() }].into();
+        f.rooms_hazard_state.get_or_insert_with(Default::default).vents.insert(at,
+            RoomsVent { radius: 5, period, cyclic: true });
+        (f, at)
+    }
+
+    #[test]
+    fn dispersing_vent_starts_at_source_then_uses_normal_gas() {
+        let (mut f, at) = vent_room("paralysis", 17, 14., false);
+        for _ in 0..13 {
+            assert!(tick_vents_with_dispersion(&mut f, true).unwrap().is_empty());
+            assert!(f.environment.is_missing(), "must not feed before its first pulse");
+        }
+        assert_eq!(tick_vents_with_dispersion(&mut f, true).unwrap(), vec![at]);
+        assert_eq!(gas_kind_at_tile(&f, at), Some("paralysis"));
+        assert_eq!(gas_kind_at_tile(&f, at+1), None, "release is not an instant footprint");
+        assert!(f.rooms_hazard_state.as_ref().unwrap().vent_clouds.is_empty());
+        let mut rng = 123;
+        propagate_gas(&mut f, &mut rng, &[]).unwrap();
+        assert_eq!(gas_kind_at_tile(&f, at+1), Some("paralysis"));
+        let encoded = serde_json::to_string(&f).unwrap();
+        let mut copy: Floor = serde_json::from_str(&encoded).unwrap();
+        let mut copy_rng = rng;
+        let mut last_lit = 0;
+        let mut cleared_at = None;
+        for turn in 1..240 {
+            tick_vents_with_dispersion(&mut f, true).unwrap();
+            tick_vents_with_dispersion(&mut copy, true).unwrap();
+            propagate_gas(&mut f, &mut rng, &[]).unwrap();
+            propagate_gas(&mut copy, &mut copy_rng, &[]).unwrap();
+            assert_eq!(f.environment, copy.environment);
+            assert_eq!(f.vents, copy.vents);
+            if f.vents.as_ref().unwrap()[0].phase == "feeding" { last_lit = turn; }
+            if gas_kind_at_tile(&f, at).is_none() {
+                cleared_at = Some(turn);
+                break;
+            }
+        }
+        assert_eq!(last_lit, 8, "9-turn emission window including the first pulse");
+        assert!(cleared_at.unwrap() > last_lit, "ordinary gas survives after emission stops");
+    }
+
+    #[test]
+    fn dispersing_vent_can_reach_through_grate_then_clear() {
+        for gas in ["paralysis", "caustic"] {
+            let (mut f, at) = vent_room(gas, 10, 1., true);
+            let mut rng = 817;
+            let mut past_grate = false;
+            let mut clear = false;
+            let mut pulses = 0;
+            for turn in 0..240 {
+                let events = tick_vents_with_dispersion(&mut f, true).unwrap();
+                pulses += events.len();
+                propagate_gas(&mut f, &mut rng, &[]).unwrap();
+                past_grate |= gas_kind_at_tile(&f, at+2) == Some(gas);
+                clear |= turn >= 5 && gas_kind_at_tile(&f, at).is_none();
+                if pulses == 2 { break; }
+            }
+            assert!(past_grate, "{gas} did not spread beyond the grate");
+            assert!(clear && pulses == 2, "{gas} must clear before the vent cycles again");
+        }
+    }
+
+    #[test]
+    fn dispersing_paralysis_vent_leaves_time_to_move_after_contact() {
+        let mut r = crate::startup::create_avatar_run_rooms_first_native("0-1-2:1").unwrap();
+        let depth = r.depth;
+        r.actors_at_mut(depth).clear();
+        r.offers.clear();
+        r.player.conditions.clear();
+        r.player.abilities.clear();
+        r.player.active.clear();
+        let (x, y) = (r.player.x as usize, r.player.y as usize);
+        let f = r.floor_mut().unwrap();
+        let w = f.width();
+        let at = y*w + x;
+        f.vents = vec![GasVent { at: at as f64, gas: "paralysis".into(), countdown: 1.,
+            phase: "waiting".into(), ..Default::default() }].into();
+        let state = f.rooms_hazard_state.as_mut().unwrap();
+        state.vents.clear();
+        state.vent_clouds.clear();
+        state.vents.insert(at, RoomsVent { radius: 4, period: 10, cyclic: true });
+
+        let mut engine = crate::temporal::Engine::new(r).unwrap();
+        let mut exposed = false;
+        let mut rested = false;
+        for _ in 0..100 {
+            assert!(engine.dispatch(&crate::Command::Wait).unwrap().took_turn);
+            let f = engine.run.floor().unwrap();
+            let gas = gas_kind_at_tile(f, at) == Some("paralysis");
+            if gas && crate::engine::condition(&engine.run.player, "paralyzed") > 0. && !exposed {
+                exposed = true;
+                engine = crate::temporal::Engine::load(&engine.save().unwrap()).unwrap();
+            } else if exposed && !gas && crate::engine::condition(&engine.run.player, "paralyzed") == 0. {
+                rested = true;
+                break;
+            }
+        }
+        assert!(exposed && rested, "a renewable vent must leave a window to act");
+    }
+
 }

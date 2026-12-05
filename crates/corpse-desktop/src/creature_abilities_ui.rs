@@ -283,7 +283,8 @@ fn compact_enemy(r: &Run, a: &Actor, e: &Enemy) -> String {
     }
     match id {
         "enemy:pale:birth" | "enemy:pale:double-birth" => {
-            effect = format!("Summons {}", birth(a, id, false))
+            let seen = if corpse_core::ai::birthers_require_sight_of_player(r) { " while it can see you" } else { "" };
+            effect = format!("Summons {}{seen}", birth(a, id, false))
         }
         "enemy:beast:inventor" => {
             effect = if a.conditions.contains_key("monsterLinkedMechId") {
@@ -467,6 +468,9 @@ fn detailed_enemy(r: &Run, a: &Actor, e: &Enemy) -> String {
         }
         "enemy:pale:birth" | "enemy:pale:double-birth" => {
             effect = effect.replace("{offspring}", &birth(a, id, true));
+            if corpse_core::ai::birthers_require_sight_of_player(r) {
+                limits.push("only while it can see you".into());
+            }
             if r.simulation_revision.value_or(29.0) >= 32.0 {
                 limits.push("a successful birth has a shared 10-world-turn cooldown; haste does not shorten it".into());
                 let remaining = condition(a, "monsterSummonReadyAt") - r.tick;
@@ -1118,7 +1122,9 @@ fn text(r: &Run, a: &Actor, compact: bool) -> String {
                     "two regular Pales (Chomper, Gasser, Spitter, Birther, or Screamer)"
                 } else { "two Pale Jackals" };
                 let offspring_note = if heartless_summons { " Offspring are heartless." } else { "" };
-                parts.push(format!("Birth Twins: automatically summons {offspring} and releases Blood Mist · 2 free adjacent land tiles · 30 NRG · {turns}-turn cooldown.{offspring_note}{ready}"));
+                let seen = if corpse_core::ai::birthers_require_sight_of_player(r) { " · only while it can see you" } else { "" };
+                let cost = if corpse_core::enemy_energy::has_no_pool(r, source) { "" } else { " · 30 NRG" };
+                parts.push(format!("Birth Twins: automatically summons {offspring} and releases Blood Mist{seen} · 2 free adjacent land tiles{cost} · {turns}-turn cooldown.{offspring_note}{ready}"));
                 continue;
             }
             if compact && id == "enemy:beast:ruin-pulse" && corpse_core::monster_ruin::timed_ruin(r, source) {
@@ -1352,6 +1358,28 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn birther_card_names_the_birthers_sight_requirement() {
+        let mut r = corpse_core::startup::create_avatar_run("0-5-11:birther-copy").unwrap();
+        for kind in ["pale:Birther", "pale:Greater Birther"] {
+            let mut actor = corpse_core::population::create_actor_revision(kind, 800., 10., 10., false, 52.).unwrap();
+            corpse_core::enemy_traits::initialize_enemy_traits_revision(&mut actor, 52.);
+            actor.abilities.retain(|id| id != "enemy:pale:birth");
+            r.vision_birthers_from = 0usize.into();
+            let (short, detailed) = describe(&r, &actor);
+            let card = hover::describe(&r, &actor, [0.; 2], |n| (n, n)).join(" ");
+            assert!(card.contains("only while it can see you"), "{card}");
+            assert!(!card.contains("30 NRG"), "{card}");
+            for copy in [short, detailed] {
+                assert!(copy.contains("only while it can see you"), "{copy}");
+                assert!(copy.contains("30-turn cooldown"), "{copy}");
+                assert!(!copy.contains("30 NRG"), "{copy}");
+            }
+            r.vision_birthers_from = corpse_core::Field::Missing;
+            assert!(!describe(&r, &actor).1.contains("only while it can see you"));
+        }
+    }
+
     #[test]
     fn revision52_followup_copy_is_revision_scoped() {
         let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();

@@ -82,8 +82,12 @@ impl ResultsFade {
 pub struct DeathPause { active:bool, presented:bool, space_down:bool }
 #[derive(Debug,PartialEq)] pub enum Decision {Pass,Block,Advance}
 impl DeathPause {
+ #[cfg(test)]
  pub fn event_for_status(&mut self,status:&str,event:&Event)->Decision {
-  let decision=self.event(terminal(status),event);
+  self.event_for_status_with_click(status,event,false)
+ }
+ pub fn event_for_status_with_click(&mut self,status:&str,event:&Event,clicked:bool)->Decision {
+  let decision=self.event_with_click(terminal(status),event,clicked);
   // Preserve victory's existing menu/movement/click controls, but never let a
   // queued input skip the first terminal frame or bypass Space freshness.
   if status=="won" && self.presented && decision==Decision::Block
@@ -92,17 +96,28 @@ impl DeathPause {
  pub fn observe(&mut self,dead:bool){if dead!=self.active{self.active=dead;self.presented=false;}}
  pub fn is_presented(&self)->bool{self.presented}
  pub fn presented(&mut self,dead:bool){self.observe(dead);if dead{self.presented=true;}}
- pub fn event(&mut self,dead:bool,event:&Event)->Decision {
+ #[cfg(test)]
+ pub fn event(&mut self,dead:bool,event:&Event)->Decision {self.event_with_click(dead,event,false)}
+ fn event_with_click(&mut self,dead:bool,event:&Event,clicked:bool)->Decision {
   self.observe(dead);
   let fresh=matches!(event,Event::KeyDown{keycode:Some(Keycode::Space),repeat:false,..})&&!self.space_down;
   match event {Event::KeyDown{keycode:Some(Keycode::Space),..}=>self.space_down=true,Event::KeyUp{keycode:Some(Keycode::Space),..}=>self.space_down=false,_=>{}}
   if !dead{return Decision::Pass;}
-  if fresh&&self.presented{return Decision::Advance;}
+  if (fresh||clicked)&&self.presented{return Decision::Advance;}
   if matches!(event,Event::Quit{..}|Event::Window{..}|Event::RenderTargetsReset{..}|Event::RenderDeviceReset{..}){Decision::Pass}else{Decision::Block}
  }
 }
 #[cfg(test)]mod tests {
  use super::*;use sdl2::keyboard::Mod;
+ #[test] fn clickable_continue_requires_the_visible_ending_prompt(){
+  let mut pause=DeathPause::default();
+  let mouse=Event::MouseButtonDown{timestamp:0,window_id:0,which:0,mouse_btn:sdl2::mouse::MouseButton::Left,clicks:1,x:0,y:0};
+  assert_eq!(pause.event_for_status_with_click("playing",&mouse,true),Decision::Pass);
+  assert_eq!(pause.event_for_status_with_click("dead",&mouse,true),Decision::Block);
+  pause.presented(true);
+  assert_eq!(pause.event_for_status_with_click("dead",&mouse,false),Decision::Block);
+  assert_eq!(pause.event_for_status_with_click("dead",&mouse,true),Decision::Advance);
+ }
  #[test] fn terminal_fades_reach_their_colors_once_and_reduced_motion_skips(){
   let mut fade=Fade::default();
   assert_eq!(fade.sample("playing",10.,false),None);

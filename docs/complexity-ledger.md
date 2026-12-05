@@ -2912,3 +2912,37 @@ per-heart energy to the nearest integer (halves up), then apply the Epidite's
 caps and non-heart sources are unchanged. Raw item values and stack identity
 are unchanged. Live saves adopt at the next replay command index; replay
 checks that boundary in O(1) per command, with one extra optional scalar.
+
+### Dispersing Rooms First vents
+
+A vent meters gas into its own tile for the first ceiling-half of its 10–30
+turn timer. Larger configured cloud sizes increase output; walls/doors/grates
+and both spread and dissipation are governed by the normal gas grid. A pulse
+can be delayed by residual gas at the source. Paralysis vents also leave enough
+clear time near the outlet for the five-turn status to expire. No gas is directly deleted.
+Overlapping gas uses the normal rules; a vent does not retype another gas
+already present at its source.
+
+Per environment turn, checking M vents costs O(M log M) for their spec
+lookups and O(M) scratch; each emitter checks at most eight outlets. A first
+deposit may initialize O(V) gas layers (V floor cells); the ordinary gas
+diffusion passes already cost O(V + V*T) for T legacy tracked vent pulses.
+New vent pulses do not allocate or track per-vent diffusion footprints.
+Old journals retain their timing and RNG before the recorded adoption command.
+
+### Prompt input and timed flight routing
+
+Prompt buttons share their rendered and hit-tested rectangles. They add O(1)
+work and space per pointer event; a click invokes the existing keyboard
+choice rather than issuing a second movement command.
+
+The path preview routes across known flyable obstacles while airborne.
+Timed flight adds elapsed world-turn labels, bounded by 8V(T+1) for V known
+map cells and T remaining turns of flight. A priority queue gives
+O(V(T+1) log(V(T+1))) worst-case time and O(V(T+1)) memory; only reached labels
+are stored in timed-flight searches. Fixed-flight and ground searches keep
+the existing bounded action-phase grid. This is an upper bound, not a
+measured frame time.
+
+Birther births reuse the enemy's own current-turn sight result; they make
+no extra visibility query or RNG draw when the player is not detected.

@@ -935,7 +935,7 @@ fn precise_actor_phase(head: &mut Run, pending: &mut Vec<Transfer>) -> Result<()
         if crate::beckoning_skip::consume(head,id){continue;}
         let before_action=actor(head,id).unwrap().clone();
         let (result,receipt)=crate::revision52_speed::measure(id,false,|| -> Result<(),String> {
-        if !was_paralyzed && (crate::ai::automatic_birth_twins(head,id).map_err(|e| e.to_string())?
+        if !was_paralyzed && (crate::ai::automatic_birth_twins(head,id,false).map_err(|e| e.to_string())?
             || crate::revision50_control_amulets::discord_turn(head,id,false).map_err(|e|e.to_string())?) {
             occupied=head.actors_at(depth).iter().filter(|a|!a.dead.value_or(false)).map(|a|a.y as usize*width+a.x as usize).collect();
             return Ok(());

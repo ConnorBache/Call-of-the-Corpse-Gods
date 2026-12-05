@@ -17,6 +17,7 @@ pub struct State<'a> {
     pub history: bool,
     pub context: bool,
     pub ability_detail: bool,
+    pub hazard_prompt: bool,
     pub ability_detail_bounds: Option<crate::render::damage::Rect>,
 }
 #[derive(Clone)]
@@ -28,6 +29,7 @@ enum Input {
     Resize(u32, u32),
     ClickHud(i32,i32),
     RightHud(i32,i32),
+    HazardButton(String, usize, MouseButton),
 }
 struct Step {
     label: &'static str,
@@ -124,6 +126,17 @@ pub fn inject(sdl: &sdl2::Sdl, canvas: &mut Canvas<Window>, p: &Painter) -> Resu
                         x:(*x as f64*scale*ww as f64/p.width as f64).round() as i32,
                         y:(*y as f64*scale*wh as f64/p.height as f64).round() as i32 }
                 }
+                Input::HazardButton(message,index,mouse_btn) => {
+                    let b=p.hazard_layout(message).0;
+                    let button=prompt_buttons::yes_no(b)[*index].rect;
+                    let rect=p.dock_damage_rect(b).unwrap();
+                    let (ww,wh)=canvas.window().size();
+                    let x=rect.x as f64 + rect.w as f64 * f64::from(button.0+button.2/2-b.0)/f64::from(b.2);
+                    let y=rect.y as f64 + rect.h as f64 * f64::from(button.1+button.3/2-b.1)/f64::from(b.3);
+                    Event::MouseButtonDown { timestamp:0,window_id:canvas.window().id(),which:0,
+                        mouse_btn:*mouse_btn,clicks:1,x:(x*f64::from(ww)/p.width as f64).round() as i32,
+                        y:(y*f64::from(wh)/p.height as f64).round() as i32 }
+                }
                 Input::Resize(w, h) => {
                     canvas.window_mut().set_size(*w, *h).map_err(|e| e.to_string())?;
                     Event::Window { timestamp: 0, window_id: canvas.window().id(),
@@ -177,6 +190,16 @@ pub fn observe(canvas: &mut Canvas<Window>, p: &Painter, state: State<'_>) -> Re
             check(state.ability_detail_bounds.is_some_and(|b|b.y==y as usize*3),"Cogworks panel top edge")?;
         }
         let engine = state.engine.ok_or_else(|| format!("{}: missing run", step.label))?;
+        if matches!(step.label,"hazard-open"|"hazard-ignore-right-button"|"hazard-reopen") {
+            check(state.hazard_prompt,"expected open hazard prompt")?;
+        }
+        if matches!(step.label,"hazard-click-no"|"hazard-click-yes") {
+            check(!state.hazard_prompt,"choice left hazard prompt open")?;
+        }
+        if step.label=="hazard-click-yes" {
+            check(engine.run.tick == 1.,"Yes did not consume exactly one turn")?;
+            check(engine.run.player.x == 11. && engine.run.player.y == 10.,"Yes did not enter the hazard")?;
+        }
         if step.label=="bow-fire"{
             let arrows=engine.run.inventory.iter().filter(|i|corpse_core::inventory::is_arrow(i))
                 .map(corpse_core::inventory::quantity).sum::<f64>();
@@ -547,4 +570,34 @@ fn capture_anchored_details() {
         }
     }}
     panic!("could not stage low monster and ground rows");
+}
+
+#[test]
+#[ignore = "Native SDL input loop; run serially with SDL_VIDEODRIVER=dummy"]
+fn native_warning_yes_no_buttons_consume_the_click_and_dispatch_only_yes() {
+    let root = std::env::temp_dir().join(format!("corpse-prompt-input-{}",std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let mut r = crate::staged_firebolt::tests::room();
+    r.player.x=10.;r.player.y=10.;
+    r.player.abilities.clear();r.player.active.clear();r.player.conditions.clear();
+    r.actors_at_mut(r.depth).clear();
+    let f=r.floor_mut().unwrap();let w=f.width();
+    f.tiles.fill("floor".into());f.lights.fill(100.);
+    assert!(corpse_core::environment::add_gas(f,10*w+11,"caustic",40.,-1.).unwrap());
+    let message=hazards_ui::intentional(&r,&Command::Move{dx:1.,dy:0.}).expect("visible caustic warning");
+    let grid=cursor_grid(&r).unwrap();
+    let e=temporal::Engine::new(r).unwrap();
+    std::fs::write(root.join("save.json"),session_store::encode(&e,session_store::Kind::Genuine).unwrap()).unwrap();
+    let key=|k|Input::Key(k, Mod::NOMOD, false);
+    let mut start=Step::game("hazard-resume",vec![key(Keycode::C)]);start.readonly=false;
+    let mut yes=Step::game("hazard-click-yes",vec![Input::HazardButton(message.clone(),0,MouseButton::Left)]);yes.readonly=false;
+    run_script(root.clone(),true,None,grid,vec![
+        start,
+        Step::game("hazard-open",vec![key(Keycode::Right)]),
+        Step::game("hazard-ignore-right-button",vec![Input::HazardButton(message.clone(),0,MouseButton::Right)]),
+        Step::game("hazard-click-no",vec![Input::HazardButton(message,1,MouseButton::Left)]),
+        Step::game("hazard-reopen",vec![key(Keycode::Right)]),
+        yes,
+    ]);
+    std::fs::remove_dir_all(root).unwrap();
 }

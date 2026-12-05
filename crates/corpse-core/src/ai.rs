@@ -456,14 +456,25 @@ pub fn enemy_action_options(
         return Ok(true);
     }
     if a.abilities.iter().any(|id| id == "enemy:pale:birth") && !crate::enemy_traits::auto_twins(r, &a) {
+        if birthers_require_sight_of_player(r)
+            && !(condition(&a, "seesPlayer") > 0. && vision::plausibly_visible_actor(r, &a, &r.player))
+        {
+            return Ok(false);
+        }
         return pale_birth(r, &a, false);
     }
     Ok(a.abilities.iter().any(|id| id == "enemy:beast:rooted"))
 }
 
-/// The automatic cast uses the normal-turn phase, before target acquisition.
+/// Legacy replays retain their original spawn and RNG history.
+pub fn birthers_require_sight_of_player(r: &crate::Run) -> bool {
+    r.simulation_revision.value_or(29.) >= 52. && r.vision_birthers_from.as_ref().is_some()
+}
+
+/// The caller provides this actor's fresh sight result, not the previous turn's
+/// awareness or the player's view. Legacy automatic casts ignore that result.
 /// No cooldown or payment when the cast cannot place both children.
-pub(crate) fn automatic_birth_twins(r: &mut crate::Run, id: f64) -> Result<bool, crate::engine::EngineError> {
+pub(crate) fn automatic_birth_twins(r: &mut crate::Run, id: f64, sees_player: bool) -> Result<bool, crate::engine::EngineError> {
     let Some(a) = crate::engine::actor(r, id) else { return Ok(false) };
     if !crate::enemy_traits::auto_twins(r, a)
         || !a.abilities.iter().any(|s| s == "enemy:pale:double-birth")
@@ -471,6 +482,15 @@ pub(crate) fn automatic_birth_twins(r: &mut crate::Run, id: f64) -> Result<bool,
         || crate::dreamwalking::inert(r, a) || crate::half_here::is_clone(a)
         || r.tick < condition(a, "monsterSummonReadyAt")
         || crate::abilities::unspeak_blocks_cooldowns(r, a)
+    {
+        return Ok(false);
+    }
+    if birthers_require_sight_of_player(r)
+        && (r.player.dead.value_or(false) || r.player.hp <= 0.
+            || !(sees_player
+                // Current allies have 0% or 100% awareness, and do not run the
+                // hostile detection loop. Query once, only for a ready caster.
+                || (a.state == "ally" && vision::detection_chance(r, a, &r.player) > 0.)))
     {
         return Ok(false);
     }
@@ -966,6 +986,7 @@ fn pale_birther_automatically_births_twins_with_mist_and_never_falls_back() {
 fn check_automatic_twins(kind: &str) {
     use crate::engine::{actor, actor_mut_trusted};
     let mut r = crate::startup::create_avatar_run("0-5-11:birther-twins").unwrap();
+    r.vision_birthers_from = crate::Field::Missing;
     r.no_enemy_energy_birth = crate::Field::Missing;
     r.offers.clear();
     r.player.x = 40.; r.player.y = 20.;
@@ -988,7 +1009,7 @@ fn check_automatic_twins(kind: &str) {
     assert!(!crate::enemy_traits::has_enemy_ability(&a, "enemy:pale:birth"));
     assert!(crate::enemy_traits::has_enemy_ability(&a, "enemy:pale:double-birth"));
     r.actors_at_mut(d).push(a);
-    assert!(!automatic_birth_twins(&mut r, id).unwrap());
+    assert!(!automatic_birth_twins(&mut r, id, false).unwrap());
     assert_eq!(actor(&r, id).unwrap().energy, 10.);
     assert_eq!(r.actors_at(d).len(), 1);
     actor_mut_trusted(&mut r, id).unwrap().energy = 50.;
@@ -996,16 +1017,16 @@ fn check_automatic_twins(kind: &str) {
         if (x,y) != (10,10) { r.floor_mut().unwrap().tiles[y*w+x] = "wall".into(); }
     }}
     r.floor_mut().unwrap().tiles[10*w+11] = "floor".into();
-    assert!(!automatic_birth_twins(&mut r, id).unwrap());
+    assert!(!automatic_birth_twins(&mut r, id, false).unwrap());
     assert_eq!(actor(&r, id).unwrap().energy, 50.);
     r.floor_mut().unwrap().tiles[10*w+9] = "floor".into();
     let mut legacy = r.clone();
     let greater = kind == "pale:Greater Birther";
     if greater { legacy.greater_birther_twins_birth = crate::Field::Missing; }
     else { legacy.birther_twins_birth = crate::Field::Missing; }
-    assert!(!automatic_birth_twins(&mut legacy, id).unwrap());
+    assert!(!automatic_birth_twins(&mut legacy, id, false).unwrap());
 
-    // The normal AI phase casts while sleeping, far outside target sight.
+    // Historical replays cast while sleeping, far outside target sight.
     assert!(crate::engine::dispatch(&mut r, &crate::Command::Wait).unwrap().took_turn);
     let t = r.tick;
     assert_eq!(r.actors_at(d).len(), 3);
@@ -1025,9 +1046,96 @@ fn check_automatic_twins(kind: &str) {
     r.actors_at_mut(d).retain(|a| a.id == id);
     actor_mut_trusted(&mut r, id).unwrap().energy = 50.;
     r.tick = t + 29.;
-    assert!(!automatic_birth_twins(&mut r, id).unwrap());
+    assert!(!automatic_birth_twins(&mut r, id, false).unwrap());
     r.tick = t + 30.;
-    assert!(automatic_birth_twins(&mut r, id).unwrap());
+    assert!(automatic_birth_twins(&mut r, id, false).unwrap());
     assert_eq!(actor(&r, id).unwrap().energy, 20.);
     assert_eq!(r.actors_at(d).len(), 3);
+}
+
+#[cfg(test)]
+#[test]
+fn pale_birthers_use_fresh_sight_of_player_not_player_sight() {
+    use crate::engine::{actor, actor_mut_trusted};
+    for kind in ["pale:Birther", "pale:Greater Birther"] {
+        let mut r = crate::startup::create_avatar_run("0-5-11:sighted-birthers").unwrap();
+        r.vision_birthers_from = 0usize.into();
+        r.offers.clear();
+        r.player.x = 14.;
+        r.player.y = 10.;
+        r.player.hp = 1000.;
+        r.player.max_hp = 1000.;
+        r.player.base_max_hp = 1000.0.into();
+        r.player.conditions.clear();
+        r.player.abilities.clear();
+        r.player.active.clear();
+        let f = r.floor_mut().unwrap();
+        f.tiles.fill("floor".into());
+        f.lights.fill(100.);
+        f.light_sources = crate::Field::Missing;
+        f.environment = crate::Field::Missing;
+        f.doors = crate::Field::Missing;
+        f.portals = crate::Field::Missing;
+        f.non_euclidean = crate::Field::Missing;
+        let w = f.width();
+        let d = r.depth;
+        let id = r.next_id;
+        r.next_id += 1.;
+        let mut a = crate::population::create_actor_revision(kind, id, 10., 10., false, 52.).unwrap();
+        a.state = "hunting".into();
+        a.conditions.insert("targetId".into(), r.player.id);
+        a.conditions.insert("seesPlayer".into(), 1.); // Stale sight must not admit a birth.
+        crate::enemy_traits::apply_enemy_birth_rules(&r, &mut a);
+        crate::enemy_energy::initialize(&r, &mut a);
+        *r.actors_at_mut(d) = vec![a];
+        let before_rng = r.rng;
+        let before_id = r.next_id;
+        assert!(!automatic_birth_twins(&mut r, id, false).unwrap());
+        assert_eq!((r.rng, r.next_id), (before_rng, before_id));
+
+        let mut wall = r.clone();
+        wall.floor_mut().unwrap().tiles[10*w+12] = "wall".into();
+        assert_eq!(vision::detection_chance(&wall, actor(&wall,id).unwrap(), &wall.player), 0.);
+        assert!(crate::engine::dispatch(&mut wall, &crate::Command::Wait).unwrap().took_turn);
+        assert_eq!(wall.actors_at(d).len(), 1, "{kind} through a wall");
+        assert_eq!(condition(actor(&wall,id).unwrap(), "monsterSummonReadyAt"), 0.);
+
+        let mut invisible = r.clone();
+        invisible.player.conditions.insert("invisible".into(), 5.);
+        assert!(vision::visible_actor(&invisible, actor(&invisible, id).unwrap()));
+        assert_eq!(vision::detection_chance(&invisible, actor(&invisible,id).unwrap(), &invisible.player), 0.);
+        assert!(crate::engine::dispatch(&mut invisible, &crate::Command::Wait).unwrap().took_turn);
+        assert_eq!(invisible.actors_at(d).len(), 1, "{kind} against an invisible player");
+        assert_eq!(condition(actor(&invisible,id).unwrap(), "monsterSummonReadyAt"), 0.);
+
+        let mut distant = r.clone();
+        (distant.player.x, distant.player.y) = (50., 20.);
+        distant.floor_mut().unwrap().lights.fill(-100.);
+        assert_eq!(vision::detection_chance(&distant, actor(&distant,id).unwrap(), &distant.player), 0.);
+        assert!(crate::engine::dispatch(&mut distant, &crate::Command::Wait).unwrap().took_turn);
+        assert_eq!(distant.actors_at(d).len(), 1, "{kind} against a distant player in darkness");
+        assert_eq!(condition(actor(&distant,id).unwrap(), "monsterSummonReadyAt"), 0.);
+
+        let mut allied = r.clone();
+        actor_mut_trusted(&mut allied, id).unwrap().state = "ally".into();
+        let mut allied_blind = allied.clone();
+        allied_blind.player.conditions.insert("invisible".into(), 5.);
+        assert!(crate::engine::dispatch(&mut allied_blind, &crate::Command::Wait).unwrap().took_turn);
+        assert_eq!(allied_blind.actors_at(d).len(), 1, "{kind} ally without sight");
+        assert_eq!(condition(actor(&allied_blind,id).unwrap(), "monsterSummonReadyAt"), 0.);
+        assert!(crate::engine::dispatch(&mut allied, &crate::Command::Wait).unwrap().took_turn);
+        assert_eq!(allied.actors_at(d).len(), 3, "{kind} ally with sight");
+        assert!(allied.actors_at(d).iter().all(|a| a.state == "ally"));
+
+        // A Birther can spot the player even while it is itself invisible.
+        actor_mut_trusted(&mut r,id).unwrap().conditions.insert("invisible".into(), 5.);
+        assert!(!vision::visible_actor(&r, actor(&r, id).unwrap()));
+        assert_eq!(vision::detection_chance(&r, actor(&r,id).unwrap(), &r.player), 100.);
+        assert!(crate::engine::dispatch(&mut r, &crate::Command::Wait).unwrap().took_turn);
+        assert_eq!(r.actors_at(d).len(), 3);
+        assert!(r.actors_at(d).iter().filter(|a| a.id != id).all(|a| a.heartless.value_or(false)));
+        assert_eq!(condition(actor(&r,id).unwrap(), "monsterSummonReadyAt"), r.tick + 30.);
+        assert_eq!(crate::animation_enemy::gas_cell(&r, 10*w+10).0, Some("bloodMist"));
+        assert!(!automatic_birth_twins(&mut r, id, true).unwrap());
+    }
 }

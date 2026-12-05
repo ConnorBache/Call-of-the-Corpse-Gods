@@ -1792,6 +1792,10 @@ pub struct Run {
     pub execute_rules_from: Field<usize>,
     #[serde(rename = "wholeHeartEnergyFrom", default, skip_serializing_if = "Field::is_missing")]
     pub whole_heart_energy_from: Field<usize>,
+    #[serde(rename = "ventDispersionFrom", default, skip_serializing_if = "Field::is_missing")]
+    pub vent_dispersion_from: Field<usize>,
+    #[serde(rename = "visionBirthersFrom", default, skip_serializing_if = "Field::is_missing")]
+    pub vision_birthers_from: Field<usize>,
     #[serde(rename = "combatPackRulesFrom", default, skip_serializing_if = "Field::is_missing")]
     pub combat_pack_rules_from: Field<usize>,
     #[serde(rename = "soulStoneFrom", default, skip_serializing_if = "Field::is_missing")]

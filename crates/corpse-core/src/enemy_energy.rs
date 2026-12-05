@@ -96,7 +96,7 @@ mod tests {
             if kind == "witch" {
                 assert!(crate::witch::summon(&mut r, id, player).unwrap());
             } else {
-                assert!(crate::ai::automatic_birth_twins(&mut r, id).unwrap());
+                assert!(crate::ai::automatic_birth_twins(&mut r, id, true).unwrap());
             }
             assert_eq!(r.actors_at(r.depth).len(), count+1);
             assert!(r.actors_at(r.depth).iter().all(|a| a.energy == 0. && a.stats.max_energy == 0.));
@@ -148,7 +148,7 @@ mod tests {
             let cast = |r: &mut Run| match kind {
                 "witch" => crate::witch::summon(r, id, target).unwrap(),
                 "saidribee-queen" => crate::saidribee_queen::summon(r, id, target).unwrap(),
-                "pale:Birther" => crate::ai::automatic_birth_twins(r, id).unwrap(),
+                "pale:Birther" => crate::ai::automatic_birth_twins(r, id, true).unwrap(),
                 "dragon" => crate::monster_inventor::breathe_fire(r, id, target).unwrap(),
                 "valta" => crate::monster_moon::special_action(r, id, target, false).unwrap(),
                 _ => unreachable!(),

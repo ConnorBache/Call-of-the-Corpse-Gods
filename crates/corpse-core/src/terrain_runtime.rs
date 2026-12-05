@@ -156,6 +156,15 @@ pub(crate) fn validate_vent_clouds(f: &Floor, cyclic: bool) -> bool {
             && (1..=12).contains(&s.radius) && s.cyclic == cyclic
             && (!cyclic || vents.iter().any(|v|v.at==at as f64
                 && matches!(v.gas.as_str(),"caustic"|"paralysis")))
+    }) && vents.iter().filter(|v| matches!(v.phase.as_str(), "feeding" | "vent-rest")).all(|v| {
+        state.vents.get(&(v.at as usize)).is_some_and(|s| {
+            let off = f64::from(s.period - s.cloud_turns());
+            s.cyclic && if v.phase == "feeding" {
+                v.countdown > off && v.countdown <= f64::from(s.period)
+            } else {
+                v.countdown >= 1. && v.countdown <= off.max(6.)
+            }
+        })
     }) && state.vent_clouds.iter().all(|(&at,cells)| {
         let Some(s)=state.vents.get(&at).filter(|s|s.cyclic) else { return false; };
         cells.binary_search(&at).is_ok()

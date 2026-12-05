@@ -2292,7 +2292,7 @@ impl Painter {
         use crate::typography_ui::Role;
         let width = self.widest_text_line(Role::Tooltips, message, crate::typography_ui::WARNING_TITLE_SIZE).saturating_add(76).clamp(250, HAZARD_DOCK.2);
         let lines = self.compact_text_rows(Role::Tooltips, message, width - 76, crate::typography_ui::WARNING_TITLE_SIZE);
-        let height = 59 + lines.len().min(6) as i32 * 24;
+        let height = 65 + lines.len().min(6) as i32 * 24;
         (crate::modal_ui::Rect(HAZARD_DOCK.0, HAZARD_DOCK.1, width, height), lines)
     }
     pub fn hazard_damage(&self, message: &str) -> Option<damage::Rect> {
@@ -2317,7 +2317,7 @@ impl Painter {
         for (i,line) in lines.iter().take(6).enumerate() {
             self.text_role(Role::Tooltips,line,x+24,y+15+i as i32*24,crate::typography_ui::WARNING_TITLE_SIZE,INK);
         }
-        self.text("[Y] Yes    [N] No",x+24,y+h-28,18,GOLD);
+        for button in crate::prompt_buttons::yes_no(bounds) { button.paint(self); }
         self.clip=clip;
         crate::modal_ui::paint_close(self,bounds);
     }

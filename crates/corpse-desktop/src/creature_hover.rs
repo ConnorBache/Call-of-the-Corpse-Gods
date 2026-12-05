@@ -305,14 +305,17 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
             "enemy:pale:lifesteal" => "Heals for half melee damage · 8 NRG.".into(),
             "enemy:pale:double-birth" if corpse_core::enemy_traits::auto_twins(r, a) => {
                 let offspring = if greater { "2 random regular Pales" } else { "2 Pale Jackals" };
-                format!("Birth Twins: automatically summons {offspring} and releases Blood Mist · 2 free adjacent land tiles · 30 NRG · {}t cooldown{}.",
+                let seen = if corpse_core::ai::birthers_require_sight_of_player(r) { " · only while it can see you" } else { "" };
+                let cost = if corpse_core::enemy_energy::has_no_pool(r, a) { "" } else { " · 30 NRG" };
+                format!("Birth Twins: automatically summons {offspring} and releases Blood Mist{seen} · 2 free adjacent land tiles{cost} · {}t cooldown{}.",
                     corpse_core::enemy_traits::AUTO_TWINS_COOLDOWN, ready(r, a, "monsterSummonReadyAt"))
             }
             "enemy:pale:birth" | "enemy:pale:double-birth" => {
                 if id.ends_with(":double-birth") { continue; }
                 let twin = if set.contains("enemy:pale:double-birth") { " · twins preferred (30 NRG, 2 tiles)" } else { "" };
                 let what = if greater { "a Pale Chomper, Gasser, Spitter, Birther or Screamer" } else { "a Pale Jackal" };
-                format!("Birth: {what} on adjacent land · 10 NRG{twin}{}{}.",
+                let seen = if corpse_core::ai::birthers_require_sight_of_player(r) { " · only while it can see you" } else { "" };
+                format!("Birth: {what} on adjacent land{seen} · 10 NRG{twin}{}{}.",
                     if revision >= 32. { " · 10t shared cooldown" } else { "" },
                     ready(r,a,"monsterSummonReadyAt"))
             }
