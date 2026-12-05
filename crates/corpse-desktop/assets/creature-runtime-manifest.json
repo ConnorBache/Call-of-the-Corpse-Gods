@@ -19,9 +19,9 @@
     "libwebp": "1.6.0",
     "numpy": "2.3.5"
   },
-  "count": 84,
-  "total_source_bytes": 81583358,
-  "total_encoded_bytes": 12287052,
+  "count": 85,
+  "total_source_bytes": 81588021,
+  "total_encoded_bytes": 12290338,
   "plates": [
     {
       "id": "banshee",
@@ -286,6 +286,30 @@
       "visible_rgb_rmse": 1.789616884643387,
       "visible_rgb_max_error": 18,
       "visible_rgb_psnr_db": 43.0756022370545
+    },
+    {
+      "id": "eel",
+      "width": 270,
+      "height": 184,
+      "source_file": "eel.png",
+      "source_sha256": "dd99b1ac4f3f0f768eed88132f29c643ebc54a468df1d2a4f0888c1714dab12b",
+      "source_rgba_sha256": "857d99f8ab1846de5f5f38cd96d4f3f33c51bcf2e7b9c5322a9fa925d628fd3e",
+      "encoded_file": "eel.webp",
+      "encoded_sha256": "0bfc7a8d7b7c069661c3bb82898865d583a9e49d9c013205289afe7096fa858a",
+      "encoded_rgba_sha256": "5d33b439e975e59d56eced3da251cc03191735253c9f7412d63c3127845a6a19",
+      "alpha_sha256": "23bd59f3d5c424dcd3bb344d4887ec1de8552086741709a3dc1a5400c9fdeffc",
+      "decoded_alpha_sha256": "23bd59f3d5c424dcd3bb344d4887ec1de8552086741709a3dc1a5400c9fdeffc",
+      "source_bytes": 4663,
+      "encoded_bytes": 3286,
+      "alpha_exact": true,
+      "dimensions_exact": true,
+      "visible_rgb_channels": 17700,
+      "visible_rgb_absolute_error_sum": 50668,
+      "visible_rgb_squared_error_sum": 314972,
+      "visible_rgb_mae": 2.8625988700564973,
+      "visible_rgb_rmse": 4.2184153717465485,
+      "visible_rgb_max_error": 47,
+      "visible_rgb_psnr_db": 35.627816791098965
     },
     {
       "id": "giant-beetle",

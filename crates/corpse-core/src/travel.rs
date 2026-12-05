@@ -168,7 +168,7 @@ pub fn enemy_moved(r: &mut Run, id: f64) -> Result<(), String> {
         f.dirty = true;
     }
     let submerged = has(&a, "submerge")
-        && f.tiles[at] == "water"
+        && (f.tiles[at] == "water" || (f.tiles[at] == "shallow-water" && a.creature_kind.as_ref().is_some_and(|s| s == "eel")))
         && !f.ichor.as_ref().is_some_and(|g| g[at] != 0.0);
     crate::events::cue(r,&a,"E31","wave-green",crate::events::Stage::Special,&slimed);
     let a = engine::actor_mut_trusted(r, id).unwrap();

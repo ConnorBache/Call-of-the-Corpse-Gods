@@ -2831,3 +2831,11 @@ list. Each later live preview or death hashes one name and builds one heart:
 expected O(l) time and O(l) output for **l** name bytes, no scan, RNG, or
 new work on turns without a drop or preview. Legacy tier assignment remains
 linear in the spawned actor count; current runs skip that pass.
+
+## Eel (native actor support)
+
+Eel spawn admission and arrival add an O(1) terrain/ichor lookup and an
+identity comparison to existing swimming checks, with no additional RNG
+or per-floor storage. Submerged visibility and fast action scheduling use
+the shared creature rules. The rooms-first prototype selects the Eel and
+its packs; the legacy native layout generator is unchanged.

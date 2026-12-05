@@ -421,7 +421,7 @@ pub fn create_actor_revision(kind: &str, id: f64, x: f64, y: f64, sleeping: bool
         .actors
         .get(kind)
         .cloned()
-        .or_else(|| if revision >= 33.0 { crate::new_creatures::template(kind).cloned() } else { None })
+        .or_else(|| if revision >= 33.0 && (kind != "eel" || revision >= 52.) { crate::new_creatures::template(kind).cloned() } else { None })
         .ok_or_else(|| format!("Unknown creature {kind}"))?;
     crate::physical_balance::apply_new_actor_kind(&mut a, kind, revision);
     crate::revision50_combat::mark_new_caster(&mut a, kind, revision);
@@ -466,6 +466,10 @@ pub fn create_population_actor_revision(
     }
     let w = f.width();
     let (x, y) = ((at % w) as f64, (at / w) as f64);
+    if kind == "eel" && (!matches!(f.tiles.get(at).map(String::as_str), Some("water" | "shallow-water"))
+        || f.ichor.as_ref().and_then(|v| v.get(at)).is_some_and(|n| *n > 0.)) {
+        return Err("Eels spawn only in water".into());
+    }
     let mut a = if ["fungus", "bastidion", "vent-fungus"].contains(&kind) {
         let mut a = fungus_revision(f.depth as u32, revision)?;
         // R50's fixed identity needs no random draw; earlier seeds retain exactly

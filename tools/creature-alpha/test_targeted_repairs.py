@@ -24,8 +24,9 @@ class TargetedPortraitRepairs(unittest.TestCase):
     evidence=json.loads((p.CONFIG.parent/'reviewed'/f'{name}-mask-review.json').read_text())
     for r in evidence['reviewed_regions']:
      x,y=r['seed'];self.assertEqual(int(a[y,x,3]),0,(name,x,y))
- def test_compact_alpha_and_dimensions_exact_for_all_84(self):
-  rows=json.loads((p.ASSETS/'creature-runtime-manifest.json').read_text())['plates'];self.assertEqual(len(rows),84)
+ def test_compact_alpha_and_dimensions_exact_for_all_plates(self):
+  rows=json.loads((p.ASSETS/'creature-runtime-manifest.json').read_text())['plates']
+  self.assertEqual({r['id'] for r in rows},{f.stem for f in (p.ASSETS/'creatures').glob('*.png')})
   for r in rows:
    src=p.ASSETS/'creatures-rgba'/r['source_file'];web=p.ASSETS/'creatures-runtime'/r['encoded_file']
    self.assertEqual(p.sha(src),r['source_sha256']);self.assertEqual(p.sha(web),r['encoded_sha256'])

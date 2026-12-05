@@ -1712,6 +1712,7 @@ corpse_core::population::fungus_revision(d as u32, revision).unwrap()
                 "ursa-minor" => "She prowls to feed her mate after having been plucked down from her eternal watch in the sky.",
                 "minotaur" => "A creature of the Labyrinth. Now prowls the Flesh, recklessly charging forward at intruders.",
                 "dragon" => "The most dangerous of reptiles, a legendary predator found only in the depths of most magickal caves. And of course, in the Flesh, from whence they are spawned.",
+                "eel" => corpse_core::new_creatures::EEL_HISTORY,
                 "night-crawler" => corpse_core::new_creatures::NIGHT_HISTORY,
                 "skin-walker" => corpse_core::new_creatures::SKIN_HISTORY,
                 _ => panic!("Unexpected bestiary entry without authored history: {}", e.id),

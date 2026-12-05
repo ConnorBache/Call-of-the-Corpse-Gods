@@ -1,6 +1,8 @@
 //! Revision33 additions. Frozen population and reward catalogs remain unchanged.
 use crate::{Actor, Item, PartialStats, Run};
 use std::sync::OnceLock;
+pub const EEL_HISTORY: &str = "A snake-like predator which lurks in blood soaked waters, feeding on small prey which wander in.";
+pub const EEL_INSPECTOR: &str = "A serpentine aquatic creature which lurks in the water.";
 pub const NIGHT_HISTORY: &str = "Terrible creatures of tentacle and sharp appendage. They skewer their victims with their tentacles, to drink their blood.";
 pub const SKIN_HISTORY: &str = "Terrible creatures which devour their victims minds, taking their form.";
 /// Approved factual reference copy; unlike Night/Skin histories, not a verbatim designer quote.
@@ -20,10 +22,15 @@ pub fn definition(a: &Actor) -> Option<&'static crate::enemy_traits::Definition>
         glyph:a.glyph.clone(), color:a.color.clone(), abilities:a.abilities.clone(),
     }).collect()).iter().find(|d| a.creature_kind.as_ref()==Some(&d.id) || a.name==d.name)
 }
-pub fn heart_reward(kind:&str) -> Option<i32> { match kind {"night-crawler"|"skin-walker"=>Some(2),"saidribee-queen"=>Some(3),_=>None} }
-pub fn danger(kind:&str) -> Option<f64> { match kind {"night-crawler"|"skin-walker"=>Some(12.),"saidribee-queen"=>Some(24.),_=>None} }
+pub fn heart_reward(kind:&str) -> Option<i32> { match kind {"eel"=>Some(1),"night-crawler"|"skin-walker"=>Some(2),"saidribee-queen"=>Some(3),_=>None} }
+pub fn danger(kind:&str) -> Option<f64> { match kind {"eel"=>Some(3.),"night-crawler"|"skin-walker"=>Some(12.),"saidribee-queen"=>Some(24.),_=>None} }
 pub fn heart(a:&Actor,id:f64) -> Option<Item> {
     let d = definition(a)?;
+    if d.id=="eel" {
+        return Some(Item { id,name:"Eel <heart>".into(),kind:"heart".into(),glyph:";".into(),
+            heart_creature_type:"Eel".to_owned().into(),exp:1.0.into(),energy:6.0.into(),
+            effect:"1 blessing; restores 6 energy.".to_owned().into(),..Default::default() });
+    }
     if d.id=="saidribee-queen" {
         // Exact existing Guardian reward pattern; only Queen identity is new.
         let guardian=&crate::population::catalog().actors["saidri-guardian"];
@@ -59,4 +66,42 @@ pub fn disguise_kind<'a>(r:&Run,a:&'a Actor)->Option<&'static str> {
     if revealed { return None; }
     let n=a.conditions.get("skinWalkerDisguise").copied().unwrap_or(0.) as usize;
     Some(DISGUISES[n%DISGUISES.len()])
+}
+
+#[cfg(test)]
+mod eel_tests {
+    use crate::{combat, engine, population, travel, Run};
+    #[test]
+    fn eel_spawn_and_swimming_contract() {
+        let mut r: Run = serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        r.simulation_revision=52.0.into();
+        r.danger_hearts_birth=true.into();
+        let id=r.next_id;
+        let mut rng=crate::rng::GenerationRng::new(5);
+        let w=r.floor().unwrap().width();
+        let at=10*w+11;
+        let mut next=id;
+        let f=r.floor_mut().unwrap();
+        f.tiles[at]="floor".into();
+        assert!(population::create_population_actor_revision(&mut next,f,"eel",at,false,&mut rng,52.).is_err());
+        assert_eq!(next,id);
+        f.tiles[at]="water".into();
+        f.tiles[at+1]="shallow-water".into();
+        f.tiles[at+2]="floor".into();
+        let a=population::create_population_actor_revision(&mut next,f,"eel",at,false,&mut rng,52.).unwrap();
+        assert_eq!(a.glyph,"e");
+        assert_eq!((a.hp,a.stats.accuracy,a.stats.dodge,a.stats.dr),(36.,26.,28.,0.));
+        assert_eq!(combat::creature_attack_base(52.,&a,a.stats.offense),10.);
+        assert!(a.abilities.iter().any(|x|x=="enemy:beast:fast"));
+        assert_eq!(engine::condition(&a,"underwater"),1.);
+        assert!(!travel::habitat_valid(f,&a,13.,10.));
+        assert!(travel::habitat_valid(f,&a,12.,10.));
+        r.actors_at_mut(r.depth).push(a);
+        let result=engine::move_actor(&mut r,id,1.,0.,false);
+        assert!(result.is_ok(),"{result:?}");
+        let a=engine::actor(&r,id).unwrap();
+        assert_eq!(a.x,12.);
+        assert_eq!(engine::condition(a,"underwater"),1.);
+        assert_eq!(crate::inventory::dropped_heart(&r,a,900.).unwrap().exp.as_ref(),Some(&1.));
+    }
 }

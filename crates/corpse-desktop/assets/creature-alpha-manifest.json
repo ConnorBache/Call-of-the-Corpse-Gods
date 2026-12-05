@@ -1,6 +1,6 @@
 {
   "counts": {
-    "authored-alpha-preserved": 4,
+    "authored-alpha-preserved": 5,
     "legacy-reference-needs-manual-mask": 72,
     "reviewed-partial-cleanup-needs-manual-edge-review": 3,
     "reviewed-targeted-alpha-repair-needs-manual-edge-review": 5
@@ -204,6 +204,22 @@
       "source_sha256": "b5740ed86dd2c45cac400a5a8e18fede503043e26af057d7a63b5440c76b50de",
       "status": "legacy-reference-needs-manual-mask",
       "width": 1254
+    },
+    {
+      "candidate_review_status": "accepted",
+      "candidate_sha256": null,
+      "height": 184,
+      "id": "eel",
+      "legacy_rgba_sha256": null,
+      "legacy_webp_sha256": null,
+      "manual_queue_reasons": [],
+      "original_path": "crates/corpse-desktop/assets/creatures/eel.png",
+      "reason": "Procedural Eel silhouette with authored transparent background.",
+      "runtime_path": "crates/corpse-desktop/assets/creatures-rgba/eel.png",
+      "runtime_sha256": "dd99b1ac4f3f0f768eed88132f29c643ebc54a468df1d2a4f0888c1714dab12b",
+      "source_sha256": "dd99b1ac4f3f0f768eed88132f29c643ebc54a468df1d2a4f0888c1714dab12b",
+      "status": "authored-alpha-preserved",
+      "width": 270
     },
     {
       "candidate_review_status": "not-reviewed",

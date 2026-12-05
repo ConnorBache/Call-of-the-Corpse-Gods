@@ -2,6 +2,7 @@
   "version": 1,
   "source": "Authored creature prose preserved; native simulation revision32 ordinary, setup, corpse, birth and event eligibility; runtime birth stats",
   "entries": [
+    {"id": "eel", "kind": "eel", "name": "Eel", "glyph": "e", "color": "#77BEC1", "description": "A serpentine aquatic creature which lurks in the water.", "naturalHistory": "A snake-like predator which lurks in blood soaked waters, feeding on small prey which wander in.", "health": 36, "stats": {"offense": 10, "defense": 0, "accuracy": 26, "dodge": 28, "dr": 0, "perception": 45, "maxEnergy": 0}, "mechanics": [{"name": "Fast", "text": "", "cost": 0}, {"name": "Aquatic", "text": "Lives in shallow or deep water.", "cost": 0}, {"name": "Submerge", "text": "Hides under water.", "cost": 0}], "sources": [{"kind": "terrain", "text": "Archipelago waters. Found alone or in groups of two or three."}], "ordinaryDepths": [], "conditionalDepths": [], "asset": "eel", "family": "wildlife", "forms": []},
     {
       "id": "blorb",
       "kind": "blorb",

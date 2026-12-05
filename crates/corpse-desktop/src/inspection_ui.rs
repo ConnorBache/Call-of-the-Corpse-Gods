@@ -238,6 +238,7 @@ fn flavor(a: &Actor) -> String {
         return "Your sleeping body remains where you entered the dream. It shares your Health and Energy and is vulnerable to creatures in the waking world.".into();
     }
     match a.creature_kind.as_ref().map(String::as_str) {
+        Some("eel")=>return corpse_core::new_creatures::EEL_INSPECTOR.into(),
         Some("night-crawler")=>return corpse_core::new_creatures::NIGHT_HISTORY.into(),
         Some("skin-walker")=>return corpse_core::new_creatures::SKIN_HISTORY.into(),
         Some("saidribee-queen")=>return corpse_core::new_creatures::QUEEN_HISTORY.into(),
