@@ -309,7 +309,7 @@ pub(crate) fn extras(r: &Run, depth: u32) -> Vec<Value> {
     }
     // Ordinary jewelry remains in the pool alongside the guaranteed stat rings.
     let mut rng = crate::population::population_random(&format!("{}:floor:{depth}:retained-rings",r.seed));
-    let rings = crate::equipment::live_ring_effects();
+    let rings = crate::equipment::ROOMS_FIRST_RING_EFFECTS;
     if rng.integer(0,1) == 0 {
         requests.push(json!({"kind":"ordinary-ring","id":rings[rng.integer(0,rings.len() as i32-1) as usize],"tier":1}));
     }
@@ -473,6 +473,26 @@ mod tests {
         for i in 0..81 { if i%9==0 || i%9==8 || i/9==0 || i/9==8 {tiles[i]="wall".into();} }
         tiles[1]="up".into();
         Floor { depth,tiles,width:9.0.into(),height:9.0.into(),..Default::default() }
+    }
+
+    #[test]
+    fn rooms_first_ordinary_ring_draws_keep_all_non_flight_powers() {
+        let mut r = run();
+        let mut found=std::collections::BTreeSet::new();
+        for seed in 0..32 {
+            r.seed = format!("0-1-2:ring-roster-{seed}");
+            for depth in 1..=40 {
+                for entry in extras(&r,depth) {
+                    if entry["kind"]=="ordinary-ring" {
+                        found.insert(entry["id"].as_str().unwrap().to_owned());
+                    }
+                }
+            }
+        }
+        assert_eq!(found,std::collections::BTreeSet::from([
+            "stealth","light","regeneration","vampirism","reaping","willpower",
+            "protection","slaying","swimming"
+        ].map(str::to_owned)));
     }
 
     #[test]

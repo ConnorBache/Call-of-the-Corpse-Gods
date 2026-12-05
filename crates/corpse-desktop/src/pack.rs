@@ -2198,6 +2198,10 @@ fn supply_note(run:&Run,item:&Item)->String {
     if !potion_known(run,item){return "Unidentified.".into();}
     let effect=item.effect.as_ref().map_or("",String::as_str).to_ascii_lowercase();
     let amount=if item.diluted.value_or(false){25}else{50};
+    if effect==corpse_core::revision50_potions::FLOODS {
+        return corpse_core::revision50_item_knowledge::potion_effect_description(&effect,item.diluted.value_or(false))
+            .expect("Potion of Floods has authored copy");
+    }
     match effect.as_str() {
         "power" if corpse_core::loot_redesign::current(run)=>"Permanently increases a stat of your choice.",
         "magick" if corpse_core::loot_redesign::current(run)=>"Raises an amulet of your choice by one tier.",

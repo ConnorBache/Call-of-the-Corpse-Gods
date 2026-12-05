@@ -2,8 +2,8 @@
 set -euo pipefail
 
 mode=${1:?build or publish}
-commit=246c7c24e278ff920ed419b8bcf04b990c3c38cb
-tree=c1ec17c957b5a9984af5e4e9ff27dded684f86d6
+commit=cedc2d240da0e65e63f27e74f6917b2873012b6c
+tree=2317f9db72272896889da4e19b785827f6d8094c
 tag=r52-apollyon-20261205-rooms-first
 asset=Call-of-the-Corpse-Gods-R52-Rooms-First-Windows-x64.zip
 sdk="${RUNNER_TEMP:?}/corpse-r52-sdk"
@@ -149,6 +149,8 @@ LINKER
     done
     echo '$ cargo test --locked --offline -p corpse-core --test active_enemy_cooldown_admission'
     cargo test --locked --offline -p corpse-core --test active_enemy_cooldown_admission || exit $?
+    echo '$ cargo test --locked --offline -p corpse-core --test potion_of_floods'
+    cargo test --locked --offline -p corpse-core --test potion_of_floods || exit $?
     echo '$ cargo test --locked --offline -p corpse-core --test rooms_first_live -- --include-ignored'
     cargo test --locked --offline -p corpse-core --test rooms_first_live -- --include-ignored || exit $?
     for seed in rooms-first-release-check; do
@@ -159,7 +161,7 @@ LINKER
   printf '0
 ' > "$evidence/linux-test.exit"
   sed -i -e "s|$source|<checkout>|g" -e "s|$sdk|<windows-sdk>|g" "$evidence/linux-test.log"
-  python3 "$packer" record-test --source-snapshot "$evidence/source.json"     --log "$evidence/linux-test.log" --exit-code-file "$evidence/linux-test.exit"     --command "cargo ${test_args[*]} (filters: ${filters[*]}); cargo test --locked --offline -p corpse-core --test active_enemy_cooldown_admission; cargo test --locked --offline -p corpse-core --test rooms_first_live -- --include-ignored; cargo run --locked --offline -p corpse-core --example rooms_first_release_check -- --full-depth" --platform 'Ubuntu 24.04 x86_64 focused native checks'     --output "$evidence/test.json"
+  python3 "$packer" record-test --source-snapshot "$evidence/source.json"     --log "$evidence/linux-test.log" --exit-code-file "$evidence/linux-test.exit"     --command "cargo ${test_args[*]} (filters: ${filters[*]}); cargo test --locked --offline -p corpse-core --test active_enemy_cooldown_admission; cargo test --locked --offline -p corpse-core --test potion_of_floods; cargo test --locked --offline -p corpse-core --test rooms_first_live -- --include-ignored; cargo run --locked --offline -p corpse-core --example rooms_first_release_check -- --full-depth" --platform 'Ubuntu 24.04 x86_64 focused native checks'     --output "$evidence/test.json"
   python3 "$packer" package --source-snapshot "$evidence/source.json"     --test-report "$evidence/test.json" --build-report "$evidence/build.json"     --binary "$exe" --sdk "$sdk" --output "$out/$asset"
   (cd "$out"; sha256sum "$asset" > SHA256SUMS.txt; sha256sum -c SHA256SUMS.txt; unzip -tq "$asset")
   exit 0
@@ -178,6 +180,7 @@ Extract the entire Windows x64 ZIP into a new folder and open `corpse-desktop.ex
 - **Encounter generation and balance.** Biome-eligible hordes are selected against floor threat and blessing budgets. The solver can try alternate lairs or, when useful, extend a small group to at most six creatures. The Archipelago adds the Eel and Shark, alongside updates to existing enemy balance and spawning rules.
 - **Rendering.** Doors are bright orange `+` signs, current arrows and shallow-water tildes use a gentle traveling wave without stretching, and tiles use their own terrain-specific colors and glyphs.
 - **HUD typography.** Categories use consistent 9- or 11-pixel text. All divine and item abilities use 9, without shrinking the map glyphs.
+- **Loot.** Potion of Floods creates shallow water for 10 turns. Flight Rings no longer drop in new Rooms First runs.
 - **Existing saves.** Keep your old saves. Continue preserves the generator selected when the run was created; choose a new descent to see rooms-first generation.
 
 Verified on Windows: the packaged game opened to the title screen, started and autosaved a genuine rooms-first descent, and advanced a turn. A full Windows playthrough was not tested.

@@ -57,3 +57,19 @@ fn bundled_planner_round_trip_reproduces_seed_and_floor_history() -> Result<(), 
     assert!(corpse_core::storage::validate(&altered).is_err());
     Ok(())
 }
+
+#[test]
+#[ignore = "requires the bundled (or explicitly configured) rooms-first runtime"]
+fn bundled_planner_materializes_floods_as_real_potion_loot() -> Result<(), String> {
+    let run = corpse_core::startup::create_avatar_run_rooms_first("0-1-2:floods-loot-3")?;
+    let floor=run.floor().expect("fresh floor");
+    let loot=run.ground.get("1").expect("loot on floor one");
+    let potion=loot.iter().find(|g|g.item.effect.as_ref().is_some_and(|effect|effect=="floods"))
+        .expect("the chosen seed rolls the new potion");
+    assert_eq!(potion.item.kind,"potion");
+    assert_eq!(corpse_core::revision50_item_knowledge::display_name(&run,&potion.item),"Potion of Floods");
+    let cell=potion.y as usize*floor.width()+potion.x as usize;
+    assert!(!matches!(floor.tiles[cell].as_str(),"wall"|"water"|"chasm"|"lava"|"acid"));
+    assert!(!loot.iter().any(|g|g.item.kind=="ring" && g.item.effect.as_ref().is_some_and(|effect|effect=="flight")));
+    corpse_core::storage::validate(&run).map_err(|e|e.to_string())
+}

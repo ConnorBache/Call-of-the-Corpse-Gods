@@ -160,7 +160,10 @@ pub fn can_replace_terrain(r:&Run,at:usize)->bool {
 fn replaceable_ground(r:&Run,at:usize)->bool {
     let Some(f)=crate::dreamwalking::floor_for(r,&r.player) else{return false};
     f.tiles.get(at).is_some_and(|t|matches!(t.as_str(),"floor"|"grass"|"shallow-water"|"snow"|"sand"))
-        && !crate::stone_seal_rules::contains(f,at)
+        && replaceable_fixture_space(f,at)
+}
+fn replaceable_fixture_space(f:&crate::Floor,at:usize)->bool {
+    !crate::stone_seal_rules::contains(f,at)
         && f.doors.as_ref().is_none_or(|d|!d.contains_key(&at.to_string()))
         && f.grates.as_ref().is_none_or(|v|!v.contains(&(at as f64)))
         && !crate::borge::solid_at(f,(at%f.width())as f64,(at/f.width())as f64)
@@ -195,6 +198,29 @@ pub(crate) fn deepen_floods_terrain(r:&mut Run,cells:&[usize]) {
             entries.push(TemporaryTerrain{cell,previous,tile:"water".into(),expires_at});
         }
         f.dirty=true;
+    }
+}
+/// The potion may cover acid temporarily without destroying the original
+/// terrain. Refresh an existing shallow overlay but never stack restorations.
+pub(crate) fn flood_potion_terrain(r:&mut Run,cells:&[usize]) {
+    let expires_at=r.tick+10.;
+    let Some(f)=r.floor_mut() else {return};
+    for &cell in cells {
+        if !f.tiles.get(cell).is_some_and(|t|matches!(t.as_str(),
+                "floor"|"grass"|"shallow-water"|"snow"|"sand"|"acid"))
+            || !replaceable_fixture_space(f,cell)
+            || crate::terrain_runtime::hellfire_at(f,cell) {continue}
+        let has_edit=f.revision50_temporary_terrain.as_ref().is_some_and(|v|v.iter().any(|t|t.cell==cell));
+        if has_edit {
+            let edit=f.revision50_temporary_terrain.as_mut().unwrap().iter_mut().find(|t|t.cell==cell).unwrap();
+            if edit.tile!="shallow-water"||f.tiles[cell]!=edit.tile {continue}
+            edit.expires_at=edit.expires_at.max(expires_at);
+        } else if f.tiles[cell]!="shallow-water" {
+            let previous=std::mem::replace(&mut f.tiles[cell],"shallow-water".into());
+            f.revision50_temporary_terrain.get_or_insert_with(Vec::new).push(
+                TemporaryTerrain{cell,previous,tile:"shallow-water".into(),expires_at});
+        }
+        crate::revision50_wave_teleport::quench(f,cell);
     }
 }
 pub fn add_temporary_terrain(r:&mut Run,cells:&[usize],tile:&str,duration:f64) {
@@ -237,7 +263,8 @@ pub fn validate_terrain(r:&Run)->Result<(),String> {
             if !crate::revision50::enabled(r) {return Err("Temporary amulet terrain requires revision 50".into())}
             let mut seen=std::collections::HashSet::new();
             if v.iter().any(|t|t.cell>=f.tiles.len()||!seen.insert(t.cell)||!t.expires_at.is_finite()||t.expires_at<0.
-                || !(matches!(t.tile.as_str(),"wall"|"shallow-water") || tiers::enabled(r)&&t.tile=="water")||!matches!(t.previous.as_str(),"floor"|"grass"|"shallow-water"|"snow"|"sand")) {return Err("Invalid temporary amulet terrain".into())}
+                || !(matches!(t.tile.as_str(),"wall"|"shallow-water") || tiers::enabled(r)&&t.tile=="water")|| !(matches!(t.previous.as_str(),"floor"|"grass"|"shallow-water"|"snow"|"sand")
+                    || t.previous=="acid" && t.tile=="shallow-water" && r.simulation_revision.value_or(29.)>=52.)) {return Err("Invalid temporary amulet terrain".into())}
         }
     }Ok(())
 }

@@ -10,7 +10,7 @@ from sphinx_generation import STAT_RING_GAINS, normal_stat_ring_tier
 
 POTS=('Healing','Energy','Incineration','Caustic Gas','Paralysis','Telepathy',
       'Levitation','Speed','Invisibility','Descent','Fire Immunity','Darkness',
-      'Teleportation','Shattering','Confusing')
+      'Teleportation','Shattering','Confusing','Floods')
 AMULETS=('Iceblast','Lightning','Firebolt','Poison','Blinking','Vanish',
          'Roots','Wall','Discord','Beckoning')
 STATS=tuple(name for name,_ in STAT_RING_GAINS)
