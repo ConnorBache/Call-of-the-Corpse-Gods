@@ -3119,6 +3119,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                     manual.short_witch_cooldowns=manual_run.is_none_or(corpse_core::witch::short_cooldowns);
                     manual.long_enemy_casts=manual_run.is_none_or(corpse_core::monster_spells::long_enemy_casts);
                     manual.bombardier_cooldown=manual_run.is_none_or(corpse_core::monster_bombardier::cooldown_enabled);
+                    manual.bombardier_reactive=manual_run.is_none_or(corpse_core::monster_bombardier::reactive_enabled);
                     manual.plain_greater_chomper=manual_run.is_none_or(corpse_core::enemy_traits::plain_greater_chomper_enabled);
                     manual.greater_spitter_cooldown=manual_run.is_none_or(corpse_core::enemy_traits::greater_spitter_cooldown_enabled);
                     manual.greater_gasser_cooldown=manual_run.is_none_or(corpse_core::enemy_traits::greater_gasser_cooldown_enabled);

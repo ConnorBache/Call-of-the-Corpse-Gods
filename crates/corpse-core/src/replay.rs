@@ -11,6 +11,10 @@ fn apply_flood_ichor_policy(run: &mut Run, from: &Field<usize>, cursor: usize) {
     if from.as_ref() == Some(&cursor) { run.flood_ichor_from = cursor.into(); }
     else if cursor == 0 { run.flood_ichor_from = Field::Missing; }
 }
+fn apply_bombardier_retaliation_policy(run: &mut Run, from: &Field<usize>, cursor: usize) {
+    if from.as_ref() == Some(&cursor) { run.bombardier_retaliation_from = cursor.into(); }
+    else if cursor == 0 { run.bombardier_retaliation_from = Field::Missing; }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -90,6 +94,8 @@ pub struct ReplayRecord {
     pub vision_birthers_from: Field<usize>,
     #[serde(rename = "floodIchorFrom", default, skip_serializing_if = "Field::is_missing")]
     pub flood_ichor_from: Field<usize>,
+    #[serde(rename = "bombardierRetaliationFrom", default, skip_serializing_if = "Field::is_missing")]
+    pub bombardier_retaliation_from: Field<usize>,
     #[serde(rename = "combatPackRulesFrom", default, skip_serializing_if = "Field::is_missing")]
     pub combat_pack_rules_from: Field<usize>,
     #[serde(rename = "soulStoneFrom", default, skip_serializing_if = "Field::is_missing")]
@@ -319,6 +325,7 @@ impl ReplayRecord {
             inventor_heart_only_from: run.inventor_heart_only_from.clone(),
             vision_birthers_from: run.vision_birthers_from.clone(),
             flood_ichor_from: run.flood_ichor_from.clone(),
+            bombardier_retaliation_from: run.bombardier_retaliation_from.clone(),
             soul_stone_from: match run.soul_stone_from { Field::Value(n) => n.into(), _ => Field::Missing },
             beckoning_rules_from: match run.beckoning_rules_from { Field::Value(n) => n.into(), _ => Field::Missing },
             riptide_rally_from: match run.riptide_rally_from { Field::Value(n) => n.into(), _ => Field::Missing },
@@ -686,6 +693,12 @@ impl ReplayRecord {
         {
             return Err(StorageError("Invalid Floods overlay replay boundary".into()));
         }
+        if !self.bombardier_retaliation_from.is_missing()
+            && !(self.simulation_revision.value_or(29.) >= 52.
+                && matches!(self.bombardier_retaliation_from, Field::Value(n) if n <= self.commands.len()))
+        {
+            return Err(StorageError("Invalid Bombardier retaliation policy boundary".into()));
+        }
         if !self.vent_dispersion_from.is_missing()
             && !(self.rooms_first_cyclic_vents_birth == Field::Value(true)
                 && matches!(self.vent_dispersion_from, Field::Value(n) if n <= self.commands.len()))
@@ -783,6 +796,7 @@ impl ReplayRecord {
         crate::monster_inventor::apply_loot_replay_policy(&mut engine.run, &self.inventor_heart_only_from, cursor);
         apply_birther_vision_policy(&mut engine.run, &self.vision_birthers_from, cursor);
         apply_flood_ichor_policy(&mut engine.run, &self.flood_ichor_from, cursor);
+        apply_bombardier_retaliation_policy(&mut engine.run, &self.bombardier_retaliation_from, cursor);
         crate::combat_pack_rules::replay(&mut engine.run, &self.combat_pack_rules_from, cursor);
         crate::soul_stone::apply_replay_policy(&mut engine.run, &self.soul_stone_from, cursor);
         crate::beckoning_rules::apply_replay_policy(&mut engine.run, &self.beckoning_rules_from, cursor);
@@ -859,6 +873,7 @@ impl ReplaySession {
         crate::monster_inventor::apply_loot_replay_policy(&mut initial, &record.inventor_heart_only_from, 0);
         apply_birther_vision_policy(&mut initial, &record.vision_birthers_from, 0);
         apply_flood_ichor_policy(&mut initial, &record.flood_ichor_from, 0);
+        apply_bombardier_retaliation_policy(&mut initial, &record.bombardier_retaliation_from, 0);
         crate::combat_pack_rules::replay(&mut initial, &record.combat_pack_rules_from, 0);
         crate::soul_stone::apply_replay_policy(&mut initial, &record.soul_stone_from, 0);
         crate::beckoning_rules::apply_replay_policy(&mut initial, &record.beckoning_rules_from, 0);
@@ -934,6 +949,7 @@ impl ReplaySession {
         crate::monster_inventor::apply_loot_replay_policy(&mut initial, &record.inventor_heart_only_from, 0);
         apply_birther_vision_policy(&mut initial, &record.vision_birthers_from, 0);
         apply_flood_ichor_policy(&mut initial, &record.flood_ichor_from, 0);
+        apply_bombardier_retaliation_policy(&mut initial, &record.bombardier_retaliation_from, 0);
         crate::combat_pack_rules::replay(&mut initial, &record.combat_pack_rules_from, 0);
         crate::soul_stone::apply_replay_policy(&mut initial, &record.soul_stone_from, 0);
         crate::beckoning_rules::apply_replay_policy(&mut initial, &record.beckoning_rules_from, 0);
@@ -974,7 +990,7 @@ impl ReplaySession {
             crate::combat_pack_rules::replay(&mut self.engine.run, &self.record.combat_pack_rules_from, self.cursor);
         }
         if self.record.soul_stone_from.as_ref()==Some(&self.cursor)
-            || self.record.river_on_stone_from.as_ref()==Some(&self.cursor) || self.record.remains_rules_from.as_ref()==Some(&self.cursor) || self.record.phantasmii_blessings_from.as_ref()==Some(&self.cursor) || self.record.mercuria_amulet_from.as_ref()==Some(&self.cursor) || self.record.local_floor_ticks_from.as_ref()==Some(&self.cursor) || self.record.banshee_shriek_from.as_ref()==Some(&self.cursor) || self.record.phantasmii_discount_from.as_ref()==Some(&self.cursor) || self.record.borge_throw_from.as_ref()==Some(&self.cursor) || self.record.minotaur_bump_from.as_ref()==Some(&self.cursor) || self.record.death_gas_rules_from.as_ref()==Some(&self.cursor) || self.record.screamer_range_from.as_ref()==Some(&self.cursor) || self.record.half_here_energy_from.as_ref()==Some(&self.cursor) || self.record.half_here_lock_from.as_ref()==Some(&self.cursor) || self.record.blood_mist_fire_rules_from.as_ref()==Some(&self.cursor) || self.record.future_floor_rules_from.as_ref()==Some(&self.cursor) || self.record.gas_rules_from.as_ref()==Some(&self.cursor) || self.record.commandment_rules_from.as_ref()==Some(&self.cursor) || self.record.screamer_rules_from.as_ref()==Some(&self.cursor) || self.record.ragelight_rules_from.as_ref()==Some(&self.cursor) || self.record.collapse_rules_from.as_ref()==Some(&self.cursor) || self.record.balance_rules_from.as_ref()==Some(&self.cursor) || self.record.beckoning_rules_from.as_ref()==Some(&self.cursor) || self.record.riptide_rally_from.as_ref()==Some(&self.cursor) || self.record.star_power_from.as_ref()==Some(&self.cursor) || self.record.dream_shards_from.as_ref()==Some(&self.cursor) || self.record.stone_seal_from.as_ref()==Some(&self.cursor) || self.record.adjacent_attack_sight_from.as_ref()==Some(&self.cursor) || self.record.ichor_fire_rules_from.as_ref()==Some(&self.cursor) || self.record.execute_rules_from.as_ref()==Some(&self.cursor) || self.record.whole_heart_energy_from.as_ref()==Some(&self.cursor) || self.record.vent_dispersion_from.as_ref()==Some(&self.cursor) || self.record.collapse_landing_and_teeth_from.as_ref()==Some(&self.cursor) || self.record.brush_silhouette_from.as_ref()==Some(&self.cursor) || self.record.inventor_heart_only_from.as_ref()==Some(&self.cursor) || self.record.vision_birthers_from.as_ref()==Some(&self.cursor) || self.record.flood_ichor_from.as_ref()==Some(&self.cursor) || self.record.steam_rules_from.as_ref()==Some(&self.cursor) || self.record.ember_rules_from.as_ref()==Some(&self.cursor) || self.record.ring_rules_from.as_ref()==Some(&self.cursor) || self.record.potion_rules_from.as_ref()==Some(&self.cursor) || self.record.potion_retirements_from.as_ref()==Some(&self.cursor) || self.record.amulet_rules_from.as_ref()==Some(&self.cursor) || self.record.snapshot_from.as_ref()==Some(&self.cursor) || self.record.firebolt_travel_from.as_ref()==Some(&self.cursor) {self.record.apply_policy(&mut self.engine,self.cursor).map_err(crate::engine::EngineError)?;}
+            || self.record.river_on_stone_from.as_ref()==Some(&self.cursor) || self.record.remains_rules_from.as_ref()==Some(&self.cursor) || self.record.phantasmii_blessings_from.as_ref()==Some(&self.cursor) || self.record.mercuria_amulet_from.as_ref()==Some(&self.cursor) || self.record.local_floor_ticks_from.as_ref()==Some(&self.cursor) || self.record.banshee_shriek_from.as_ref()==Some(&self.cursor) || self.record.phantasmii_discount_from.as_ref()==Some(&self.cursor) || self.record.borge_throw_from.as_ref()==Some(&self.cursor) || self.record.minotaur_bump_from.as_ref()==Some(&self.cursor) || self.record.death_gas_rules_from.as_ref()==Some(&self.cursor) || self.record.screamer_range_from.as_ref()==Some(&self.cursor) || self.record.half_here_energy_from.as_ref()==Some(&self.cursor) || self.record.half_here_lock_from.as_ref()==Some(&self.cursor) || self.record.blood_mist_fire_rules_from.as_ref()==Some(&self.cursor) || self.record.future_floor_rules_from.as_ref()==Some(&self.cursor) || self.record.gas_rules_from.as_ref()==Some(&self.cursor) || self.record.commandment_rules_from.as_ref()==Some(&self.cursor) || self.record.screamer_rules_from.as_ref()==Some(&self.cursor) || self.record.ragelight_rules_from.as_ref()==Some(&self.cursor) || self.record.collapse_rules_from.as_ref()==Some(&self.cursor) || self.record.balance_rules_from.as_ref()==Some(&self.cursor) || self.record.beckoning_rules_from.as_ref()==Some(&self.cursor) || self.record.riptide_rally_from.as_ref()==Some(&self.cursor) || self.record.star_power_from.as_ref()==Some(&self.cursor) || self.record.dream_shards_from.as_ref()==Some(&self.cursor) || self.record.stone_seal_from.as_ref()==Some(&self.cursor) || self.record.adjacent_attack_sight_from.as_ref()==Some(&self.cursor) || self.record.ichor_fire_rules_from.as_ref()==Some(&self.cursor) || self.record.execute_rules_from.as_ref()==Some(&self.cursor) || self.record.whole_heart_energy_from.as_ref()==Some(&self.cursor) || self.record.vent_dispersion_from.as_ref()==Some(&self.cursor) || self.record.collapse_landing_and_teeth_from.as_ref()==Some(&self.cursor) || self.record.brush_silhouette_from.as_ref()==Some(&self.cursor) || self.record.inventor_heart_only_from.as_ref()==Some(&self.cursor) || self.record.vision_birthers_from.as_ref()==Some(&self.cursor) || self.record.flood_ichor_from.as_ref()==Some(&self.cursor) || self.record.bombardier_retaliation_from.as_ref()==Some(&self.cursor) || self.record.steam_rules_from.as_ref()==Some(&self.cursor) || self.record.ember_rules_from.as_ref()==Some(&self.cursor) || self.record.ring_rules_from.as_ref()==Some(&self.cursor) || self.record.potion_rules_from.as_ref()==Some(&self.cursor) || self.record.potion_retirements_from.as_ref()==Some(&self.cursor) || self.record.amulet_rules_from.as_ref()==Some(&self.cursor) || self.record.snapshot_from.as_ref()==Some(&self.cursor) || self.record.firebolt_travel_from.as_ref()==Some(&self.cursor) {self.record.apply_policy(&mut self.engine,self.cursor).map_err(crate::engine::EngineError)?;}
         Ok(Some(outcome))
     }
     pub fn finished(&self) -> bool {
@@ -1024,6 +1040,7 @@ impl ReplaySession {
         crate::monster_inventor::apply_loot_replay_policy(&mut initial, &self.record.inventor_heart_only_from, 0);
         apply_birther_vision_policy(&mut initial, &self.record.vision_birthers_from, 0);
         apply_flood_ichor_policy(&mut initial, &self.record.flood_ichor_from, 0);
+        apply_bombardier_retaliation_policy(&mut initial, &self.record.bombardier_retaliation_from, 0);
         crate::combat_pack_rules::replay(&mut initial, &self.record.combat_pack_rules_from, 0);
         crate::soul_stone::apply_replay_policy(&mut initial, &self.record.soul_stone_from, 0);
         crate::beckoning_rules::apply_replay_policy(&mut initial, &self.record.beckoning_rules_from, 0);

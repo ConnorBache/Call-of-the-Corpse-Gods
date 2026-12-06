@@ -152,10 +152,15 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
                     matches!(s.as_str(), "enemy:beast:explosion-immunity" | "anavani-nova"));
                 let effect = if resist { " (0% to you)" } else { "" };
                 use corpse_core::monster_bombardier::{DETONATE_COOLDOWN, DETONATE_READY, cooldown_enabled};
-                let timer = if cooldown_enabled(r) {
-                    format!(" · {DETONATE_COOLDOWN}t cooldown{}", ready(r, a, DETONATE_READY))
-                } else { String::new() };
-                format!("Detonates within 5 tiles: 50% max HP{effect} · ignites the area · all NRG{timer}.")
+                if corpse_core::monster_bombardier::reactive_enabled(r) {
+                    format!("Explodes on damage: 5 tiles in sight · 50% max HP{effect} · ignites the area · {DETONATE_COOLDOWN}t cooldown{}.",
+                        ready(r, a, DETONATE_READY))
+                } else {
+                    let timer = if cooldown_enabled(r) {
+                        format!(" · {DETONATE_COOLDOWN}t cooldown{}", ready(r, a, DETONATE_READY))
+                    } else { String::new() };
+                    format!("Detonates within 5 tiles: 50% max HP{effect} · ignites the area · all NRG{timer}.")
+                }
             }
             "enemy:beast:ruin-pulse" => {
                 let dmg = corpse_core::monster_ruin::ruin_damage_revision(a, revision);

@@ -230,6 +230,9 @@ pub(super) fn decode_with_migration(raw:&[u8])->Result<(corpse_core::temporal::E
     let flood_ichor_migrated = engine.run.simulation_revision.value_or(29.) >= 52.
         && engine.run.flood_ichor_from.is_missing();
     if flood_ichor_migrated { engine.run.flood_ichor_from = engine.run.replay.len().into(); }
+    let bombardier_reactive_migrated = engine.run.simulation_revision.value_or(29.) >= 52.
+        && engine.run.bombardier_retaliation_from.is_missing();
+    if bombardier_reactive_migrated { engine.run.bombardier_retaliation_from = engine.run.replay.len().into(); }
     let inventor_loot_migrated = corpse_core::monster_inventor::admit_heart_only(&mut engine.run);
     let birther_vision_migrated = engine.run.simulation_revision.value_or(29.) >= 52.
         && engine.run.vision_birthers_from.is_missing();
@@ -254,7 +257,7 @@ pub(super) fn decode_with_migration(raw:&[u8])->Result<(corpse_core::temporal::E
     let had_shard_discount = corpse_core::phantasmii_blessing_rules::uses_three_blessing_discount(&engine.run);
     corpse_core::phantasmii_blessing_rules::admit_discount(&mut engine.run)?;
     let shard_discount_migrated = !had_shard_discount && corpse_core::phantasmii_blessing_rules::uses_three_blessing_discount(&engine.run);
-    Ok((engine,kind,firebolt_migrated || amulet_migrated || potion_migrated || ring_migrated || gas_migrated || future_migrated || commandment_migrated || screamer_migrated || ember_migrated || ragelight_migrated || steam_migrated || execute_migrated || heart_energy_migrated || vent_dispersion_migrated || birther_vision_migrated || inventor_loot_migrated || flood_ichor_migrated || brush_silhouette_migrated || soul_stone_migrated || combat_pack_migrated || river_migrated || beckoning_migrated || riptide_migrated || star_power_migrated || dream_shards_migrated || stone_seal_migrated || attack_sight_migrated || ichor_fire_migrated || balance_migrated || collapse_migrated || blood_mist_fire_migrated || half_here_energy_migrated || screamer_range_migrated || borge_throw_migrated || banshee_shriek_migrated || local_floor_ticks_migrated || mercuria_amulet_migrated || potion_retirements_migrated || remains_rules_migrated || phantasmii_blessings_migrated || shard_discount_migrated))
+    Ok((engine,kind,firebolt_migrated || amulet_migrated || potion_migrated || ring_migrated || gas_migrated || future_migrated || commandment_migrated || screamer_migrated || ember_migrated || ragelight_migrated || steam_migrated || execute_migrated || heart_energy_migrated || vent_dispersion_migrated || birther_vision_migrated || inventor_loot_migrated || flood_ichor_migrated || bombardier_reactive_migrated || brush_silhouette_migrated || soul_stone_migrated || combat_pack_migrated || river_migrated || beckoning_migrated || riptide_migrated || star_power_migrated || dream_shards_migrated || stone_seal_migrated || attack_sight_migrated || ichor_fire_migrated || balance_migrated || collapse_migrated || blood_mist_fire_migrated || half_here_energy_migrated || screamer_range_migrated || borge_throw_migrated || banshee_shriek_migrated || local_floor_ticks_migrated || mercuria_amulet_migrated || potion_retirements_migrated || remains_rules_migrated || phantasmii_blessings_migrated || shard_discount_migrated))
 }
 #[cfg(test)]
 #[derive(Clone,Copy)]

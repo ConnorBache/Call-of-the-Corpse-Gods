@@ -3105,6 +3105,7 @@ fn attack_base_with_accuracy(
         }
         crate::half_here::sync(r);
         after_damage(r, bid, Some(aid));
+        if !shard { crate::monster_bombardier::after_damage(r, &b, actual_hp_damage).map_err(EngineError)?; }
         crate::divine_combat::beat_after_landed_hit(r, &a, bid);
         if let Some(body) = actor(r, bid).cloned() {
             crate::divine_reactions::quick_hand_after_hit(r, &body);
@@ -3144,6 +3145,7 @@ fn attack_base_with_accuracy(
                 Some(&current_b),
                 true,
                 true,
+                false,
             )?;
         }
     }
@@ -3692,15 +3694,19 @@ pub fn damage_environment(
     kind: &str,
     exact_scale: bool,
 ) -> Result<(), EngineError> {
-    damage_environment_core(r, victim, amount, source, kind, exact_scale, None, false, false)
+    damage_environment_core(r, victim, amount, source, kind, exact_scale, None, false, false, false)
 }
 /// Explicit immediate attack damage, never used by status/environment ticks.
 pub fn damage_direct(r: &mut Run, victim: f64, amount: f64, source: f64, kind: &str, exact_scale: bool) -> Result<(), EngineError> {
-    damage_environment_core(r, victim, amount, Some(source), kind, exact_scale, None, false, true)
+    damage_environment_core(r, victim, amount, Some(source), kind, exact_scale, None, false, true, false)
 }
 /// Direct impact retaining the source even when the first blast victim changes it.
 pub fn damage_direct_with_source_snapshot(r: &mut Run, victim: f64, amount: f64, source: &Actor, kind: &str, exact_scale: bool) -> Result<(), EngineError> {
-    damage_environment_core(r, victim, amount, Some(source.id), kind, exact_scale, Some(source), false, true)
+    damage_environment_core(r, victim, amount, Some(source.id), kind, exact_scale, Some(source), false, true, false)
+}
+/// A reactive blast is immediate, but not an action the beetle chooses to cast.
+pub(crate) fn damage_reactive_explosion(r: &mut Run, victim: f64, amount: f64, source: &Actor, kind: &str, exact_scale: bool) -> Result<(), EngineError> {
+    damage_environment_core(r, victim, amount, Some(source.id), kind, exact_scale, Some(source), false, true, true)
 }
 pub fn damage_environment_with_source_snapshot(
     r: &mut Run,
@@ -3720,6 +3726,7 @@ pub fn damage_environment_with_source_snapshot(
         Some(source),
         false,
         false,
+        false,
     )
 }
 fn damage_environment_core(
@@ -3732,8 +3739,9 @@ fn damage_environment_core(
     retained_source: Option<&Actor>,
     secondary: bool,
     direct: bool,
+    reactive_reservoir: bool,
 ) -> Result<(), EngineError> {
-    if (direct || kind=="banshee") && victim==r.player.id && source.and_then(|id|actor_any(r,id)).or(retained_source).is_some_and(|a|surprise_response_blocked(r,a)){return Ok(());}
+    if (direct || kind=="banshee") && !reactive_reservoir && victim==r.player.id && source.and_then(|id|actor_any(r,id)).or(retained_source).is_some_and(|a|surprise_response_blocked(r,a)){return Ok(());}
     let _timing_function = crate::timing::span("combat.damage_packet");
     let a = actor(r, victim)
         .ok_or_else(|| EngineError("damage victim missing".into()))?
@@ -3945,6 +3953,7 @@ fn damage_environment_core(
     }
     crate::half_here::sync(r);
     after_damage_with_source(r, victim, source, source_snapshot.as_ref(), direct || !matches!(kind, crate::death_gas_rules::GAS | "caustic" | "breatherGas" | "fire" | "steam" | "poison" | "venom" | "bleeding" | "killspawnBleed" | "hemophilia" | "roots"));
+    crate::monster_bombardier::after_damage(r, &a, actual_hp_damage).map_err(EngineError)?;
     Ok(())
 }
 
@@ -4950,6 +4959,7 @@ fn share_bonded_packet(r: &mut Run, victim: f64, n: f64) -> Result<(), EngineErr
             false,
             Some(&body),
             true,
+            false,
             false,
         )?;
         if crate::events::damage_count(target)>packet_before {if let Some(a)=recipient {crate::events::cue(r,&a,"P68","stitch",crate::events::Stage::Health,&[(&a).into()]);crate::events::link(r,&body,&a,"P68","stitch-bond",crate::events::Stage::Health);}}

@@ -96,6 +96,7 @@ fn record(seed: &str, mode: &str) -> ReplayRecord {
         inventor_heart_only_from: Field::Missing,
         vision_birthers_from: Field::Missing,
         flood_ichor_from: Field::Missing,
+        bombardier_retaliation_from: Field::Missing,
         avatar_starter_policy: Field::Missing,
         ember_rules_from: Field::Missing,
         steam_rules_from: Field::Missing,

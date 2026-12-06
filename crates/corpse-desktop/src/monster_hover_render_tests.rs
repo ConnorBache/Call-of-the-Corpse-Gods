@@ -19,6 +19,8 @@ fn room() -> Run {
     r.death_gas_rules_from = 0usize.into();
     r.gas_rules_from = 0usize.into();
     r.screamer_range_from = 0usize.into();
+    // This fixture opts into individual policy boundaries per assertion.
+    r.bombardier_retaliation_from = Field::Missing;
     r.floors = vec![Arc::new(Floor {
         depth: 1., width: (w as f64).into(), height: (h as f64).into(),
         tiles: vec!["floor".into(); w*h], lights: vec![100.; w*h],
@@ -262,6 +264,11 @@ fn energy_review_hover_shows_current_range_cooldowns_and_costs() {
         .insert(corpse_core::monster_bombardier::DETONATE_READY.into(), ready);
     let text = copy(&observed(&r, 13));
     assert!(text.contains("all NRG · 50t cooldown · ready in 23t"), "{text}");
+    r.bombardier_retaliation_from = 0usize.into();
+    let text = copy(&observed(&r, 13));
+    assert!(text.contains("Explodes on damage: 5 tiles in sight"), "{text}");
+    assert!(text.contains("50% max HP") && text.contains("50t cooldown · ready in 23t"), "{text}");
+    assert!(!text.contains("all NRG"), "{text}");
 
     spawn(&mut r, "pale:Greater Biter", 13);
     let text = copy(&observed(&r, 13));

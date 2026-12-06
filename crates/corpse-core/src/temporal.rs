@@ -190,6 +190,7 @@ impl Snapshot {
         restored.inventor_heart_only_from = run.inventor_heart_only_from.clone();
         restored.vision_birthers_from = run.vision_birthers_from.clone();
         restored.flood_ichor_from = run.flood_ichor_from.clone();
+        restored.bombardier_retaliation_from = run.bombardier_retaliation_from.clone();
         restored.combat_pack_rules_from = run.combat_pack_rules_from.clone();
         restored.soul_stone_from = run.soul_stone_from.clone();
         restored.beckoning_rules_from = run.beckoning_rules_from.clone();
@@ -643,6 +644,7 @@ pub fn remember_future(run: &mut Run, history: &History) -> Result<()> {
     copy.inventor_heart_only_from = Field::Missing;
     copy.vision_birthers_from = Field::Missing;
     copy.flood_ichor_from = Field::Missing;
+    copy.bombardier_retaliation_from = Field::Missing;
     copy.combat_pack_rules_from = if crate::combat_pack_rules::current(run) { 0usize.into() } else { Field::Missing };
     copy.soul_stone_from = Field::Missing;
     copy.beckoning_rules_from = Field::Missing;
@@ -715,6 +717,7 @@ fn commit_future41(run:&mut Run, history:&mut History, mut restored:Run, next_hi
     restored.inventor_heart_only_from = run.inventor_heart_only_from.clone();
     restored.vision_birthers_from = run.vision_birthers_from.clone();
     restored.flood_ichor_from = run.flood_ichor_from.clone();
+    restored.bombardier_retaliation_from = run.bombardier_retaliation_from.clone();
     restored.combat_pack_rules_from=run.combat_pack_rules_from.clone();
     restored.soul_stone_from=run.soul_stone_from.clone();
     restored.beckoning_rules_from=run.beckoning_rules_from.clone();
@@ -781,6 +784,7 @@ pub fn restore_future(run: &mut Run, history: &mut History) -> Result<bool> {
         restored.inventor_heart_only_from = run.inventor_heart_only_from.clone();
         restored.vision_birthers_from = run.vision_birthers_from.clone();
         restored.flood_ichor_from = run.flood_ichor_from.clone();
+        restored.bombardier_retaliation_from = run.bombardier_retaliation_from.clone();
         restored.combat_pack_rules_from = run.combat_pack_rules_from.clone();
         restored.soul_stone_from = run.soul_stone_from.clone();
         restored.beckoning_rules_from = run.beckoning_rules_from.clone();
@@ -1237,6 +1241,9 @@ impl Engine {
         }
         if run.simulation_revision.value_or(29.) >= 52. && run.flood_ichor_from.is_missing() {
             run.flood_ichor_from = run.replay.len().into();
+        }
+        if run.simulation_revision.value_or(29.) >= 52. && run.bombardier_retaliation_from.is_missing() {
+            run.bombardier_retaliation_from = run.replay.len().into();
         }
         crate::balance_rules::admit_current(&mut run).map_err(StorageError)?;
         crate::combat_pack_rules::admit(&mut run).map_err(StorageError)?;

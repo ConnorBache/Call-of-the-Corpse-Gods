@@ -2,6 +2,8 @@
 //! No gameplay RNG or simulation mutation. Nova is a small deterministic cellular wave.
 use crate::{effects::{Tile, MAGIC_CELL_MS},render::Rgb};
 use corpse_core::{animation_shapes::BULWARK_NOVA, events::{COMMANDMENT_SLIDE, PresentationEvent}};
+const BOMBARDIER_NOVA: &str = "nova-bombardier";
+const BOMBARDIER_NOVA_MS: f64 = 510.;
 const COMMANDMENT_TRAVEL_MS:f64=180.;
 const COMMANDMENT_TOTAL_MS:f64=260.;
 const WARD_LEAD_MS: f64 = 110.;
@@ -12,6 +14,7 @@ pub fn duration(e:&PresentationEvent)->Option<f64>{
  if let Some(d)=s.strip_prefix("line-hold:").or_else(||s.strip_prefix("moving-actor:")).and_then(|d|d.parse().ok()){return Some(d)}
  if s==COMMANDMENT_SLIDE{Some(COMMANDMENT_TOTAL_MS)}
  else if s==corpse_core::animation_shapes::SHORT_NOVA {Some(360.)}
+ else if s==BOMBARDIER_NOVA {Some(BOMBARDIER_NOVA_MS)}
  else if s==BULWARK_NOVA {Some(WARD_LEAD_MS+WARD_WAVE_MS)}
  else if s.starts_with("nova-"){Some(if s.ends_with("large"){1800.}else{1200.})}
  else if s.starts_with("box-"){Some(500.)}
@@ -63,6 +66,23 @@ pub fn tiles(e:&PresentationEvent,age:f64,reduced:bool,default:Rgb)->Option<Vec<
   }).collect())
  }
  let center=(e.to.x.round() as i32,e.to.y.round() as i32);
+ if s==BOMBARDIER_NOVA {
+  // A hot yellow front turns orange as it fades. The exact blast receipt
+  // supplies the visible cells; no fill beyond walls or outside the wave.
+  let timing=a.cells.iter().map(|p| {
+   let dx=p.x-e.to.x;let dy=p.y-e.to.y;
+   (p,dx.hypot(dy)*63.)
+  });
+  return Some(timing.filter_map(|(p,start)| {
+   let t=(age-start)/190.;
+   if !reduced && !(0. ..1.).contains(&t) { return None; }
+   let tail=if reduced{0.48}else{t};
+   Some(Tile{x:p.x as i32,y:p.y as i32,
+    color:[255,(236.-129.*tail) as u8,(68.-42.*tail) as u8],
+    light:if reduced{0.22}else{0.92*(1.-tail)},
+    field_strength:0.85,glyph:None,mark:None})
+  }).collect());
+ }
  let mut color=if s=="wave-reveal-telepathy"{[45,140,255]}else if s=="wave-reveal-fire"{[255,90,20]}else if s=="wave-reveal-darkness"{[0,0,0]}else if s=="wave-reveal-shattering"{[90,210,255]}else if s=="wave-reveal-yellow"{[255,235,45]}else if s=="wave-reveal-white"{[255,255,255]}else if s=="wave-reveal-purple"{[185,75,255]}else if s.starts_with("nova-") && s!=corpse_core::animation_shapes::SHORT_NOVA && !ward {nova_color(s,default)}else{default};
  if s=="light100"||s.starts_with("moving-actor"){color=[255,255,255];}
  let make=|x,y,light,glyph|Tile{x,y,color,light,field_strength:if s=="light100"||s.starts_with("moving-actor"){1.}else{0.85},glyph,mark:None};

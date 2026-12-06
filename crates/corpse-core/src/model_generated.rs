@@ -1804,6 +1804,8 @@ pub struct Run {
     pub vision_birthers_from: Field<usize>,
     #[serde(rename = "floodIchorFrom", default, skip_serializing_if = "Field::is_missing")]
     pub flood_ichor_from: Field<usize>,
+    #[serde(rename = "bombardierRetaliationFrom", default, skip_serializing_if = "Field::is_missing")]
+    pub bombardier_retaliation_from: Field<usize>,
     #[serde(rename = "combatPackRulesFrom", default, skip_serializing_if = "Field::is_missing")]
     pub combat_pack_rules_from: Field<usize>,
     #[serde(rename = "soulStoneFrom", default, skip_serializing_if = "Field::is_missing")]

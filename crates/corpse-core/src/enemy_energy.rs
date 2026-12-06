@@ -33,6 +33,8 @@ mod tests {
     #[test]
     fn live_monsters_have_no_energy_pool_and_keep_casts_silence_and_cooldowns() {
         let mut r = crate::startup::create_avatar_run("0-5-11:enemy-energy").unwrap();
+        // Exercise the historical cooldown-only casting path, not the current passive.
+        r.bombardier_retaliation_from = Field::Missing;
         assert!(enabled(&r));
         assert!(r.player.energy > 0.);
         assert!(r.player.stats.max_energy > 0.);

@@ -459,6 +459,34 @@ fn potion_wave_actual_telepathy_and_review_fixtures(){
  for cue in &fx.cues[..4] {assert!(!effects::tiles(cue,cue.started,false).is_empty());}
 }
 
+#[test]
+fn bombardier_nova_moves_outward_yellow_to_orange_and_respects_the_receipt() {
+    let cells=[(10.,10.),(11.,10.),(15.,10.)];
+    let mut blast=event("E37","nova-bombardier",Stage::Special,0,&cells);
+    blast.to=EventPoint{x:10.,y:10.};
+    assert!(effects::admitted(&blast));
+    let mut fx=effects::Effects::default();
+    fx.add(vec![blast],1.,1.,0.,false);
+    let cue=&fx.cues[0];
+    let at=|ms| effects::tiles(cue,cue.started+ms,false);
+    let center=at(0.);
+    assert_eq!(center.len(),1);
+    assert_eq!(center[0].color,[255,236,68]);
+    assert_eq!((center[0].x,center[0].y),(10,10));
+    let nearer=at(130.);
+    assert!(nearer.iter().any(|t|t.x==10&&t.color[1]<160));
+    assert!(nearer.iter().any(|t|t.x==11));
+    assert!(!nearer.iter().any(|t|t.x==15));
+    let farther=at(315.);
+    assert_eq!(farther.len(),1);
+    assert_eq!((farther[0].x,farther[0].y),(15,10));
+    assert_eq!(farther[0].color,[255,236,68]);
+    assert!(at(510.).is_empty());
+    let reduced=effects::tiles(cue,cue.started,true);
+    assert_eq!(reduced.len(),3);
+    assert!(reduced.iter().all(|t|t.light<0.3));
+}
+
 #[test] fn checklist_legacy_projectile_requires_an_actual_route() {
  let mut e=event("shared","bolt",Stage::Travel,0,&[(2.,3.)]);e.animation=None;e.kind="projectile".into();
  assert!(!effects::admitted(&e));e.from=Some(EventPoint{x:1.,y:3.});assert!(effects::admitted(&e));

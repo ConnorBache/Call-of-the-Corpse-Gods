@@ -119,6 +119,7 @@ pub struct Manual {
     pub short_witch_cooldowns: bool,
     pub long_enemy_casts: bool,
     pub bombardier_cooldown: bool,
+    pub bombardier_reactive: bool,
     pub plain_greater_chomper: bool,
     pub greater_spitter_cooldown: bool,
     pub greater_gasser_cooldown: bool,
@@ -176,6 +177,7 @@ impl Manual {
             short_witch_cooldowns: true,
             long_enemy_casts: true,
             bombardier_cooldown: true,
+            bombardier_reactive: true,
             plain_greater_chomper: true,
             greater_spitter_cooldown: true,
             greater_gasser_cooldown: true,
@@ -463,10 +465,17 @@ impl Manual {
                 m.text = m.text.replace(&format!("{old}-turn cooldown"), &format!("{new}-turn cooldown"));
             }
         }
-        if self.bombardier_cooldown && entry.id == "bombardier" {
+        if entry.id == "bombardier" {
             if let Some(m) = entry.mechanics.iter_mut().find(|m| m.name == "Reservoir Explosion") {
-                m.text = format!("{} {}-turn cooldown.", effect_ranges::BOMBARDIER_BLAST,
-                    corpse_core::monster_bombardier::DETONATE_COOLDOWN);
+                if self.bombardier_reactive {
+                    m.name = "Reactive Explosion".into();
+                    m.cost = 0.into();
+                    m.text = format!("Explodes when it takes damage. {} {}-turn cooldown.", effect_ranges::BOMBARDIER_BLAST,
+                        corpse_core::monster_bombardier::DETONATE_COOLDOWN);
+                } else if self.bombardier_cooldown {
+                    m.text = format!("{} {}-turn cooldown.", effect_ranges::BOMBARDIER_BLAST,
+                        corpse_core::monster_bombardier::DETONATE_COOLDOWN);
+                }
             }
         }
         if self.river_drake_jet && entry.id == "river-drake" {
@@ -1467,6 +1476,19 @@ corpse_core::population::fungus_revision(d as u32, revision).unwrap()
         corpse_core::generation::stamp_setup(&mut floor, setup.id, 14, 14, &setup.kinds).unwrap();
         assert!(floor.setup_spawns.as_ref().unwrap().iter().any(|s| corpse_core::fungus_feasts::is_fungus(&s.kind)));
         assert_eq!(fungus_setup_depths(52.), (1..=40).collect::<Vec<_>>());
+    }
+    #[test]
+    fn bombardier_bestiary_describes_the_reaction_only_in_live_rules() {
+        let mut manual=Manual::new();
+        let entry=manual.catalog.entries.iter().find(|e|e.id=="bombardier").unwrap().clone();
+        let wiki=manual.prepare_folio_entry(entry.clone());
+        let reaction=wiki.mechanics.iter().find(|m|m.name=="Reactive Explosion").unwrap();
+        assert_eq!(reaction.cost, serde_json::json!(0));
+        assert!(reaction.text.contains("when it takes damage"));
+        assert!(reaction.text.contains("5 tiles") && reaction.text.contains("50% max HP"));
+        assert!(reaction.text.contains("50-turn cooldown"));
+        manual.bombardier_reactive=false;
+        assert!(manual.prepare_folio_entry(entry).mechanics.iter().any(|m|m.name=="Reservoir Explosion"));
     }
     #[test]
     fn concise_bestiary_preserves_signature_threats_and_shared_labels() {

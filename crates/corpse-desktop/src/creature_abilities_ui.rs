@@ -278,6 +278,9 @@ fn birth(a: &Actor, id: &str, detailed: bool) -> String {
 fn compact_enemy(r: &Run, a: &Actor, e: &Enemy) -> String {
     let id = e.id.as_str();
     let mut effect = e.compact.as_ref().unwrap_or(&e.description).clone();
+    if id == "enemy:beast:detonate" && corpse_core::monster_bombardier::reactive_enabled(r) {
+        return "Explodes on taking damage".into();
+    }
     if id == "enemy:beast:detonate" && corpse_core::enemy_energy::has_no_pool(r,a) {
         effect = "Detonates within 5 tiles".into();
     }
@@ -359,6 +362,12 @@ fn cooldown(r: &Run, a: &Actor, id: &str) -> f64 {
 }
 fn detailed_enemy(r: &Run, a: &Actor, e: &Enemy) -> String {
     let id = e.id.as_str();
+    if id == "enemy:beast:detonate" && corpse_core::monster_bombardier::reactive_enabled(r) {
+        use corpse_core::monster_bombardier::{DETONATE_COOLDOWN, DETONATE_READY};
+        let remaining = condition(a, DETONATE_READY) - r.tick;
+        let timer = if remaining > 0. {format!(" Ready in {}.", turns(remaining))} else {String::new()};
+        return format!("Explodes on taking damage. Ignites the area and deals 50% max HP within 5 tiles in sight. {DETONATE_COOLDOWN}-turn cooldown.{timer}");
+    }
     let mut effect = e.description.clone();
     let mut limits = Vec::<String>::new();
     if id == "enemy:beast:detonate" && corpse_core::enemy_energy::has_no_pool(r,a) {
@@ -1106,7 +1115,7 @@ fn text(r: &Run, a: &Actor, compact: bool) -> String {
             if !applies(r, source, id, &idset) {
                 continue;
             }
-            actions |= !e.passive;
+            actions |= !e.passive && !(id == "enemy:beast:detonate" && corpse_core::monster_bombardier::reactive_enabled(r));
             let heartless_summons = corpse_core::saidribee_queen::heartless_summons_enabled(r);
             if id == corpse_core::saidribee_queen::TRAIT && heartless_summons {
                 let waiting = condition(source, "monsterSummonReadyAt") - r.tick;

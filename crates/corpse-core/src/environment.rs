@@ -1292,7 +1292,7 @@ fn resolve_bursts_inner(
         let f = r.floor().unwrap();
         let x = burst.at % f.width();
         let y = burst.at / f.width();
-        explosion_event(r, x as f64, y as f64, burst.radius as f64, "shared", None);
+        explosion_event(r, x as f64, y as f64, burst.radius as f64, "shared", None, false);
         let origin = terrain_origin(r, x as f64, y as f64);
         let victims: Vec<_> = std::iter::once(&r.player)
             .chain(r.actors_at(r.depth))
@@ -2019,6 +2019,8 @@ pub fn frozen_environment(r: &Run) -> Vec<bool> {
 pub struct ExplosionOptions {
     /// Authored immediate ability/attack blast, never propagated gas ignition.
     pub direct_impact: bool,
+    /// A passive Bombardier retaliation bypasses the active-cast surprise guard.
+    pub reactive_reservoir: bool,
     pub radius: f64,
     pub source: Option<f64>,
     pub ignite_first: bool,
@@ -2030,6 +2032,7 @@ impl Default for ExplosionOptions {
     fn default() -> Self {
         Self {
             direct_impact: false,
+            reactive_reservoir: false,
             radius: 2.,
             source: None,
             ignite_first: false,
@@ -2088,7 +2091,9 @@ fn explosion_victims(
         // Immediate blast impact only; persistent fire/gas ticks never dissolve it.
         if crate::revision50_nightmares::strike(r, id) { continue; }
         if let Some(source) = source_snapshot {
-            let damage_fn = if options.direct_impact {
+            let damage_fn = if options.reactive_reservoir {
+                crate::engine::damage_reactive_explosion
+            } else if options.direct_impact {
                 crate::engine::damage_direct_with_source_snapshot
             } else { crate::engine::damage_environment_with_source_snapshot };
             damage_fn(r, id, damage, source, "explosion", false)
@@ -2162,8 +2167,8 @@ fn explode_retained(
     }
     let animation_source=source.or_else(||options.source.and_then(|id|crate::engine::actor(r,id)));
     let animation_key=if options.direct_impact&&animation_source.is_some_and(|a|crate::abilities::endpoint_active(r,a,"anavani-nova")){"P57"}
-        else if options.ignite_first&&animation_source.is_some_and(|a|a.abilities.iter().any(|s|s=="enemy:beast:detonate")){"E37"}else{"shared"};
-    explosion_event(r,x,y,options.radius,animation_key,animation_source);
+        else if options.reactive_reservoir || options.ignite_first&&animation_source.is_some_and(|a|a.abilities.iter().any(|s|s=="enemy:beast:detonate")){"E37"}else{"shared"};
+    explosion_event(r,x,y,options.radius,animation_key,animation_source,options.reactive_reservoir);
     let shared = options.gas_blast || hit_pools.is_some();
     let mut local = std::collections::HashSet::new();
     let pools = hit_pools.unwrap_or(&mut local);
@@ -2253,7 +2258,7 @@ fn explode_retained(
 /// O(R² * LOS) for a real blast radius R; detached visible footprint only.
 /// Uses the very same radius and LOS predicate as damage admission, before
 /// ignition/deaths alter geometry. No legacy held '+' or invented neighbors.
-fn explosion_event(r: &Run, x: f64, y: f64, radius:f64,key:&str,source:Option<&crate::Actor>) {
+fn explosion_event(r: &Run, x: f64, y: f64, radius:f64,key:&str,source:Option<&crate::Actor>,reactive:bool) {
     if crate::events::enabled(r) {
         let Some(f)=r.floor()else{return};let origin=terrain_origin(r,x,y);let mut cells=Vec::new();
         for yy in (y-radius.ceil()).max(0.)as usize..=(y+radius.ceil()).min(f.height()as f64-1.)as usize {
@@ -2262,7 +2267,16 @@ fn explosion_event(r: &Run, x: f64, y: f64, radius:f64,key:&str,source:Option<&c
                 if (x-target.x).hypot(y-target.y)<=radius&&crate::vision::line_of_sight(r,&origin,&target){cells.push(crate::events::EventPoint{x:target.x,y:target.y});}
             }
         }
-        if let Some(a)=source.filter(|a|crate::events::actor_observed(r,a)) {crate::events::cue(r,a,key,"burst-ember",crate::events::Stage::Special,&cells);}
+        if let Some(a)=source.filter(|a|crate::events::actor_observed(r,a)) {
+            let style = if reactive {
+                // The local cue's final admitted point is its center. Keep
+                // visibility-filtered footprint cells for the outward wave.
+                cells.retain(|p|p.x!=x || p.y!=y);
+                cells.push(crate::events::EventPoint{x,y});
+                "nova-bombardier"
+            } else { "burst-ember" };
+            crate::events::cue(r,a,key,style,crate::events::Stage::Special,&cells);
+        }
         else {crate::events::at(r,"shared","burst-ember",crate::events::Stage::Special,&cells);}
         return;
     }
