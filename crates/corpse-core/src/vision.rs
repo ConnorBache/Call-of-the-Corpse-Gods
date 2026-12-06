@@ -422,6 +422,32 @@ impl<'a> OpticalProjection<'a> {
         })
     }
 }
+/// Play and Continue adopt the new terrain-visible rule without replaying past turns.
+pub fn admit_brush_silhouette(r:&mut Run)->bool {
+    if r.simulation_revision.value_or(29.)<52. || !r.brush_silhouette_from.is_missing() {return false;}
+    r.brush_silhouette_from=r.replay.len().into();
+    true
+}
+
+pub(crate) fn apply_brush_replay_policy(r:&mut Run,from:&crate::Field<usize>,cursor:usize) {
+    if from.as_ref()==Some(&cursor) {r.brush_silhouette_from=cursor.into();}
+    else if cursor==0 {r.brush_silhouette_from=crate::Field::Missing;}
+}
+
+/// Terrain sight discards only the generated brush's built-in light penalty.
+/// Real absolute darkness still wins. Keep actor light, rendering, and opaque
+/// intermediate cells unchanged. Callers check coordinates before this O(1) lookup.
+fn terrain_visibility_light(r:&Run,f:&Floor,p:Point,light:f64)->f64 {
+    if r.brush_silhouette_from.as_ref().is_none() || light<=-100. || light>=0. {return light;}
+    let i=p.y as usize*f.width()+p.x as usize;
+    if f.tiles[i]!="brush" {return light;}
+    let ambient=-2.*(f.depth-1.);
+    let brush=(ambient-90.).max(-99.);
+    // Only reverse the authored penalty on generated Dry Brush, not map edits.
+    if f.lights.get(i)!=Some(&brush) {return light;}
+    (light+(ambient.max(-99.)-brush)).min(0.)
+}
+
 /// Cached geometry/light probability: expected O(F+B), worst O(F+B+P) for
 /// viewer hash lookup; F floor lookup, B plane abilities. No rays or RNG.
 fn tile_chance_projected(r: &Run, observer: &Actor, target: Point,
@@ -434,7 +460,8 @@ fn tile_chance_projected(r: &Run, observer: &Actor, target: Point,
     let d = geometry.distance(observer, target);
     let wet = f.tiles[observer.y as usize * f.width() + observer.x as usize] == "water"
         && f.tiles[target.y as usize * f.width() + target.x as usize] == "water";
-    optical_chance(r, geometry.perception(observer), d, 0., 0., projection.in_plane(target, plane), wet, d.is_finite(), false, false)
+    let light=terrain_visibility_light(r,f,target,projection.in_plane(target, plane));
+    optical_chance(r, geometry.perception(observer), d, 0., 0., light, wet, d.is_finite(), false, false)
 }
 /// One optical-route call supplies both distance and existence; O(K²R)
 /// on the portal graph and O(1) extra local storage apart from those route helpers.
@@ -450,7 +477,7 @@ fn tile_chance_lit(r: &Run, observer: &Actor, target: Point, l: f64, f: &Floor) 
         route.as_ref().map_or(f64::INFINITY,|p|p.distance),
         0.0,
         0.0,
-        l,
+        terrain_visibility_light(r,f,target,l),
         wet,
         route.is_some(),
         false,
@@ -1526,3 +1553,46 @@ mod lighting_cache_equivalence_tests {
 #[cfg(test)]
 #[path="scalar_light_culling_tests.rs"]
 mod scalar_light_culling_tests;
+
+#[cfg(test)]
+mod dry_brush_tests {
+    use super::*;
+
+    #[test]
+    fn brush_is_a_visible_endpoint_and_never_an_opaque_origin() {
+        let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        r.simulation_revision=52.0.into();
+        r.player.x=8.; r.player.y=10.; r.player.stats.perception=0.;
+        r.player.abilities.clear(); r.player.active.clear(); r.player.conditions.clear();
+        r.actors_at_mut(r.depth).clear(); r.inventory.clear();
+        let f=r.floor_mut().unwrap();
+        let width=f.width();
+        let at=|x|10*width+x;
+        f.tiles.fill("grass".into()); f.seen.fill(false); f.lights.fill(0.);
+        f.doors=crate::Field::Missing; f.portals=crate::Field::Missing;
+        f.light_sources=crate::Field::Missing; f.environment=crate::Field::Missing;
+        for x in [12,14] {
+            f.tiles[at(x)]="brush".into();
+            f.lights[at(x)]=-90.;
+        }
+        let sample=|r:&Run,x:usize,expected:bool| {
+            assert_eq!(directly_visible_tile(r,x,10),expected,"scalar at {x}");
+            assert_eq!(observe_terrain(r).unwrap().cells[at(x)].direct,expected,"projection at {x}");
+        };
+        sample(&r,12,false); // Old footage keeps the dark brush hidden at this distance.
+        assert!(admit_brush_silhouette(&mut r));
+        sample(&r,12,true);
+        sample(&r,13,false);
+        sample(&r,14,false);
+        assert_eq!(tile_light(&r,12,10),-90.);
+        r.player.x=12.;
+        sample(&r,13,true);
+        sample(&r,14,true);
+        sample(&r,15,false);
+        let expires_at=r.tick+9.;
+        r.floor_mut().unwrap().revision50_darkness=vec![
+            crate::revision50_potions::Darkness{cell:at(14),amount:100.,expires_at}
+        ].into();
+        sample(&r,14,false);
+    }
+}

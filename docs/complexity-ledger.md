@@ -2960,3 +2960,10 @@ The Futuresight rail paints up to 10 numbered cells and the detail panel up to
 40 cells (20 in the legacy compressed route). Both use the projected spent
 bitset and displayed depth only, O(N) cells per paint and O(1) transient
 storage per cell, with no simulation or RNG work.
+
+Dry Brush terrain admission adds O(1) per candidate after the line-of-sight
+query, reusing the scalar or projected light value. It cancels the generated
+brush penalty for seeing the terrain itself, not for spotting creatures or
+for rendering its shade. Existing opaque-intermediate semantics apply:
+neither the ray's origin nor its endpoint shuts off the ray. The replay
+stores one O(1) command boundary; prior visibility is preserved.

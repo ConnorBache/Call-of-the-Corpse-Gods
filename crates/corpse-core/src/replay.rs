@@ -77,6 +77,8 @@ pub struct ReplayRecord {
     pub vent_dispersion_from: Field<usize>,
     #[serde(rename = "collapseLandingAndTeethFrom", default, skip_serializing_if = "Field::is_missing")]
     pub collapse_landing_and_teeth_from: Field<usize>,
+    #[serde(rename = "brushSilhouetteFrom", default, skip_serializing_if = "Field::is_missing")]
+    pub brush_silhouette_from: Field<usize>,
     #[serde(rename = "inventorHeartOnlyFrom", default, skip_serializing_if = "Field::is_missing")]
     pub inventor_heart_only_from: Field<usize>,
     #[serde(rename = "visionBirthersFrom", default, skip_serializing_if = "Field::is_missing")]
@@ -306,6 +308,7 @@ impl ReplayRecord {
             whole_heart_energy_from: match run.whole_heart_energy_from { Field::Value(n) => n.into(), _ => Field::Missing },
             vent_dispersion_from: run.vent_dispersion_from.clone(),
             collapse_landing_and_teeth_from: run.collapse_landing_and_teeth_from.clone(),
+            brush_silhouette_from: run.brush_silhouette_from.clone(),
             inventor_heart_only_from: run.inventor_heart_only_from.clone(),
             vision_birthers_from: run.vision_birthers_from.clone(),
             soul_stone_from: match run.soul_stone_from { Field::Value(n) => n.into(), _ => Field::Missing },
@@ -651,6 +654,12 @@ impl ReplayRecord {
         {
             return Err(StorageError("Invalid collapse landing and teeth replay boundary".into()));
         }
+        if !self.brush_silhouette_from.is_missing()
+            && !(self.simulation_revision.value_or(29.) >= 52.
+                && matches!(self.brush_silhouette_from, Field::Value(n) if n <= self.commands.len()))
+        {
+            return Err(StorageError("Invalid Dry Brush visibility replay boundary".into()));
+        }
         if !self.inventor_heart_only_from.is_missing()
             && !(self.simulation_revision.value_or(29.) >= 52.
                 && matches!(self.inventor_heart_only_from, Field::Value(n) if n <= self.commands.len()))
@@ -756,6 +765,7 @@ impl ReplayRecord {
         crate::inventory::heart_items::apply_energy_replay_policy(&mut engine.run, &self.whole_heart_energy_from, cursor);
         crate::environment::apply_vent_dispersion_replay_policy(&mut engine.run, &self.vent_dispersion_from, cursor);
         crate::finale::apply_landing_policy(&mut engine.run, &self.collapse_landing_and_teeth_from, cursor);
+        crate::vision::apply_brush_replay_policy(&mut engine.run, &self.brush_silhouette_from, cursor);
         crate::monster_inventor::apply_loot_replay_policy(&mut engine.run, &self.inventor_heart_only_from, cursor);
         apply_birther_vision_policy(&mut engine.run, &self.vision_birthers_from, cursor);
         crate::combat_pack_rules::replay(&mut engine.run, &self.combat_pack_rules_from, cursor);
@@ -830,6 +840,7 @@ impl ReplaySession {
         crate::inventory::heart_items::apply_energy_replay_policy(&mut initial, &record.whole_heart_energy_from, 0);
         crate::environment::apply_vent_dispersion_replay_policy(&mut initial, &record.vent_dispersion_from, 0);
         crate::finale::apply_landing_policy(&mut initial, &record.collapse_landing_and_teeth_from, 0);
+        crate::vision::apply_brush_replay_policy(&mut initial, &record.brush_silhouette_from, 0);
         crate::monster_inventor::apply_loot_replay_policy(&mut initial, &record.inventor_heart_only_from, 0);
         apply_birther_vision_policy(&mut initial, &record.vision_birthers_from, 0);
         crate::combat_pack_rules::replay(&mut initial, &record.combat_pack_rules_from, 0);
@@ -903,6 +914,7 @@ impl ReplaySession {
         crate::inventory::heart_items::apply_energy_replay_policy(&mut initial, &record.whole_heart_energy_from, 0);
         crate::environment::apply_vent_dispersion_replay_policy(&mut initial, &record.vent_dispersion_from, 0);
         crate::finale::apply_landing_policy(&mut initial, &record.collapse_landing_and_teeth_from, 0);
+        crate::vision::apply_brush_replay_policy(&mut initial, &record.brush_silhouette_from, 0);
         crate::monster_inventor::apply_loot_replay_policy(&mut initial, &record.inventor_heart_only_from, 0);
         apply_birther_vision_policy(&mut initial, &record.vision_birthers_from, 0);
         crate::combat_pack_rules::replay(&mut initial, &record.combat_pack_rules_from, 0);
@@ -945,7 +957,7 @@ impl ReplaySession {
             crate::combat_pack_rules::replay(&mut self.engine.run, &self.record.combat_pack_rules_from, self.cursor);
         }
         if self.record.soul_stone_from.as_ref()==Some(&self.cursor)
-            || self.record.river_on_stone_from.as_ref()==Some(&self.cursor) || self.record.remains_rules_from.as_ref()==Some(&self.cursor) || self.record.phantasmii_blessings_from.as_ref()==Some(&self.cursor) || self.record.mercuria_amulet_from.as_ref()==Some(&self.cursor) || self.record.local_floor_ticks_from.as_ref()==Some(&self.cursor) || self.record.banshee_shriek_from.as_ref()==Some(&self.cursor) || self.record.phantasmii_discount_from.as_ref()==Some(&self.cursor) || self.record.borge_throw_from.as_ref()==Some(&self.cursor) || self.record.minotaur_bump_from.as_ref()==Some(&self.cursor) || self.record.death_gas_rules_from.as_ref()==Some(&self.cursor) || self.record.screamer_range_from.as_ref()==Some(&self.cursor) || self.record.half_here_energy_from.as_ref()==Some(&self.cursor) || self.record.half_here_lock_from.as_ref()==Some(&self.cursor) || self.record.blood_mist_fire_rules_from.as_ref()==Some(&self.cursor) || self.record.future_floor_rules_from.as_ref()==Some(&self.cursor) || self.record.gas_rules_from.as_ref()==Some(&self.cursor) || self.record.commandment_rules_from.as_ref()==Some(&self.cursor) || self.record.screamer_rules_from.as_ref()==Some(&self.cursor) || self.record.ragelight_rules_from.as_ref()==Some(&self.cursor) || self.record.collapse_rules_from.as_ref()==Some(&self.cursor) || self.record.balance_rules_from.as_ref()==Some(&self.cursor) || self.record.beckoning_rules_from.as_ref()==Some(&self.cursor) || self.record.riptide_rally_from.as_ref()==Some(&self.cursor) || self.record.star_power_from.as_ref()==Some(&self.cursor) || self.record.dream_shards_from.as_ref()==Some(&self.cursor) || self.record.stone_seal_from.as_ref()==Some(&self.cursor) || self.record.adjacent_attack_sight_from.as_ref()==Some(&self.cursor) || self.record.ichor_fire_rules_from.as_ref()==Some(&self.cursor) || self.record.execute_rules_from.as_ref()==Some(&self.cursor) || self.record.whole_heart_energy_from.as_ref()==Some(&self.cursor) || self.record.vent_dispersion_from.as_ref()==Some(&self.cursor) || self.record.collapse_landing_and_teeth_from.as_ref()==Some(&self.cursor) || self.record.inventor_heart_only_from.as_ref()==Some(&self.cursor) || self.record.vision_birthers_from.as_ref()==Some(&self.cursor) || self.record.steam_rules_from.as_ref()==Some(&self.cursor) || self.record.ember_rules_from.as_ref()==Some(&self.cursor) || self.record.ring_rules_from.as_ref()==Some(&self.cursor) || self.record.potion_rules_from.as_ref()==Some(&self.cursor) || self.record.potion_retirements_from.as_ref()==Some(&self.cursor) || self.record.amulet_rules_from.as_ref()==Some(&self.cursor) || self.record.snapshot_from.as_ref()==Some(&self.cursor) || self.record.firebolt_travel_from.as_ref()==Some(&self.cursor) {self.record.apply_policy(&mut self.engine,self.cursor).map_err(crate::engine::EngineError)?;}
+            || self.record.river_on_stone_from.as_ref()==Some(&self.cursor) || self.record.remains_rules_from.as_ref()==Some(&self.cursor) || self.record.phantasmii_blessings_from.as_ref()==Some(&self.cursor) || self.record.mercuria_amulet_from.as_ref()==Some(&self.cursor) || self.record.local_floor_ticks_from.as_ref()==Some(&self.cursor) || self.record.banshee_shriek_from.as_ref()==Some(&self.cursor) || self.record.phantasmii_discount_from.as_ref()==Some(&self.cursor) || self.record.borge_throw_from.as_ref()==Some(&self.cursor) || self.record.minotaur_bump_from.as_ref()==Some(&self.cursor) || self.record.death_gas_rules_from.as_ref()==Some(&self.cursor) || self.record.screamer_range_from.as_ref()==Some(&self.cursor) || self.record.half_here_energy_from.as_ref()==Some(&self.cursor) || self.record.half_here_lock_from.as_ref()==Some(&self.cursor) || self.record.blood_mist_fire_rules_from.as_ref()==Some(&self.cursor) || self.record.future_floor_rules_from.as_ref()==Some(&self.cursor) || self.record.gas_rules_from.as_ref()==Some(&self.cursor) || self.record.commandment_rules_from.as_ref()==Some(&self.cursor) || self.record.screamer_rules_from.as_ref()==Some(&self.cursor) || self.record.ragelight_rules_from.as_ref()==Some(&self.cursor) || self.record.collapse_rules_from.as_ref()==Some(&self.cursor) || self.record.balance_rules_from.as_ref()==Some(&self.cursor) || self.record.beckoning_rules_from.as_ref()==Some(&self.cursor) || self.record.riptide_rally_from.as_ref()==Some(&self.cursor) || self.record.star_power_from.as_ref()==Some(&self.cursor) || self.record.dream_shards_from.as_ref()==Some(&self.cursor) || self.record.stone_seal_from.as_ref()==Some(&self.cursor) || self.record.adjacent_attack_sight_from.as_ref()==Some(&self.cursor) || self.record.ichor_fire_rules_from.as_ref()==Some(&self.cursor) || self.record.execute_rules_from.as_ref()==Some(&self.cursor) || self.record.whole_heart_energy_from.as_ref()==Some(&self.cursor) || self.record.vent_dispersion_from.as_ref()==Some(&self.cursor) || self.record.collapse_landing_and_teeth_from.as_ref()==Some(&self.cursor) || self.record.brush_silhouette_from.as_ref()==Some(&self.cursor) || self.record.inventor_heart_only_from.as_ref()==Some(&self.cursor) || self.record.vision_birthers_from.as_ref()==Some(&self.cursor) || self.record.steam_rules_from.as_ref()==Some(&self.cursor) || self.record.ember_rules_from.as_ref()==Some(&self.cursor) || self.record.ring_rules_from.as_ref()==Some(&self.cursor) || self.record.potion_rules_from.as_ref()==Some(&self.cursor) || self.record.potion_retirements_from.as_ref()==Some(&self.cursor) || self.record.amulet_rules_from.as_ref()==Some(&self.cursor) || self.record.snapshot_from.as_ref()==Some(&self.cursor) || self.record.firebolt_travel_from.as_ref()==Some(&self.cursor) {self.record.apply_policy(&mut self.engine,self.cursor).map_err(crate::engine::EngineError)?;}
         Ok(Some(outcome))
     }
     pub fn finished(&self) -> bool {
@@ -991,6 +1003,7 @@ impl ReplaySession {
         crate::inventory::heart_items::apply_energy_replay_policy(&mut initial, &self.record.whole_heart_energy_from, 0);
         crate::environment::apply_vent_dispersion_replay_policy(&mut initial, &self.record.vent_dispersion_from, 0);
         crate::finale::apply_landing_policy(&mut initial, &self.record.collapse_landing_and_teeth_from, 0);
+        crate::vision::apply_brush_replay_policy(&mut initial, &self.record.brush_silhouette_from, 0);
         crate::monster_inventor::apply_loot_replay_policy(&mut initial, &self.record.inventor_heart_only_from, 0);
         apply_birther_vision_policy(&mut initial, &self.record.vision_birthers_from, 0);
         crate::combat_pack_rules::replay(&mut initial, &self.record.combat_pack_rules_from, 0);

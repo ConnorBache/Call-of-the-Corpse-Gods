@@ -188,6 +188,12 @@ pub fn validate(run: &Run) -> Result<()> {
     {
         return Err(StorageError("Invalid collapse landing and teeth command boundary".into()));
     }
+    if !run.brush_silhouette_from.is_missing()
+        && !(run.simulation_revision.value_or(29.) >= 52.
+            && matches!(run.brush_silhouette_from, crate::Field::Value(n) if n <= run.replay.len()))
+    {
+        return Err(StorageError("Invalid Dry Brush visibility command boundary".into()));
+    }
     if !run.inventor_heart_only_from.is_missing()
         && !(run.simulation_revision.value_or(29.) >= 52.
             && matches!(run.inventor_heart_only_from, crate::Field::Value(n) if n <= run.replay.len()))
