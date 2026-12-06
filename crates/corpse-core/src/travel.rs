@@ -667,6 +667,7 @@ pub(crate) fn bottomless_chasms(r:&Run, depth:f64) -> bool {
 }
 fn fall_into_nothingness(r:&mut Run) -> Result<(),String> {
     if r.status != "playing" {return Ok(());}
+    if r.simulation_revision.value_or(29.) >= 52. { crate::events::player_descent(false,true); }
     let player=r.player.clone();
     crate::resources::record_loss(r,&player,"hp",player.hp.max(0.));
     r.player.hp=0.;

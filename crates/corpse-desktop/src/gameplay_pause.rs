@@ -4,12 +4,14 @@ use sdl2::{event::Event,keyboard::Keycode};
 use std::rc::Rc;
 use crate::{modal_ui::Rect, prompt_buttons::{self, Button}};
 pub const CONTINUE:&str="Press space to continue";
+pub const FALL:&str="You fall.";
 pub const DEATH:&str="You died.";
 pub const PARALYZED:&str="You are paralyzed. Press space to wait until un-paralyzed";
 #[derive(Default)]pub struct Pause {
  pub enabled:bool,
  pending:Option<Command>,
  confirm_jump:bool,
+ fall_notice:bool,
  pub outcome:Option<Rc<crate::render::View>>,
  paralysis:bool,
  pub waiting:bool,
@@ -30,9 +32,9 @@ fn touching_paralysis_gas(r:&Run)->bool {
   && corpse_core::environment::gas_kind_at_tile(f,at)==Some("paralysis")
 }
 impl Pause {
- pub fn fall_active(&self)->bool{self.pending.is_some()||self.outcome.is_some()}
- pub fn active(&self)->bool{self.pending.is_some()||self.outcome.is_some()||self.paralysis&&!self.waiting}
- pub fn text(&self)->&'static str {if self.pending.is_some()&&self.confirm_jump{crate::hazards_ui::CHASM_QUESTION}else if self.pending.is_some()||self.outcome.is_some(){CONTINUE}else{PARALYZED}}
+ pub fn fall_active(&self)->bool{self.pending.is_some()||self.outcome.is_some()||self.fall_notice}
+ pub fn active(&self)->bool{self.fall_active()||self.paralysis&&!self.waiting}
+ pub fn text(&self)->&'static str {if self.pending.is_some()&&self.confirm_jump{crate::hazards_ui::CHASM_QUESTION}else if self.fall_notice{FALL}else if self.pending.is_some()||self.outcome.is_some(){CONTINUE}else{PARALYZED}}
  pub fn reset(&mut self){let enabled=self.enabled;*self=Self::default();self.enabled=enabled;}
  pub fn presented(&mut self){if self.active(){self.presented=true;}}
  pub fn observe(&mut self,r:Option<&Run>){
@@ -48,6 +50,8 @@ impl Pause {
  pub fn stop_waiting(&mut self){self.waiting=false;self.cloud_waiting=false;self.presented=false;}
  pub fn defer(&mut self,c:&Command){self.pending=Some(c.clone());self.confirm_jump=false;self.stop_waiting();}
  pub fn defer_jump(&mut self,c:&Command){self.defer(c);self.confirm_jump=true;}
+ // Unlike the legacy pause, keep action animation and landing HUD live.
+ pub fn notify_fall(&mut self){self.fall_notice=true;self.stop_waiting();}
  pub fn hold_outcome(&mut self,view:crate::render::View){self.outcome=Some(Rc::new(view));self.stop_waiting();}
  pub fn take_bypass(&mut self)->bool{std::mem::take(&mut self.bypass)}
  pub fn release(&mut self,e:&Event){if matches!(e,Event::KeyUp{keycode:Some(Keycode::Space),..}){self.space_down=false;}}
@@ -70,7 +74,7 @@ impl Pause {
   if (fresh||clicked==Some(Keycode::Space))&&self.presented {
    self.presented=false;
    if let Some(c)=self.pending.take(){self.confirm_jump=false;self.bypass=true;return Decision::Continue(Some(c));}
-   if self.outcome.take().is_some(){return Decision::Continue(None);}
+   if std::mem::take(&mut self.fall_notice)||self.outcome.take().is_some(){return Decision::Continue(None);}
    self.waiting=true;self.cloud_waiting=self.cloud_contact;return Decision::Continue(None);
   }
   if matches!(e,Event::Quit{..}|Event::Window{..}|Event::RenderTargetsReset{..}|Event::RenderDeviceReset{..}){Decision::Pass}else{Decision::Block}
@@ -270,7 +274,7 @@ pub fn paint(p: &mut crate::render::Painter, text: &str) {
   assert!(!fx.gameplay_pause.active());
  }
  #[test]
- fn current_involuntary_chasm_fall_never_asks_for_space() {
+ fn current_flight_expiry_fall_notifies_and_a_fresh_space_does_not_spend_another_turn() {
   let mut r=stairs_room();r.simulation_revision=52.0.into();
   let f=r.floor_mut().unwrap();let w=f.width();f.tiles[2*w+2]="chasm".into();
   r.player.conditions.insert("flying".into(),1.);
@@ -278,7 +282,76 @@ pub fn paint(p: &mut crate::render::Painter, text: &str) {
   let mut fx=crate::effects::Effects::default();fx.gameplay_pause.enabled=true;
   crate::dispatch(&mut e,&mut fx,0.,&Command::Wait).unwrap();
   assert_eq!(e.run.depth,2.);
+  assert!(fx.gameplay_pause.fall_active());
+  assert_eq!(fx.gameplay_pause.text(),FALL);
+  assert!(fx.gameplay_pause.outcome.is_none());
+  let before=e.run.clone();
+  assert!(matches!(fx.gameplay_pause.event(&key(Keycode::Space,false)),Decision::Block));
+  fx.gameplay_pause.presented();
+  assert!(matches!(fx.gameplay_pause.event(&key(Keycode::Space,true)),Decision::Block));
+  assert!(matches!(fx.gameplay_pause.event(&release()),Decision::Block));
+  assert!(matches!(fx.gameplay_pause.event(&key(Keycode::Space,false)),Decision::Continue(None)));
   assert!(!fx.gameplay_pause.fall_active());
+  assert_eq!(e.run,before);
+ }
+ #[test]
+ fn enemy_water_jet_into_chasm_notifies_only_on_a_fall_and_preserves_landing_damage() {
+  let mut base=stairs_room();
+  base.simulation_revision=52.0.into();
+  base.rng=1.; // Seed a hit through the ranged distance penalty.
+  base.player.x=5.;
+  base.player.stats.dodge=0.;
+  let w=base.floor().unwrap().width();
+  base.floor_mut().unwrap().tiles[2*w+2]="shallow-water".into();
+  base.floor_mut().unwrap().tiles[2*w+6]="chasm".into();
+  let mut drake=corpse_core::population::create_actor_revision("river-drake",880.,2.,2.,false,52.).unwrap();
+  drake.state="hunting".into();
+  drake.stats.accuracy=500.;
+  drake.energy=100.;
+  base.next_id=881.;
+  base.actors_at_mut(base.depth).push(drake);
+  let mut landed=[0.;2];
+  for (index,(water,flying)) in [(false,false),(true,false),(false,true)].into_iter().enumerate() {
+   let mut r=base.clone();
+   if water {std::sync::Arc::make_mut(&mut r.floors[1]).tiles[2*w+6]="water".into();}
+   if flying {r.player.conditions.insert("flying".into(),10.);}
+   let mut e=crate::temporal::Engine::new(r).unwrap();
+   let mut fx=crate::effects::Effects::default();fx.gameplay_pause.enabled=true;
+   assert!(!needs_ack(&e.run,&Command::Wait));
+   crate::dispatch(&mut e,&mut fx,0.,&Command::Wait).unwrap();
+   assert!(e.run.log.iter().any(|s|s.contains("Water Jet")),"{:?}",e.run.log);
+   assert_eq!(e.run.player.x,6.,"case {water} {flying}: {:?}",e.run.log);
+   assert_eq!(e.run.depth,if flying {1.} else {2.});
+   assert_eq!(fx.gameplay_pause.fall_active(),!flying);
+   if !flying {assert_eq!(fx.gameplay_pause.text(),FALL);landed[index]=e.run.player.hp;}
+  }
+  let impact=corpse_core::combat::damage_packet(&base,&base.player,base.player.max_hp*0.25,"fall",false);
+  assert!(impact>0.);
+  assert_eq!(landed[1]-landed[0],impact,"only the dry landing adds the ordinary fall packet");
+
+  // The same shot pushes a low-health avatar over, and the fall itself kills.
+  // The first click only dismisses the fall prompt; the death prompt is next.
+  let mut fatal=base.clone();
+  fatal.player.hp=base.player.hp-landed[1]+impact/2.;
+  let mut e=crate::temporal::Engine::new(fatal).unwrap();
+  let mut fx=crate::effects::Effects::default();fx.gameplay_pause.enabled=true;
+  crate::dispatch(&mut e,&mut fx,0.,&Command::Wait).unwrap();
+  assert_eq!(e.run.depth,2.);
+  assert_eq!(e.run.status,"dead");
+  assert_eq!(fx.gameplay_pause.text(),FALL);
+  assert!(fx.gameplay_pause.fall_active());
+  let click=Event::MouseButtonDown{timestamp:0,window_id:0,which:0,mouse_btn:sdl2::mouse::MouseButton::Left,clicks:1,x:305,y:375};
+  let point=Some((305,375));
+  assert!(matches!(fx.gameplay_pause.event_with_click(&click,point),Decision::Block));
+  fx.gameplay_pause.presented();
+  let before=e.run.clone();
+  assert!(matches!(fx.gameplay_pause.event_with_click(&click,point),Decision::Continue(None)));
+  assert!(!fx.gameplay_pause.active());
+  assert_eq!(e.run,before);
+  let mut death=crate::death_pause::DeathPause::default();
+  assert_eq!(death.event_for_status_with_click(&e.run.status,&click,true),crate::death_pause::Decision::Block);
+  death.presented(true);
+  assert_eq!(death.event_for_status_with_click(&e.run.status,&click,true),crate::death_pause::Decision::Advance);
  }
  #[test]fn stairs_pause_direct_keyboard_or_button_descent_needs_no_space(){
   let mut r=stairs_room();let f=r.floor_mut().unwrap();let w=f.width();f.tiles[2*w+2]="down".into();

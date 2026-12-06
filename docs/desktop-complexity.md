@@ -166,3 +166,10 @@ Selecting the logical size is constant time and needs no additional cached
 glyphs or new per-frame allocation. Measured wrapping and ellipsis use the
 existing bounds, measurement operations and line caches, with line heights
 derived from the shared size at layout sites that use typography roles.
+
+### Forced chasm fall prompt
+A committed player fall emits a descent receipt. The desktop checks the
+descent summary once per action, keeps one transient pause flag, and gives
+the fall panel priority over health and ending panels after animations.
+Admission and acknowledgment add O(1) work and memory; acknowledging the
+panel does not dispatch a second action. Landing damage remains in core.

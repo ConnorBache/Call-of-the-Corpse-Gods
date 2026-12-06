@@ -3746,9 +3746,14 @@ fn dispatch(
         now,
         rewind,
     );
-    if effects.gameplay_pause.enabled && !acknowledged && engine.run.depth>before_depth
-        && engine.run.simulation_revision.value_or(29.)<52. && !descents.stairs_only() {
-        effects.gameplay_pause.hold_outcome(action_sequence::observe(&sequence_before,&profile));
+    if effects.gameplay_pause.enabled && !acknowledged {
+        if engine.run.simulation_revision.value_or(29.) >= 52. {
+            // A committed fall can be fatal without changing depth. Do not guess
+            // from the movement command, landing terrain, or HP changes.
+            if descents.fall { effects.gameplay_pause.notify_fall(); }
+        } else if engine.run.depth>before_depth && !descents.stairs_only() {
+            effects.gameplay_pause.hold_outcome(action_sequence::observe(&sequence_before,&profile));
+        }
     }
     effects.sequence.capture_run(sequence_before, frames, &effects.cues, &profile);
     if let Some(before)=before_travel {effects.firebolt_terrain.capture(before,&effects.cues);}

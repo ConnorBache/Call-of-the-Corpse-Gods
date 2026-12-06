@@ -466,6 +466,7 @@ pub fn fall_player(r: &mut Run) -> Result<(), String> {
         let (depth,id)=(r.depth,r.player.id);
         return crate::travel::fall_actors_one_level(r,depth,&[id],None);
     }
+    if r.simulation_revision.value_or(29.) >= 52. { crate::events::player_descent(false,true); }
     let p = r.player.clone();
     crate::resources::record_loss(r,&p,"hp",p.hp.max(0.));
     r.player.hp = 0.;
