@@ -3,8 +3,8 @@ set -euo pipefail
 publisher=$(cd "$(dirname "$0")" && pwd)
 
 mode=${1:?build or publish}
-commit=9ee24c10fc906f19c19424cd96f4399e47043bea
-tree=36c96dd8680b10e4356e67e635ec294f72f831c3
+commit=108731d042bfc45998184f33105ea7945a5433c4
+tree=53fe7dde23dc61b05ca0df275f0a290c35b74d9d
 tag=r52-apollyon-20261205-collapse
 asset=Call-of-the-Corpse-Gods-R52-Collapse-Windows-x64.zip
 sdk="${RUNNER_TEMP:?}/corpse-r52-sdk"
@@ -148,9 +148,9 @@ LINKER
       echo "\$ cargo ${test_args[*]} $filter"
       cargo "${test_args[@]}" "$filter" || exit $?
     done
-    cargo test --locked --offline -p corpse-core --test rooms_first_native
-    cargo test --locked --offline -p corpse-core --test rooms_first_cyclic_vents -- --include-ignored
-    cargo test --locked --offline -p corpse-desktop --bin corpse-desktop gameplay_pause
+    cargo test --locked --offline -p corpse-core --test rooms_first_native || exit $?
+    cargo test --locked --offline -p corpse-core --test rooms_first_cyclic_vents -- --include-ignored || exit $?
+    cargo test --locked --offline -p corpse-desktop --bin corpse-desktop gameplay_pause || exit $?
     echo '$ cargo test --locked --offline -p corpse-core --test active_enemy_cooldown_admission'
     cargo test --locked --offline -p corpse-core --test active_enemy_cooldown_admission || exit $?
     echo '$ cargo test --locked --offline -p corpse-core --test potion_of_floods'
@@ -165,7 +165,7 @@ LINKER
   printf '0
 ' > "$evidence/linux-test.exit"
   sed -i -e "s|$source|<checkout>|g" -e "s|$sdk|<windows-sdk>|g" "$evidence/linux-test.log"
-  python3 "$packer" record-test --source-snapshot "$evidence/source.json"     --log "$evidence/linux-test.log" --exit-code-file "$evidence/linux-test.exit"     --command "cargo ${test_args[*]} (filters: ${filters[*]}); cargo test --locked --offline -p corpse-core --test active_enemy_cooldown_admission; cargo test --locked --offline -p corpse-core --test potion_of_floods; cargo test --locked --offline -p corpse-core --test rooms_first_live -- --include-ignored; cargo run --locked --offline -p corpse-core --example rooms_first_release_check -- --full-depth" --platform 'Ubuntu 24.04 x86_64 focused native checks'     --output "$evidence/test.json"
+  python3 "$packer" record-test --source-snapshot "$evidence/source.json"     --log "$evidence/linux-test.log" --exit-code-file "$evidence/linux-test.exit"     --command "cargo ${test_args[*]} (filters: ${filters[*]}); cargo test --locked --offline -p corpse-core --test active_enemy_cooldown_admission; cargo test --locked --offline -p corpse-core --test potion_of_floods; cargo test --locked --offline -p corpse-core --test rooms_first_live -- --include-ignored; cargo run --locked --offline -p corpse-core --example rooms_first_release_check -- --full-depth" --platform 'Ubuntu 24.04 x86_64 focused native checks'     --output "$evidence/test.json" || { grep -E -C 6 'FAILED|^error|test result' "$evidence/linux-test.log" >&2; exit 1; }
   python3 "$packer" package --source-snapshot "$evidence/source.json"     --test-report "$evidence/test.json" --build-report "$evidence/build.json"     --binary "$exe" --sdk "$sdk" --output "$out/$asset"
   (cd "$out"; sha256sum "$asset" > SHA256SUMS.txt; sha256sum -c SHA256SUMS.txt; unzip -tq "$asset")
   core_rlib=$(find target/debug/deps -maxdepth 1 -name 'libcorpse_core-*.rlib' -print -quit)
