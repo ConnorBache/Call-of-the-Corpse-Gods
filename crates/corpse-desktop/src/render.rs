@@ -3685,24 +3685,33 @@ pub(crate) fn readable_cell_colors(cell: &Cell) -> (Rgb, Rgb) {
         let contrast = if cell.label == "wall" { 2.5 } else if cell.label == "floor" { 1.7 } else { 2.1 };
         (crate::color::distinguish(cell.fg, cell.bg, contrast), cell.bg)
     } else {
-        // Remembered terrain already has a gray, half-brightness grade. Keep
-        // its remaining hue and raise only low-contrast ink/substrate neutrally.
+        // Remembered terrain is already dimmed and gray-tinted. Increase
+        // chroma around its existing gray without raising its brightness floor.
         let wall = cell.label == "wall";
-        let lift_to = |rgb: Rgb, minimum: u8| {
-            let gray=(0.2126*f64::from(rgb[0])+0.7152*f64::from(rgb[1])+0.0722*f64::from(rgb[2])).round() as u8;
-            let lift=minimum.saturating_sub(gray);
-            rgb.map(|v| v.saturating_add(lift))
-        };
-        let ink=if wall {70} else if cell.label == "floor" {54} else {64};
-        (lift_to(cell.fg,ink), lift_to(cell.bg,if wall {13} else {7}))
+        let ink = if wall {70} else if cell.label == "floor" {54} else {64};
+        (remembered_vibrancy(cell.fg, ink), remembered_vibrancy(cell.bg, if wall {13} else {7}))
     }
+}
+
+/// Keep the grade's luminance while restoring about half the original hue.
+fn remembered_vibrancy(rgb: Rgb, minimum: u8) -> Rgb {
+    let values = rgb.map(f64::from);
+    let gray = 0.2126*values[0] + 0.7152*values[1] + 0.0722*values[2];
+    let level = gray.max(f64::from(minimum));
+    let chroma = values.map(|v| v-gray);
+    let mut gain: f64 = 2.15;
+    for channel in chroma {
+        if channel > 0. { gain = gain.min((255.-level)/channel); }
+        else if channel < 0. { gain = gain.min(level/-channel); }
+    }
+    chroma.map(|c| (level+gain*c).round() as u8)
 }
 
 /// Detached overlay ink may bypass the terrain's memory grade: use the same
 /// dimmed, partially gray palette without changing current or sensed entities.
 pub(crate) fn remembered_decoration(cell:&Cell,ink:Rgb)->Rgb {
     if !cell.current && cell.entity_ink.is_none_or(|entity|entity.remembered) {
-        crate::color::memory(ink)
+        remembered_vibrancy(crate::color::memory(ink), 0)
     } else {ink}
 }
 
@@ -3740,6 +3749,17 @@ mod gameplay_hierarchy_tests {
         assert_eq!(ability_cost_text("Free", "FREE"), "");
         assert_eq!(ability_cost_text("Free", "OFF"), "Free");
         assert_eq!(ability_cost_text("1/1 reactions · 1 reaction/first attack", "PASSIVE"), "1/1 reactions · 1 reaction/first attack");
+    }
+    #[test]
+    fn remembered_vibrancy_increases_chroma_without_brightening() {
+        let old = crate::color::memory([70, 180, 240]);
+        let new = remembered_vibrancy(old, 0);
+        let luma = |rgb: Rgb| 0.2126*f64::from(rgb[0]) + 0.7152*f64::from(rgb[1]) + 0.0722*f64::from(rgb[2]);
+        assert!(new[2]-new[0] >= 2*(old[2]-old[0]));
+        assert!((luma(new)-luma(old)).abs() <= 0.5);
+        let current = Cell { label:"water".into(), current:true, fg:[70,180,240], bg:[10,40,90], ..Default::default() };
+        assert_eq!(readable_cell_colors(&current).1,current.bg);
+        assert_eq!(remembered_vibrancy([0;3],0),[0;3]);
     }
     #[test]
     fn memory_preserves_geometry_without_revealing_black_space() {
