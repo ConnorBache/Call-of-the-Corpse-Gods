@@ -90,6 +90,12 @@ fn record(seed: &str, mode: &str) -> ReplayRecord {
         stone_seal_from: Field::Missing,
         adjacent_attack_sight_from: Field::Missing,
         ichor_fire_rules_from: Field::Missing,
+        vent_dispersion_from: Field::Missing,
+        collapse_landing_and_teeth_from: Field::Missing,
+        brush_silhouette_from: Field::Missing,
+        inventor_heart_only_from: Field::Missing,
+        vision_birthers_from: Field::Missing,
+        flood_ichor_from: Field::Missing,
         avatar_starter_policy: Field::Missing,
         ember_rules_from: Field::Missing,
         steam_rules_from: Field::Missing,
@@ -103,6 +109,10 @@ fn record(seed: &str, mode: &str) -> ReplayRecord {
         tick: Field::Missing,
         status: Field::Missing,
         saved_at: Field::Missing,
+        rooms_first_cyclic_vents_birth: Field::Missing,
+        rooms_first_fungus_feasts_birth: Field::Missing,
+        rooms_first_native_birth: Field::Missing,
+        whole_heart_energy_from: Field::Missing,
     }
 }
 #[test]

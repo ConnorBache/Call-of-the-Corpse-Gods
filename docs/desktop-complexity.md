@@ -179,3 +179,13 @@ grade. Readability floors lift RGB channels together. Decorative ink gets the
 same memory grade at paint time, not in a mutable cached color; O(1) per edge,
 underlay, or overlay, with unchanged cell iteration, world visibility and fog
 memory. Direct terrain, custom fog grading, and unknown terrain are unchanged.
+
+Bestiary censorship uses the selected creature's actual folio (art, stats,
+and prose) and its ordinary paper color. On a cache miss the CPU painter runs
+the same folio layout into a reusable private 1280×800 scratch buffer.
+Downsampling and six sliding-window passes are O(P) time and space over the
+fixed folio area P; the scratch pixels are cleared before reuse. Only the
+quarter-resolution-per-axis blurred image reaches the display. The one-page
+cache is keyed by the resolved entry, rules, profile, and page color; its
+warm path skips artwork decoding/rasterization and blur. The undiscovered
+index still shows question marks. Discovery state is not modified by paint.

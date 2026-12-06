@@ -17,13 +17,18 @@ pub fn tick_ichor_revision(f: &mut Floor, revision: f64) {
         return;
     }
     e.flood_age = (e.flood_age.value_or(0.) + 1.).into();
+    // Traverse the persistent liquid under temporary Potion of Floods water,
+    // without making the covered liquid visible, combustible or a habitat.
+    let mut covers = f.revision50_temporary_terrain.as_mut().into_iter().flatten()
+        .filter(|t| t.covered_ichor.is_some() && f.tiles[t.cell] == t.tile)
+        .map(|t| (t.cell, t)).collect::<std::collections::HashMap<_,_>>();
     let ichor = f.ichor.get_or_insert_with(|| vec![0.; n]);
     if e.flood_visited.as_ref().is_none() || e.flood_frontier.as_ref().is_none() {
         let mut seen = vec![0.; n];
         let mut frontier = vec![];
         for i in 0..n {
             if revision >= 51. && crate::revision51_stairs::tile(&f.tiles[i]) { ichor[i] = 0.; }
-            if ichor[i] != 0. {
+            if covers.get(&i).and_then(|t| t.covered_ichor).unwrap_or(ichor[i]) != 0. {
                 seen[i] = 2.;
                 frontier.push(i as f64);
             }
@@ -33,7 +38,8 @@ pub fn tick_ichor_revision(f: &mut Floor, revision: f64) {
             if revision >= 51. && crate::revision51_stairs::tile(&f.tiles[i]) { return; }
             seen[i] = 2.;
             frontier.push(i as f64);
-            ichor[i] = 100.;
+            if let Some(t)=covers.get_mut(&i) { t.covered_ichor=Some(100.); }
+            else { ichor[i]=100.; }
         }
         e.flood_visited = seen.into();
         e.flood_frontier = frontier.into();
@@ -42,7 +48,7 @@ pub fn tick_ichor_revision(f: &mut Floor, revision: f64) {
     for &cell in e.flood_frontier.as_ref().unwrap() {
         let i = cell as usize;
         e.flood_visited.as_mut().unwrap()[i] = 1.;
-        if ichor[i] == 0. || solid(&f.tiles[i]) {
+        if covers.get(&i).and_then(|t| t.covered_ichor).unwrap_or(ichor[i]) == 0. || solid(&f.tiles[i]) {
             if revision >= 51. && crate::revision51_stairs::tile(&f.tiles[i]) { ichor[i] = 0.; }
             continue;
         }
@@ -59,10 +65,7 @@ pub fn tick_ichor_revision(f: &mut Floor, revision: f64) {
                 continue;
             }
             e.flood_visited.as_mut().unwrap()[j] = 2.;
-            ichor[j] = 100.;
-            if f.tiles[j] == "water" || f.tiles[j] == "shallow-water" {
-                f.tiles[j] = "floor".into()
-            }
+            deposit(&mut f.tiles, ichor, covers.get_mut(&j).map(|t| &mut **t), j);
             next.push(j as f64);
         }
     }
@@ -98,21 +101,33 @@ pub fn enqueue_opening_revision(f: &mut Floor, i: usize, revision: f64) {
     {
         return;
     }
+    let cover = |j: usize| f.revision50_temporary_terrain.as_ref()
+        .and_then(|entries| entries.iter().find(|t| t.cell==j && t.tile==f.tiles[j]))
+        .and_then(|t| t.covered_ichor);
     let ichor = f.ichor.as_mut().unwrap();
-    if ichor[i] == 0.
+    if cover(i).unwrap_or(ichor[i]) == 0.
         && ![i - w, i - 1, i + 1, i + w]
             .iter()
-            .any(|&j| ichor[j] > 0. && !solid(&f.tiles[j]))
+            .any(|&j| cover(j).unwrap_or(ichor[j]) > 0. && !solid(&f.tiles[j]))
     {
         return;
     }
-    ichor[i] = 100.;
-    if f.tiles[i] == "water" || f.tiles[i] == "shallow-water" {
-        f.tiles[i] = "floor".into();
-    }
+    let overlay=f.revision50_temporary_terrain.as_mut().and_then(|entries|
+        entries.iter_mut().find(|t| t.cell==i && t.tile==f.tiles[i] && t.covered_ichor.is_some()));
+    deposit(&mut f.tiles, ichor, overlay, i);
     e.flood_visited.as_mut().unwrap()[i] = 2.;
     e.flood_frontier.as_mut().unwrap().push(i as f64);
     f.dirty = true;
+}
+fn deposit(tiles: &mut [String], ichor: &mut [f64],
+    cover: Option<&mut crate::revision50_control_amulets::TemporaryTerrain>, cell: usize) {
+    if let Some(t)=cover {
+        t.covered_ichor=Some(100.);
+        if matches!(t.previous.as_str(),"water"|"shallow-water") {t.previous="floor".into();}
+    } else {
+        ichor[cell]=100.;
+        if matches!(tiles[cell].as_str(),"water"|"shallow-water") {tiles[cell]="floor".into();}
+    }
 }
 struct Fish {
     kind: &'static str,

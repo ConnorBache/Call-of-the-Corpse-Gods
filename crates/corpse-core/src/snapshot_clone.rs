@@ -86,6 +86,7 @@ fn clone_snapshot_state(run:&Run)->Run {
             brush_silhouette_from: Default::default(),
             inventor_heart_only_from: Default::default(),
             vision_birthers_from: Default::default(),
+            flood_ichor_from: Default::default(),
             combat_pack_rules_from: match run.combat_pack_rules_from { crate::Field::Value(_) => 0usize.into(), _ => crate::Field::Missing },
             soul_stone_from: Default::default(),
             loot_redesign_birth: run.loot_redesign_birth.clone(),

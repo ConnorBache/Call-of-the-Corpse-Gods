@@ -149,7 +149,16 @@ fn obstruction_cells(r:&Run,x:f64,y:f64)->Option<Vec<usize>> {
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
-pub struct TemporaryTerrain {pub cell:usize,pub previous:String,pub tile:String,pub expires_at:f64}
+pub struct TemporaryTerrain {
+    pub cell: usize,
+    pub previous: String,
+    pub tile: String,
+    pub expires_at: f64,
+    // Present (even when zero) only for Potion of Floods water. Mercuria's
+    // persistent liquid lives here until the temporary surface clears.
+    #[serde(default, skip_serializing_if="Option::is_none")]
+    pub covered_ichor: Option<f64>,
+}
 /// Only ordinary replaceable ground. Structures, topology, authored terrain and
 /// overlapping temporary edits are rejected instead of losing restoration state.
 pub fn can_replace_terrain(r:&Run,at:usize)->bool {
@@ -195,7 +204,7 @@ pub(crate) fn deepen_floods_terrain(r:&mut Run,cells:&[usize]) {
         if let Some(t)=entries.iter_mut().find(|t|t.cell==cell) {
             t.tile="water".into();t.expires_at=expires_at;
         } else {
-            entries.push(TemporaryTerrain{cell,previous,tile:"water".into(),expires_at});
+            entries.push(TemporaryTerrain{cell,previous,tile:"water".into(),expires_at,covered_ichor:None});
         }
         f.dirty=true;
     }
@@ -204,6 +213,7 @@ pub(crate) fn deepen_floods_terrain(r:&mut Run,cells:&[usize]) {
 /// terrain. Refresh an existing shallow overlay but never stack restorations.
 pub(crate) fn flood_potion_terrain(r:&mut Run,cells:&[usize]) {
     let expires_at=r.tick+10.;
+    let cover_ichor=r.flood_ichor_from.as_ref().is_some();
     let Some(f)=r.floor_mut() else {return};
     for &cell in cells {
         if !f.tiles.get(cell).is_some_and(|t|matches!(t.as_str(),
@@ -215,20 +225,26 @@ pub(crate) fn flood_potion_terrain(r:&mut Run,cells:&[usize]) {
             let edit=f.revision50_temporary_terrain.as_mut().unwrap().iter_mut().find(|t|t.cell==cell).unwrap();
             if edit.tile!="shallow-water"||f.tiles[cell]!=edit.tile {continue}
             edit.expires_at=edit.expires_at.max(expires_at);
-        } else if f.tiles[cell]!="shallow-water" {
+        } else if cover_ichor || f.tiles[cell]!="shallow-water" {
             let previous=std::mem::replace(&mut f.tiles[cell],"shallow-water".into());
             f.revision50_temporary_terrain.get_or_insert_with(Vec::new).push(
-                TemporaryTerrain{cell,previous,tile:"shallow-water".into(),expires_at});
+                TemporaryTerrain{cell,previous,tile:"shallow-water".into(),expires_at,covered_ichor:None});
+        }
+        if cover_ichor {
+            let edit=f.revision50_temporary_terrain.as_mut().unwrap().iter_mut().find(|t|t.cell==cell).unwrap();
+            let ichor=f.ichor.as_mut().map_or(0., |cells| std::mem::replace(&mut cells[cell],0.));
+            edit.covered_ichor=Some(ichor.max(edit.covered_ichor.unwrap_or(0.)));
         }
         crate::revision50_wave_teleport::quench(f,cell);
     }
 }
+
 pub fn add_temporary_terrain(r:&mut Run,cells:&[usize],tile:&str,duration:f64) {
     let expires_at=r.tick+duration;
     let f=r.floor_mut().unwrap();f.dirty=true;
     for &cell in cells {
         let previous=std::mem::replace(&mut f.tiles[cell],tile.into());
-        f.revision50_temporary_terrain.get_or_insert_with(Vec::new).push(TemporaryTerrain{cell,previous,tile:tile.into(),expires_at});
+        f.revision50_temporary_terrain.get_or_insert_with(Vec::new).push(TemporaryTerrain{cell,previous,tile:tile.into(),expires_at,covered_ichor:None});
     }
 }
 /// O(T) normal-turn scan; restoration is conditional so a later independent
@@ -242,7 +258,18 @@ pub fn expire_terrain(r:&mut Run) {
     let entries=std::mem::take(f.revision50_temporary_terrain.as_mut().unwrap());
     let mut retained=Vec::new();
     let mut restored=Vec::new();
-    for t in entries {if t.expires_at>tick {retained.push(t)} else if f.tiles.get(t.cell)==Some(&t.tile) {restored.push((t.cell,t.tile));f.tiles[t.cell]=t.previous}}
+    for t in entries {
+        if t.expires_at>tick {retained.push(t); continue}
+        if f.tiles.get(t.cell)==Some(&t.tile) {
+            restored.push((t.cell,t.tile));
+            f.tiles[t.cell]=t.previous;
+            if t.covered_ichor.is_some() {f.dirty=true;}
+            if let Some(amount)=t.covered_ichor.filter(|&amount| amount>0.) {
+                let size=f.tiles.len();
+                f.ichor.get_or_insert_with(||vec![0.;size])[t.cell]=amount;
+            }
+        }
+    }
     f.revision50_temporary_terrain=if retained.is_empty(){Field::Missing}else{retained.into()};
     for (cell,tile) in restored {crate::events::at(r,if tile=="wall"{"A09"}else{"A12"},if tile=="wall"{"dissolve"}else{"wave"},crate::events::Stage::Special,&crate::animation_amulets::cell_points(r,&[cell]));}
 }
@@ -262,7 +289,9 @@ pub fn validate_terrain(r:&Run)->Result<(),String> {
         if let Some(v)=f.revision50_temporary_terrain.as_ref() {
             if !crate::revision50::enabled(r) {return Err("Temporary amulet terrain requires revision 50".into())}
             let mut seen=std::collections::HashSet::new();
-            if v.iter().any(|t|t.cell>=f.tiles.len()||!seen.insert(t.cell)||!t.expires_at.is_finite()||t.expires_at<0.
+            if v.iter().any(|t|t.covered_ichor.is_some_and(|value| !value.is_finite() || value<0.
+                || !matches!(t.tile.as_str(),"shallow-water"|"water") || r.simulation_revision.value_or(29.)<52.)
+                || t.cell>=f.tiles.len()||!seen.insert(t.cell)||!t.expires_at.is_finite()||t.expires_at<0.
                 || !(matches!(t.tile.as_str(),"wall"|"shallow-water") || tiers::enabled(r)&&t.tile=="water")|| !(matches!(t.previous.as_str(),"floor"|"grass"|"shallow-water"|"snow"|"sand")
                     || t.previous=="acid" && t.tile=="shallow-water" && r.simulation_revision.value_or(29.)>=52.)) {return Err("Invalid temporary amulet terrain".into())}
         }

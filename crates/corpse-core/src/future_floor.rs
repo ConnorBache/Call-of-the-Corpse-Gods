@@ -147,6 +147,7 @@ pub fn restore(r:&mut Run)->Result<bool,String>{
     next.steam_rules_from=r.steam_rules_from.clone();
     next.brush_silhouette_from = r.brush_silhouette_from.clone();
     next.inventor_heart_only_from = r.inventor_heart_only_from.clone();
+    next.flood_ichor_from = r.flood_ichor_from.clone();
     next.future_floor_rules_from=r.future_floor_rules_from.clone();
     next.run_id=r.run_id.clone();
     crate::corpse_placement::separate_overlaps(&mut next)?;

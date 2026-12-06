@@ -24,7 +24,7 @@ fn badge_paper(ink: [u8; 3]) -> [u8; 3] {
         [0; 3]
     }
 }
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Entry {
     pub id: String,
@@ -45,18 +45,18 @@ pub struct Entry {
     pub family: String,
     pub forms: Vec<Form>,
 }
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Clone, PartialEq)]
 pub struct Mechanic {
     pub name: String,
     pub text: String,
     pub cost: serde_json::Value,
 }
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Clone, PartialEq)]
 pub struct Source {
     pub kind: String,
     pub text: String,
 }
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Clone, PartialEq)]
 pub struct Form {
     pub label: String,
     pub description: String,
@@ -95,6 +95,16 @@ pub fn page_id_for_actor(actor: &corpse_core::Actor) -> Option<&'static str> {
         || (entry.kind=="zillennia" && entry.asset==identity))
         .map(|entry|entry.id.as_str())
 }
+struct CensoredFolio {
+    entry: Entry,
+    revision: f64,
+    compressed: bool,
+    no_enemy_energy: bool,
+    color_depth: f64,
+    profile: crate::appearance_profile::Profile,
+    picture: Picture,
+}
+
 pub struct Manual {
     pub progress: crate::bestiary_progress::Progress,
     preview: bool,
@@ -132,6 +142,8 @@ pub struct Manual {
     pub scroll: usize,
     art: Option<(String, Picture)>,
     void_field: Option<([u8;3],Picture)>,
+    censored: Option<CensoredFolio>,
+    censor_source: Option<Box<Painter>>,
 }
 impl Manual {
     pub fn new() -> Self {
@@ -187,6 +199,8 @@ impl Manual {
             scroll: 0,
             art: None,
             void_field: None,
+            censored: None,
+            censor_source: None,
         };
         manual.set_death_gas(true);
         manual
@@ -302,21 +316,13 @@ impl Manual {
     }
     fn paint_page(&mut self, p: &mut Painter, color_depth: f64) {
         self.scroll = 0;
-        let selected = self.ids().get(self.selected).is_some();
         let unlocked = self.ids().get(self.selected).is_some_and(|id| self.unlocked(id));
-        // First-appearance color is also a spoiler. Locked selections share
-        // the same neutral paper as well as an identical anonymous folio.
-        let theme = Theme::at_depth(if unlocked { color_depth } else { 0. });
+        // The selected page has the same paper in both the clear and censored view.
+        let theme = Theme::at_depth(color_depth);
         let ink = theme.ink;
         let paper = theme.paper;
         p.clip = None;
         p.clear(paper);
-        if unlocked {
-            self.prepare_art();
-        } else {
-            self.art = None;
-            self.void_field = None;
-        }
         p.prose_contrast_outline = false;
         // One uniform full-screen field; no scenery, noise, texture or animated backdrop.
         p.rect(16, 28, 4, 44, theme.accent);
@@ -345,23 +351,51 @@ impl Manual {
                 INDEX_LABEL_SIZE,
                 if i == self.selected { theme.selected_ink } else { ink }, false);
         }
-        if selected && !unlocked {
-            censor::paint(p);
-            paint_footer(p, ink);
-            self.paint_storage_error(p, ink);
-            return;
+        if let Some(entry) = self.entry().cloned() {
+            let entry = self.prepare_folio_entry(entry);
+            if unlocked {
+                self.censored = None;
+                self.prepare_art();
+                self.paint_folio(p, &entry, &theme);
+            } else {
+                self.paint_censored_folio(p, entry, &theme, color_depth);
+            }
+        } else {
+            p.prose("No creature selected.",250,230,19,ink,false);
         }
-        let Some(mut entry) = self.entry().cloned() else {
-            p.prose(
-                "No creature selected.",
-                250,
-                230,
-                19,
-                ink, false);
-            paint_footer(p, ink);
-            p.prose_contrast_outline = false;
-            return;
-        };
+        paint_footer(p,ink);
+        self.paint_storage_error(p,ink);
+        p.prose_contrast_outline = false;
+    }
+
+    fn paint_censored_folio(&mut self,p:&mut Painter,entry:Entry,theme:&Theme,color_depth:f64) {
+        let cached=self.censored.as_ref().is_some_and(|f|
+            f.entry==entry && f.revision==self.simulation_revision && f.compressed==self.compressed_depths
+            && f.no_enemy_energy==self.no_enemy_energy && f.color_depth==color_depth && f.profile==p.profile);
+        if !cached {
+            // Never paint uncensored content to the displayed framebuffer.
+            // The CPU temporary uses the same logical page and typography.
+            let mut source=self.censor_source.take().unwrap_or_else(||Box::new(Painter::new()));
+            source.profile=p.profile.clone();
+            source.prose_contrast_outline=false;
+            source.clear(theme.paper);
+            self.prepare_art();
+            self.paint_folio(&mut source,&entry,theme);
+            let picture=censor::from_folio(&source);
+            source.pixels.fill(0);
+            self.censor_source=Some(source);
+            self.art=None;
+            self.void_field=None;
+            self.censored=Some(CensoredFolio {entry,revision:self.simulation_revision,
+                compressed:self.compressed_depths,no_enemy_energy:self.no_enemy_energy,
+                color_depth,profile:p.profile.clone(),picture});
+        }
+        if let Some(folio)=&self.censored {
+            p.picture(&folio.picture,censor::X,censor::Y,censor::WIDTH,censor::HEIGHT);
+        }
+    }
+
+    fn prepare_folio_entry(&self,mut entry:Entry)->Entry {
         if (self.enemy_energy_v1 && entry.id == "pale:Biter")
             || (self.plain_greater_chomper && entry.id == "pale:Greater Biter") {
             entry.mechanics.retain(|m|!matches!(m.name.as_str(),"Bite Again"|"Drink Life"));
@@ -511,8 +545,12 @@ impl Manual {
             }
         }
 
-        self.paint_storage_error(p,ink);
         if entry.id == "bastidion" { entry.conditional_depths = birth_depths(&entry, self.simulation_revision); }
+        entry
+    }
+
+    fn paint_folio(&mut self,p:&mut Painter,entry:&Entry,theme:&Theme) {
+        let ink=theme.ink;
         // Detached presentation copy: never change source spawn ranges or stat lookup depths.
         let mut displayed_entry=entry.clone();
         if self.compressed_depths {
@@ -534,9 +572,7 @@ impl Manual {
         let title=crate::display_names::present(&entry.name).to_uppercase();
         let mut title_size = 50;
         while p.prose_width(&title, title_size, true) > 990 { title_size -= 1; }
-        p.prose(&format!("{} / {}", entry.family.to_uppercase(), first_depth(&displayed_entry)
-            .map(|d| format!("FIRST APPEARS AT DEPTH {d:02}"))
-            .unwrap_or_else(|| "COMPANION".into())),248,26,16,ink,false);
+        p.prose(&page_subtitle(&displayed_entry),248,26,16,ink,false);
         p.prose(&title,248,48,title_size,ink,true);
         p.rect(248,106,64,4,theme.accent);
         if let Some((_,art))=&self.art {
@@ -584,9 +620,6 @@ impl Manual {
                 if line.heading {p.prose(&line.text,*x,ly,extra.size,ink,true);} else {paint_content_line(p,line,*x,ly,extra.size,ink);}
             }
         }
-        // All UI is painted after the illustration and its ink ground.
-        paint_footer(p, ink);
-        p.prose_contrast_outline = false;
     }
 }
 
@@ -649,7 +682,17 @@ fn compressed_ranges(depths:&[usize])->Vec<usize> {
     let mut mapped:Vec<_>=(1..=20).filter(|d| depths.contains(&(corpse_core::fast_mode::content_depth(*d) as usize))).map(|d|d as usize).collect();
     mapped.sort_unstable();mapped.dedup();mapped
 }
+fn archipelago_wildlife(entry:&Entry)->bool { matches!(entry.id.as_str(),"eel"|"shark") }
+fn page_subtitle(entry:&Entry)->String {
+    let source=if archipelago_wildlife(entry) {"ARCHIPELAGO WATERS".into()}
+        else {first_depth(entry).map(|d|format!("FIRST APPEARS AT DEPTH {d:02}"))
+            .unwrap_or_else(||"COMPANION".into())};
+    format!("{} / {source}",entry.family.to_uppercase())
+}
 fn first_depth(entry: &Entry) -> Option<usize> {
+    // Habitat-dependent creatures share the Archipelago's earliest index band.
+    // This is not a guarantee of their individual spawn floor.
+    if archipelago_wildlife(entry) {return Some(1);}
     entry.ordinary_depths.iter().chain(&entry.conditional_depths).copied().min()
 }
 
@@ -773,9 +816,9 @@ fn actor_stat_values(actor: &corpse_core::Actor, revision: f64) -> [f64; 7] {
 /// No live actors, RNG, discovery changes or combat calibration from page colors.
 fn stat_rows(entry: &Entry, revision: f64) -> Vec<(&'static str, String)> {
     let mut depths = birth_depths(entry, revision);
-    // The room-generation prototype has no native floor census, but the Shark's
-    // native template is fixed. Sample one birth without advertising a native depth.
-    if depths.is_empty() && entry.id == "shark" && revision >= 52. {
+    // The native aquatic templates have fixed stats. Their habitat, not a
+    // prescribed numeric depth list, controls their spawn eligibility.
+    if depths.is_empty() && archipelago_wildlife(entry) && revision >= 52. {
         depths.push(1);
     }
     let mut bounds: Option<([f64; 7], [f64; 7])> = None;
@@ -1158,7 +1201,10 @@ mod tests {
             }
             if page.text_x.len()>1 && layout.split<layout.lines.len() {
                 assert!(layout.lines[layout.split].heading, "{}: column starts mid-section", e.id);
-                assert!(!layout.lines[layout.split-1].heading,"{}: orphan heading",e.id);
+                let last = &layout.lines[layout.split - 1];
+                let standalone = e.mechanics.iter().any(|m|
+                    effect_ranges::page_text(&e, m).is_empty() && mechanic_heading(m) == last.text);
+                assert!(!last.heading || standalone, "{}: orphan heading: {}", e.id, last.text);
             }
             for (ex,ey,extra) in &page.extras {
                 assert!(extra.size>=18 && ey+extra.height<=734,"{}: extra content bounds",e.id);
@@ -1366,12 +1412,12 @@ mod tests {
                         actors.push(expected);
                     }
                 }
-                if actors.is_empty() && entry.id == "shark" && revision >= 52. {
+                if actors.is_empty() && archipelago_wildlife(entry) && revision >= 52. {
                     let mut floor=test_floor(1);
                     floor.tiles[12]="water".into();
                     let mut rng=corpse_core::rng::GenerationRng::new(1);
                     let actor=corpse_core::population::create_population_actor_revision(
-                        &mut 1.,&mut floor,"shark",12,false,&mut rng,revision).unwrap();
+                        &mut 1.,&mut floor,&entry.id,12,false,&mut rng,revision).unwrap();
                     assert_ranges(entry,&[actor],revision);
                 } else if actors.is_empty() { assert!(stat_rows(entry, revision).iter().all(|r| r.1 == "Varies")); }
                 else { assert_ranges(entry, &actors, revision); }
@@ -1664,7 +1710,10 @@ corpse_core::population::fungus_revision(d as u32, revision).unwrap()
         assert!(keys.windows(2).all(|w| w[0]<=w[1]));
         let (native,prototype):(Vec<_>,Vec<_>)=keys.iter().partition(|k|k.0!=usize::MAX);
         assert_eq!(native.last().map(|k|k.2.as_str()),Some("dragon"));
-        assert_eq!(prototype.iter().map(|k|k.2.as_str()).collect::<Vec<_>>(),["eel","shark"]);
+        assert!(prototype.is_empty());
+        for id in ["eel","shark"] {
+            assert_eq!(keys.iter().find(|k|k.2==id).unwrap().0,1);
+        }
     }
     #[test]
     fn all_bestiary_entries_preserve_owner_supplied_natural_history() {
@@ -1779,7 +1828,11 @@ corpse_core::population::fungus_revision(d as u32, revision).unwrap()
             let layout = fit_content(&p, e);
             for line in &layout.lines {
                 for range in &line.emphasis {
-                    assert!(!line.text[range.clone()].contains("flesh"));
+                    let phrase = &line.text[range.clone()];
+                    if phrase.contains("flesh") {
+                        assert_eq!(e.id, "shark", "unexpected lowercase setting name");
+                        assert!(natural_history(e).contains("the flesh"));
+                    }
                 }
             }
         }
@@ -1903,61 +1956,84 @@ mod discovery_privacy_tests {
     }
 
     #[test]
-    fn unknown_roster_uses_question_marks_and_one_censored_folio() {
-        let mut manual = Manual::new();
-        assert!(manual.ids().len() > 80);
-        assert!(manual.ids().iter().all(|id| manual.roster_label(id) == "?"));
-        let mut p = Painter::new();
+    fn unknown_roster_uses_question_marks_and_blurs_each_actual_folio() {
+        let mut locked=Manual::new();
+        let mut clear=Manual::new();
+        clear.preview_all();
+        assert!(locked.ids().len()>80);
+        assert!(locked.ids().iter().all(|id|locked.roster_label(id)=="?"));
+        let mut p=Painter::new();
+        let mut source=Painter::new();
+        let mut prior=None;
+        for id in ["rat","eel","shark","kelpie","banshee","dragon"] {
+            assert!(locked.select_id(id) && clear.select_id(id));
+            clear.paint(&mut source);
+            locked.paint(&mut p);
+            let expected=censor::from_folio(&source);
+            let folio=locked.censored.as_ref().unwrap();
+            assert_eq!(folio.entry.id,id);
+            assert_eq!(folio.picture.rgba,expected.rgba,"{id}: blur the actual page pixels");
+            assert_ne!(folio_pixels(&p),folio_pixels(&source));
+            if let Some(previous)=&prior {assert_ne!(&folio.picture.rgba,previous);}
+            prior=Some(folio.picture.rgba.clone());
+            assert!(locked.art.is_none() && locked.void_field.is_none());
+            assert!(locked.censor_source.as_ref().unwrap().pixels.iter().all(|&px|px==0));
+            assert_eq!(locked.roster_label(id),"?");
+            assert!(!locked.progress.seen(id));
+        }
+        locked.progress.discover(["dragon"]);
+        locked.paint(&mut p);
+        assert_ne!(locked.roster_label("dragon"),"?");
+        assert_eq!(locked.roster_label("eel"),"?");
+        assert!(locked.art.is_some() && locked.censored.is_none());
+        assert_eq!(folio_pixels(&p),folio_pixels(&source));
+    }
+
+    #[test]
+    fn censorship_cache_invalidates_without_discovering_or_revealing_raw_art() {
+        let mut manual=Manual::new();
+        let mut painter=Painter::new();
         assert!(manual.select_id("rat"));
-        manual.paint(&mut p);
-        let locked = folio_pixels(&p);
-        let paper = Theme::at_depth(0.).paper;
-        let shades: std::collections::BTreeSet<_> = locked.chunks_exact(4)
-            .map(|pixel| pixel[0]).collect();
-        assert!(shades.contains(&paper[0]) && shades.len() > 50,
-            "the undiscovered folio has a strong gradient, not a blank page or solid boxes");
-        for id in ["dragon", "zillennia:timeless", "saidribee-queen"] {
-            assert!(manual.select_id(id));
-            assert_ne!(manual.depth, 0);
-            manual.paint(&mut p);
-            assert_eq!(folio_pixels(&p), locked, "unknown {id} leaked an identity or depth");
-            assert!(manual.art.is_none() && manual.void_field.is_none());
-        }
-
-        manual.progress.discover(["zillennia:timeless"]);
-        assert_ne!(manual.roster_label("zillennia:timeless"), "?");
-        assert_eq!(manual.roster_label("dragon"), "?");
-        assert!(manual.select_id("zillennia:timeless"));
-        manual.paint(&mut p);
-        assert_ne!(folio_pixels(&p), locked);
-        assert!(manual.art.is_some() && manual.void_field.is_some());
-
-        assert!(manual.select_id("dragon"));
-        manual.paint(&mut p);
-        assert_eq!(folio_pixels(&p), locked, "previously decoded art must not bleed through");
-        assert!(manual.art.is_none() && manual.void_field.is_none());
-    }
-
-    #[test]
-    fn locked_page_pixels_do_not_depend_on_secret_content() {
-        let mut manual=Manual::new();let mut painter=Painter::new();
-        manual.paint_at_depth(&mut painter,0.,0);let original=painter.pixels.clone();
-        for entry in &mut manual.catalog.entries {entry.name="SECRET NAME".into();entry.description="SECRET LORE".into();entry.asset="missing-secret-art".into();entry.family="SECRET FAMILY".into();entry.health=Some(999999.);entry.natural_history=Some("SECRET HISTORY".into());}
-        manual.paint_at_depth(&mut painter,0.,0);assert_eq!(painter.pixels,original);assert!(manual.art.is_none());
-    }
-    #[test]
-    fn r52_bestiary_revision_and_stale_stat_changes_cannot_reveal_locked_pages() {
-        let mut manual = Manual::new(); let mut painter = Painter::new();
-        manual.select_id("rat"); manual.paint(&mut painter); let locked = painter.pixels.clone();
-        for revision in [29., 33., 51., 52.] {
-            manual.set_simulation_revision(Some(revision)); manual.paint(&mut painter);
-            assert_eq!(painter.pixels, locked); assert!(manual.art.is_none());
-        }
-        let rat = manual.catalog.entries.iter_mut().find(|e| e.id == "rat").unwrap();
-        rat.health = Some(999999.); rat.stats.as_mut().unwrap().insert("offense".into(),999999.);
-        manual.paint(&mut painter); assert_eq!(painter.pixels,locked);
+        manual.paint(&mut painter);
+        let original=folio_pixels(&painter);
+        manual.paint(&mut painter);
+        assert_eq!(folio_pixels(&painter),original);
+        let rat=manual.catalog.entries.iter_mut().find(|e|e.id=="rat").unwrap();
+        rat.description="This revised test folio uses a different passage.".repeat(2);
+        manual.paint(&mut painter);
+        assert_ne!(folio_pixels(&painter),original);
+        manual.set_simulation_revision(Some(51.));
+        manual.paint(&mut painter);
+        assert_eq!(manual.censored.as_ref().unwrap().revision,51.);
+        assert_eq!(manual.roster_label("rat"),"?");
         assert!(!manual.progress.seen("rat") && !manual.progress.has_unread());
+        assert!(manual.art.is_none());
     }
+
+    #[test]
+    fn export_censored_and_uncensored_bestiary_examples() {
+        let Ok(directory)=std::env::var("CORPSE_CENSOR_REVIEW") else {return;};
+        std::fs::create_dir_all(&directory).unwrap();
+        let mut manual=Manual::new();
+        manual.set_compressed_depths(false);
+        let mut p=Painter::new();
+        p.try_resize(1920,1080).unwrap();
+        p.set_responsive_canvas(false);
+        for id in ["eel","shark","kelpie","banshee","dragon"] {
+            assert!(manual.select_id(id));
+            for discovered in [false,true] {
+                manual.preview=discovered;
+                manual.paint(&mut p);
+                let state=if discovered {"clear"} else {"censored"};
+                let file=std::fs::File::create(format!("{directory}/{}-{id}-{state}.png",manual.depth+1)).unwrap();
+                let mut enc=png::Encoder::new(file,p.width as u32,p.height as u32);
+                enc.set_color(png::ColorType::Rgba);
+                enc.set_depth(png::BitDepth::Eight);
+                enc.write_header().unwrap().write_image_data(&p.pixels).unwrap();
+            }
+        }
+    }
+
     #[test]
     fn r52_bestiary_revision_and_render_preserve_persisted_discovery_bytes() {
         let path = std::env::temp_dir().join(format!("r52-bestiary-stat-record-{}.json", std::process::id()));

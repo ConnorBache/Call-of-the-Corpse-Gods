@@ -46,6 +46,12 @@ fn potion_of_floods_drink_and_throw_restore_exact_terrain_at_ten_turns() {
         let mut authored=vec!["rocky earth".to_owned();original.len()];
         authored[at(9,9)]="acid river".to_owned();
         r.floor_mut().unwrap().rooms_first_terrain=authored.into();
+        // The adjacent ichor remains visible outside the splash; the covered
+        // ichor ignites as ichor before dosing, then acts just like water.
+        let mut ichor=vec![0.;original.len()];
+        ichor[at(11,10)]=63.;
+        ichor[at(13,10)]=100.;
+        r.floor_mut().unwrap().ichor=ichor.into();
         crate_core::environment::ignite(&mut r,11.,10.,Some(8.),None).unwrap();
         assert!(r.floor().unwrap().environment.as_ref().unwrap().fire[at(11,10)]>0.);
         let born=r.tick;
@@ -67,6 +73,13 @@ fn potion_of_floods_drink_and_throw_restore_exact_terrain_at_ten_turns() {
         assert_eq!(f.rooms_first_terrain.as_ref().unwrap()[at(9,9)],"acid river");
         let observation=crate_core::vision::observe_terrain(&engine.run).unwrap();
         assert_eq!(observation.cells[at(9,9)].tile.as_deref(),Some("shallow-water"));
+        assert_eq!(observation.cells[at(11,10)].tile.as_deref(),Some("shallow-water"));
+        assert!(!observation.cells[at(11,10)].hazards.as_ref().is_some_and(|h| h.ichor.value_or(false)));
+        assert!(observation.cells[at(13,10)].hazards.as_ref().is_some_and(|h| h.ichor.value_or(false)));
+        let mut reignite=engine.run.clone();
+        crate_core::environment::ignite(&mut reignite,11.,10.,Some(8.),None).unwrap();
+        assert_eq!(reignite.floor().unwrap().environment.as_ref().unwrap().fire[at(11,10)],0.);
+
         assert_eq!(observation.cells[at(9,9)].rooms_first_terrain.as_deref(),Some("acid river"));
         let mut probe=engine.run.clone();
         probe.player.x=9.;probe.player.y=9.;
@@ -90,6 +103,9 @@ fn potion_of_floods_drink_and_throw_restore_exact_terrain_at_ten_turns() {
         assert_eq!(f.rooms_first_terrain.as_ref().unwrap()[at(9,9)],"acid river");
         let observation=crate_core::vision::observe_terrain(&engine.run).unwrap();
         assert_eq!(observation.cells[at(9,9)].tile.as_deref(),Some("acid"));
+        assert!(observation.cells[at(11,10)].hazards.as_ref().is_some_and(|h| h.ichor.value_or(false)));
+        assert_eq!(f.ichor.as_ref().unwrap()[at(11,10)],63.);
+
         assert!(f.revision50_temporary_terrain.is_missing());
         assert_eq!(f.environment.as_ref().unwrap().fire[at(11,10)],0.);
         engine.run.player.x=9.;engine.run.player.y=9.;
@@ -102,9 +118,13 @@ fn potion_of_floods_drink_and_throw_restore_exact_terrain_at_ten_turns() {
 #[test]
 fn potion_of_floods_refreshes_overlap_without_resurrecting_water() {
     let mut r=room();r.simulation_revision=52.0.into();
+    r.flood_ichor_from=0usize.into();
     let w=r.floor().unwrap().width();
     let acid=10*w+10;
     r.floor_mut().unwrap().tiles[acid]="acid".into();
+    let mut ichor=vec![0.;r.floor().unwrap().tiles.len()];
+    ichor[acid]=25.;
+    r.floor_mut().unwrap().ichor=ichor.into();
     let born=r.tick;
     dose(&mut r);
     r.tick+=4.;
@@ -112,11 +132,80 @@ fn potion_of_floods_refreshes_overlap_without_resurrecting_water() {
     let entries=r.floor().unwrap().revision50_temporary_terrain.as_ref().unwrap();
     assert_eq!(entries.len(),13);
     let edit=entries.iter().find(|t|t.cell==acid).unwrap();
-    assert_eq!((&*edit.previous,edit.expires_at),("acid",born+14.));
+    assert_eq!((&*edit.previous,edit.expires_at,edit.covered_ichor),("acid",born+14.,Some(25.)));
     r.tick=born+10.;
     crate_core::revision50_control_amulets::expire_terrain(&mut r);
     assert_eq!(r.floor().unwrap().tiles[acid],"shallow-water");
     r.tick=born+14.;
     crate_core::revision50_control_amulets::expire_terrain(&mut r);
     assert_eq!(r.floor().unwrap().tiles[acid],"acid");
+    assert_eq!(r.floor().unwrap().ichor.as_ref().unwrap()[acid],25.);
+}
+
+#[test]
+fn mercuria_spreads_under_flood_water_without_overwriting_it() {
+    let mut r=room();
+    r.simulation_revision=52.0.into();
+    r.flood_ichor_from=0usize.into();
+    let w=r.floor().unwrap().width();
+    let at=|x,y| -> usize {y*w+x};
+    {
+        let f=r.floor_mut().unwrap();
+        let mut ichor=vec![0.; f.tiles.len()];
+        ichor[at(7,10)]=100.;
+        f.ichor=ichor.into();
+        f.godbeast_event=crate_core::GodbeastEvent {
+            kind:"Mercuria".into(), activated:true.into(), x:7., y:10.,
+            ..Default::default()
+        }.into();
+    }
+    let born=r.tick;
+    dose(&mut r);
+    for _ in 0..5 {
+        crate_core::ichor::tick_ichor_revision(r.floor_mut().unwrap(),52.);
+    }
+    let f=r.floor().unwrap();
+    assert_eq!(f.tiles[at(8,10)],"shallow-water");
+    assert_eq!(f.tiles[at(10,10)],"shallow-water");
+    assert_eq!(f.ichor.as_ref().unwrap()[at(10,10)],0.);
+    assert_eq!(f.ichor.as_ref().unwrap()[at(12,10)],0.);
+    assert_eq!(f.ichor.as_ref().unwrap()[at(12,9)],0.);
+    r.tick=born+10.;
+    crate_core::revision50_control_amulets::expire_terrain(&mut r);
+    let f=r.floor().unwrap();
+    assert_eq!(f.tiles[at(10,10)],"floor");
+    assert_eq!(f.ichor.as_ref().unwrap()[at(10,10)],100.);
+    assert_eq!(f.ichor.as_ref().unwrap()[at(12,10)],100.);
+}
+
+#[test]
+fn historical_floods_replay_preserves_ichor_priority_before_live_adoption() {
+    use crate_core::replay::{ReplayRecord, ReplaySession};
+    let mut initial=room();
+    initial.simulation_revision=52.0.into();
+    initial.offers.clear();
+    let f=initial.floor_mut().unwrap();
+    let center=10*f.width()+10;
+    let mut ichor=vec![0.; f.tiles.len()];
+    ichor[center]=75.;
+    f.ichor=ichor.into();
+    for id in [800., 801.] {
+        initial.inventory.push(Item{id,name:"Potion of Floods".into(),kind:"potion".into(),
+            glyph:"!".into(),effect:FLOODS.to_owned().into(),identified:true.into(),..Default::default()});
+    }
+    let mut old=Engine::new(initial.clone()).unwrap();
+    // Simulate a command with a pre-fix journal.
+    old.run.flood_ichor_from=Field::Missing;
+    old.dispatch(&Command::Use{id:800.}).unwrap();
+    assert_eq!(old.run.floor().unwrap().ichor.as_ref().unwrap()[center],75.);
+    let mut live=Engine::load(&old.save().unwrap()).unwrap();
+    assert_eq!(live.run.flood_ichor_from,Field::Value(1));
+    live.dispatch(&Command::Use{id:801.}).unwrap();
+    assert_eq!(live.run.floor().unwrap().ichor.as_ref().unwrap()[center],0.);
+    let mut replay=ReplaySession::from_initial(initial, ReplayRecord::from_run(&live.run)).unwrap();
+    assert!(replay.step().unwrap());
+    assert_eq!(replay.engine.run.floor().unwrap().ichor.as_ref().unwrap()[center],75.);
+    assert!(replay.step().unwrap());
+    assert_eq!(replay.engine.run.floor().unwrap().ichor.as_ref().unwrap()[center],0.);
+    assert_eq!(replay.engine.save().unwrap(),live.save().unwrap());
 }

@@ -125,7 +125,7 @@ fn hp(r:&Run)->f64 {r.floor().unwrap().revision50_terrain.as_ref().unwrap()[0].h
 #[test] fn temporary_terrain_cannot_expire_under_persistent_wall() {
     let mut r=room();let w=r.floor().unwrap().width();let at=14*w+20;
     r.floor_mut().unwrap().revision50_temporary_terrain=vec![crate::revision50_control_amulets::TemporaryTerrain{
-        cell:at,previous:"floor".into(),tile:"shallow-water".into(),expires_at:10.}].into();
+        cell:at,previous:"floor".into(),tile:"shallow-water".into(),expires_at:10.,covered_ichor:None}].into();
     r.floor_mut().unwrap().tiles[at]="shallow-water".into();let before=r.clone();
     assert!(!activate_cogworks(&mut r,20.,14.).unwrap());assert_eq!(r,before);
     r.floor_mut().unwrap().revision50_temporary_terrain=Default::default();let id=enemy(&mut r);

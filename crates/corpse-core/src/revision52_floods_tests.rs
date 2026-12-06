@@ -272,7 +272,7 @@ fn protected_ground_doors_portals_grates_and_unrelated_edits_are_not_promoted() 
             "borge"|"epidite"=>r.floor_mut().unwrap().godbeast_event=crate::GodbeastEvent{
                 kind:if kind=="borge"{"Borge"}else{"Epidite"}.into(),x:11.,y:10.,..Default::default()}.into(),
             _=>r.floor_mut().unwrap().revision50_temporary_terrain=vec![control::TemporaryTerrain{
-                cell:at,previous:"floor".into(),tile:"wall".into(),expires_at:100.}].into(),
+                cell:at,previous:"floor".into(),tile:"wall".into(),expires_at:100.,covered_ichor:None}].into(),
         }
         assert!(!control::can_deepen_floods_terrain(&r,at),"{kind}");
         let prior=r.floor().unwrap().revision50_temporary_terrain.clone();

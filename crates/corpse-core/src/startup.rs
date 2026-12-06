@@ -682,6 +682,7 @@ pub(crate) fn new_run_shell_revision_policy(seed: &str, mode: &str, dev: bool, r
         brush_silhouette_from: crate::Field::Missing,
         inventor_heart_only_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
         vision_birthers_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
+        flood_ichor_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
         beckoning_rules_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
         riptide_rally_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
         star_power_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },

@@ -52,7 +52,7 @@ impl Snapshot {
     pub fn value(&self) -> Result<Value> {
         let mut v = serde_json::to_value(&*self.state)?;
         let o = v.as_object_mut().unwrap();
-        for k in ["history", "replay", "hasteSnapshot", "logArchive", "runId", "replaySnapshotFrom", "fireboltTravelFrom", "amuletRulesFrom", "potionRulesFrom", "ringRulesFrom", "gasRulesFrom", "commandmentRulesFrom", "screamerRulesFrom", "avatarStarterPolicy", "emberRulesFrom", "ragelightRulesFrom", "balanceRulesFrom", "collapseRulesFrom", "bloodMistFireRulesFrom", "halfHereLockFrom", "halfHereEnergyFrom", "screamerRangeFrom", "steamRulesFrom", "soulStoneFrom","executeRulesFrom","wholeHeartEnergyFrom","ventDispersionFrom","brushSilhouetteFrom", "inventorHeartOnlyFrom", "visionBirthersFrom", "beckoningRulesFrom","riptideRallyFrom", "starPowerFrom", "dreamShardsFrom", "stoneSealFrom", "adjacentAttackSightFrom", "ichorFireRulesFrom", "futureFloorRulesFrom"] {
+        for k in ["history", "replay", "hasteSnapshot", "logArchive", "runId", "replaySnapshotFrom", "fireboltTravelFrom", "amuletRulesFrom", "potionRulesFrom", "ringRulesFrom", "gasRulesFrom", "commandmentRulesFrom", "screamerRulesFrom", "avatarStarterPolicy", "emberRulesFrom", "ragelightRulesFrom", "balanceRulesFrom", "collapseRulesFrom", "bloodMistFireRulesFrom", "halfHereLockFrom", "halfHereEnergyFrom", "screamerRangeFrom", "steamRulesFrom", "soulStoneFrom","executeRulesFrom","wholeHeartEnergyFrom","ventDispersionFrom","brushSilhouetteFrom", "inventorHeartOnlyFrom", "visionBirthersFrom", "floodIchorFrom", "beckoningRulesFrom","riptideRallyFrom", "starPowerFrom", "dreamShardsFrom", "stoneSealFrom", "adjacentAttackSightFrom", "ichorFireRulesFrom", "futureFloorRulesFrom"] {
             o.shift_remove(k);
         }
         if let Some(c) = self.cursor {
@@ -133,6 +133,7 @@ impl Snapshot {
         o.shift_remove("brushSilhouetteFrom");
         o.shift_remove("inventorHeartOnlyFrom");
         o.shift_remove("visionBirthersFrom");
+        o.shift_remove("floodIchorFrom");
         o.shift_remove("soulStoneFrom");
         o.shift_remove("beckoningRulesFrom");
         o.shift_remove("riptideRallyFrom");
@@ -188,6 +189,7 @@ impl Snapshot {
         restored.brush_silhouette_from = run.brush_silhouette_from.clone();
         restored.inventor_heart_only_from = run.inventor_heart_only_from.clone();
         restored.vision_birthers_from = run.vision_birthers_from.clone();
+        restored.flood_ichor_from = run.flood_ichor_from.clone();
         restored.combat_pack_rules_from = run.combat_pack_rules_from.clone();
         restored.soul_stone_from = run.soul_stone_from.clone();
         restored.beckoning_rules_from = run.beckoning_rules_from.clone();
@@ -640,6 +642,7 @@ pub fn remember_future(run: &mut Run, history: &History) -> Result<()> {
     copy.brush_silhouette_from = Field::Missing;
     copy.inventor_heart_only_from = Field::Missing;
     copy.vision_birthers_from = Field::Missing;
+    copy.flood_ichor_from = Field::Missing;
     copy.combat_pack_rules_from = if crate::combat_pack_rules::current(run) { 0usize.into() } else { Field::Missing };
     copy.soul_stone_from = Field::Missing;
     copy.beckoning_rules_from = Field::Missing;
@@ -711,6 +714,7 @@ fn commit_future41(run:&mut Run, history:&mut History, mut restored:Run, next_hi
     restored.brush_silhouette_from = run.brush_silhouette_from.clone();
     restored.inventor_heart_only_from = run.inventor_heart_only_from.clone();
     restored.vision_birthers_from = run.vision_birthers_from.clone();
+    restored.flood_ichor_from = run.flood_ichor_from.clone();
     restored.combat_pack_rules_from=run.combat_pack_rules_from.clone();
     restored.soul_stone_from=run.soul_stone_from.clone();
     restored.beckoning_rules_from=run.beckoning_rules_from.clone();
@@ -776,6 +780,7 @@ pub fn restore_future(run: &mut Run, history: &mut History) -> Result<bool> {
         restored.brush_silhouette_from = run.brush_silhouette_from.clone();
         restored.inventor_heart_only_from = run.inventor_heart_only_from.clone();
         restored.vision_birthers_from = run.vision_birthers_from.clone();
+        restored.flood_ichor_from = run.flood_ichor_from.clone();
         restored.combat_pack_rules_from = run.combat_pack_rules_from.clone();
         restored.soul_stone_from = run.soul_stone_from.clone();
         restored.beckoning_rules_from = run.beckoning_rules_from.clone();
@@ -951,7 +956,7 @@ fn snapshot_header(snapshot: &Snapshot, mask_dream_floors: bool) -> Run {
 fn inverse_header(snapshot: &Snapshot, mask_dream_floors: bool) -> Result<Value> {
     let _timing = crate::timing::span("history.journal_header");
     let mut value = serde_json::to_value(snapshot_header(snapshot, mask_dream_floors))?;
-    for key in ["history", "replay", "hasteSnapshot", "logArchive", "runId", "replaySnapshotFrom", "fireboltTravelFrom", "amuletRulesFrom", "potionRulesFrom", "ringRulesFrom", "gasRulesFrom", "commandmentRulesFrom", "screamerRulesFrom", "avatarStarterPolicy", "emberRulesFrom", "ragelightRulesFrom", "balanceRulesFrom", "collapseRulesFrom", "bloodMistFireRulesFrom", "halfHereLockFrom", "halfHereEnergyFrom", "screamerRangeFrom", "steamRulesFrom", "soulStoneFrom","executeRulesFrom","wholeHeartEnergyFrom","ventDispersionFrom","brushSilhouetteFrom", "inventorHeartOnlyFrom", "visionBirthersFrom", "beckoningRulesFrom","riptideRallyFrom", "starPowerFrom", "dreamShardsFrom", "stoneSealFrom", "adjacentAttackSightFrom", "ichorFireRulesFrom", "futureFloorRulesFrom"] {
+    for key in ["history", "replay", "hasteSnapshot", "logArchive", "runId", "replaySnapshotFrom", "fireboltTravelFrom", "amuletRulesFrom", "potionRulesFrom", "ringRulesFrom", "gasRulesFrom", "commandmentRulesFrom", "screamerRulesFrom", "avatarStarterPolicy", "emberRulesFrom", "ragelightRulesFrom", "balanceRulesFrom", "collapseRulesFrom", "bloodMistFireRulesFrom", "halfHereLockFrom", "halfHereEnergyFrom", "screamerRangeFrom", "steamRulesFrom", "soulStoneFrom","executeRulesFrom","wholeHeartEnergyFrom","ventDispersionFrom","brushSilhouetteFrom", "inventorHeartOnlyFrom", "visionBirthersFrom", "floodIchorFrom", "beckoningRulesFrom","riptideRallyFrom", "starPowerFrom", "dreamShardsFrom", "stoneSealFrom", "adjacentAttackSightFrom", "ichorFireRulesFrom", "futureFloorRulesFrom"] {
         value.as_object_mut().unwrap().shift_remove(key);
     }
     Ok(value)
@@ -1229,6 +1234,9 @@ impl Engine {
         crate::monster_inventor::admit_heart_only(&mut run);
         if run.simulation_revision.value_or(29.) >= 52. && run.vision_birthers_from.is_missing() {
             run.vision_birthers_from = run.replay.len().into();
+        }
+        if run.simulation_revision.value_or(29.) >= 52. && run.flood_ichor_from.is_missing() {
+            run.flood_ichor_from = run.replay.len().into();
         }
         crate::balance_rules::admit_current(&mut run).map_err(StorageError)?;
         crate::combat_pack_rules::admit(&mut run).map_err(StorageError)?;

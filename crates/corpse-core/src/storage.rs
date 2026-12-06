@@ -206,6 +206,12 @@ pub fn validate(run: &Run) -> Result<()> {
     {
         return Err(StorageError("Invalid Birther vision command boundary".into()));
     }
+    if !run.flood_ichor_from.is_missing()
+        && !(run.simulation_revision.value_or(29.) >= 52.
+            && matches!(run.flood_ichor_from, crate::Field::Value(n) if n <= run.replay.len()))
+    {
+        return Err(StorageError("Invalid Floods overlay command boundary".into()));
+    }
     crate::combat_pack_rules::validate(run).map_err(StorageError)?;
     crate::loot_redesign::validate(run).map_err(StorageError)?;
     if !run.linear_amulet_damage_birth.is_missing() && !(run.linear_amulet_damage_birth == crate::Field::Value(true)
