@@ -9,6 +9,12 @@ result. Collapse death keeps the exact recorded death reason,
 `Fell while escaping the collapse of the flesh.` The renderer never derives
 victory from floor depth and never mutates gameplay state.
 
+Terminal death summaries and newly archived results use the recorded source's
+actual name in `Killed by …` and `<cause> from …` receipts. The underlying
+display-oriented death reason, Chronicle, and replay remain unchanged.
+Environmental causes and legacy records without source provenance keep their
+recorded wording. Existing profile archive entries are not rewritten.
+
 Archives and ranked records preserve the optional ending through serialization,
 parsing, and score sorting. Missing endings default to `None` and are omitted
 when encoded, leaving revision 29/30 summary and archive shapes unchanged. The
@@ -31,6 +37,11 @@ copies, and serialization/parsing is O(B) plus existing record validation and
 ranking work. Per-record ending validation scans at most the supplied string
 length to enforce the 512 UTF-16-unit limit. No filesystem reads or gameplay
 queries occur while painting.
+
+Terminal source identity projection runs once per summary, not per frame. Its
+worst-case time and owned text are O(D + S) for the recorded reason and source
+name byte lengths D and S. It does not scan actors, run visibility, or change
+simulation, save, or replay costs.
 
 Terminal heading/reason selection adds O(1) borrowed-string work per paint. The
 existing depth/reason formatting and line wrapping use O(L) temporary text for

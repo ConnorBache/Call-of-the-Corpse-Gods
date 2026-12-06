@@ -138,6 +138,73 @@ fn collapse_loss_keeps_exact_recorded_reason() {
 }
 
 #[test]
+fn terminal_death_uses_real_killer_for_attacks_and_named_damage() {
+    for (hallucinating, kind, label) in [
+        (true, "attack", "Killed by"),
+        (true, "explosion", "An explosion from"),
+        (false, "attack", "Killed by"),
+    ] {
+        let mut run: Run =
+            serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        run.simulation_revision = 52.0.into();
+        run.run_id = "death-provenance".to_owned().into();
+        run.player.hp = 1.;
+        if hallucinating {
+            run.player.conditions.insert("hallucinating".into(), 20.);
+        }
+        let mut source = corpse_core::population::create_actor_revision(
+            "bombardier", 4., 13., 14., false, 52.,
+        ).unwrap();
+        source.stats.accuracy = 10_000.;
+        source.stats.offense = 100.;
+        let player = run.player.id;
+        let depth = run.depth;
+        *run.actors_at_mut(depth) = vec![source.clone()];
+        let apparent = corpse_core::actor_presentation::source_name(&run, &source).to_owned();
+        assert_eq!(apparent != source.name, hallucinating);
+        let log_start = run.log.len();
+
+        if kind == "attack" {
+            corpse_core::engine::attack(&mut run, source.id, player, 1.).unwrap();
+        } else {
+            corpse_core::engine::damage_direct(&mut run, player, 100., source.id, kind, true).unwrap();
+        }
+        assert_eq!(run.status, "dead");
+        let death = run.run_stats.as_ref().unwrap().death.as_ref().unwrap();
+        assert_eq!(death.reason, format!("{label} {apparent}"));
+        assert_eq!(death.source_name.as_ref(), Some(&source.name));
+        if hallucinating {
+            if kind == "attack" {
+                assert!(run.log[log_start..].iter().any(|line| line.contains(&apparent)));
+            }
+            assert!(!run.log[log_start..].iter().any(|line| line.contains(&source.name)));
+        }
+        let expected = format!("{label} {}", source.name);
+        let summary = summarize_run(&run);
+        assert_eq!(summary.death_reason.as_deref(), Some(expected.as_str()));
+
+        let reloaded = storage::deserialize(&storage::serialize(&run).unwrap()).unwrap();
+        assert_eq!(summarize_run(&reloaded), summary);
+        let (archive, added) = archive_run_record(&Profile::default(), &reloaded, false, None).unwrap();
+        assert!(added);
+        let restored = parse_profile(Some(&serde_json::to_string(&archive).unwrap())).unwrap();
+        assert_eq!(restored.run_archives[0].summary.death_reason, Some(expected));
+    }
+}
+
+#[test]
+fn terminal_death_preserves_a_source_less_fall_during_hallucination() {
+    let mut run: Run =
+        serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+    run.simulation_revision = 52.0.into();
+    run.player.conditions.insert("hallucinating".into(), 20.);
+    let player = run.player.id;
+    corpse_core::engine::damage_environment(&mut run, player, 500., None, "fall", true).unwrap();
+    assert_eq!(run.status, "dead");
+    assert_eq!(summarize_run(&run).death_reason.as_deref(), Some("A fall"));
+}
+
+#[test]
 fn profile_validates_optional_ending() {
     let fixture: serde_json::Value =
         serde_json::from_str(include_str!("../../../fixtures/profile-v48.json")).unwrap();

@@ -69,6 +69,24 @@ fn count(n: f64) -> bool {
 fn valid_id(s: &str) -> bool {
     !s.is_empty() && s.encode_utf16().count() <= 200 && !s.chars().any(|c| (c as u32) < 32)
 }
+/// The recorded cause is perceptual narration; terminal screens disclose
+/// stable source identity without changing in-run messages or replay state.
+fn terminal_death_reason(death: &crate::RunDeath) -> std::borrow::Cow<'_, str> {
+    let reason = death.reason.as_str();
+    let Some(name) = death.source_name.as_ref().filter(|name| !name.is_empty()) else {
+        return reason.into();
+    };
+    if let Some(apparent) = reason.strip_prefix("Killed by ") {
+        if apparent != name {
+            return format!("Killed by {name}").into();
+        }
+    } else if let Some((cause, apparent)) = reason.split_once(" from ") {
+        if apparent != name {
+            return format!("{cause} from {name}").into();
+        }
+    }
+    reason.into()
+}
 /// Detached read model, O(K log K) comparisons/O(K) memory. JS lexical order is UTF-16 order.
 pub fn summarize_run(run: &Run) -> RunSummary {
     let stats = run.run_stats.as_ref();
@@ -96,10 +114,10 @@ pub fn summarize_run(run: &Run) -> RunSummary {
         depth: crate::fast_mode::display_depth(run,death.map_or(run.depth, |d| d.depth)),
         tick: death.map_or(run.tick, |d| d.tick),
         death_reason: if run.status == "dead" {
-            let reason = death.map_or("Cause not recorded", |d| d.reason.as_str());
+            let reason = death.map_or_else(|| "Cause not recorded".into(), terminal_death_reason);
             Some(if crate::apollyon::has_pearl(run) {
                 format!("{reason} · Died with the pearl")
-            } else { reason.into() })
+            } else { reason.into_owned() })
         } else {
             None
         },
