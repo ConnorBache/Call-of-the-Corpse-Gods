@@ -3647,6 +3647,9 @@ pub fn ground_destination(
     best.ok_or_else(|| EngineError("full-floor placement overflow".into()))
 }
 fn drop_carried_on_death(r:&mut Run,a:&Actor,carried:Option<&[Item]>)->Result<(),EngineError> {
+    if crate::monster_inventor::heart_only_drop(r, a) {
+        return Ok(());
+    }
     if let Some(items) = carried {
         for item in items {
             crate::item_placement::place_ground_item(

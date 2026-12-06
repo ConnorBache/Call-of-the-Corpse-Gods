@@ -202,3 +202,41 @@ fn past_dream_disable_button_uses_painted_hitbox_and_is_disabled_without_anchor(
     a.id="numo-revert".into();
     assert!(Layout::resolve(&p,&a,anchor).disable_button().is_none());
 }
+
+#[test]
+fn futuresight_numbered_strip_and_full_card_render() {
+    use crate::ability_ui::CustomIndicator;
+    use corpse_core::future_floor::ID;
+    let mut run=corpse_core::startup::create_avatar_run_rooms_first_native("futuresight-numbered-62").unwrap();
+    run.player.abilities=["morae-fortune-teller",ID,"morae-all-seeing-eyes","shrail-execute","etill-riptide","ursa-sleep-walk"]
+        .into_iter().map(str::to_owned).collect();
+    run.offers.clear();
+    let mut view=crate::observe::observe(&run);
+    for (width,height) in [(1920,1080),(1280,720),(960,1200)] {
+        let mut p=Painter::new();
+        p.try_resize(width,height).unwrap();
+        p.set_responsive_canvas(true);
+        for (depth,spent) in [(1,false),(2,false),(17,true),(40,false)] {
+            // Stage only the projected HUD. The backdrop is a native generated floor.
+            view.depth=depth as f64;
+            let mask=(1<<1)|(1<<4)|(1<<8)|(1<<11)|if spent {1<<(depth-1)}else{0};
+            let a=view.abilities.iter_mut().find(|a|a.id==ID).unwrap();
+            a.active= !spent;
+            a.state=if spent {"Used on this floor"} else {"Ready"}.into();
+            a.indicator=Some(CustomIndicator::FutureFloors{used:mask,maximum:40,current:depth});
+            let a=a.clone();
+            p.game_at(&view,"",false,0.);
+            let i=view.abilities.iter().position(|a|a.id==ID).unwrap();
+            let row=p.game_ability_rect(i);
+            let anchor=DetailAnchor::Ability(row);
+            let layout=Layout::resolve(&p,&a,anchor);
+            assert!(!layout.scrolling);
+            assert_eq!(layout.tracker.map(|(_,n,c,_)|(n,c)),Some((40,depth)));
+            let b=p.ability_detail_damage(&a,anchor).unwrap();
+            assert!(b.bottom()<=height);
+            if width==1920 {capture(&format!("futuresight-floor-{depth}"),&p);}
+            p.ability_detail(&a,0,anchor);
+            if width==1920 && depth==17 { capture("futuresight-all-40", &p); }
+        }
+    }
+}

@@ -511,7 +511,9 @@ pub fn nightmare_extra_width(indicator: Option<crate::ability_ui::CustomIndicato
         (nightmare_box_width(count,2)+NIGHTMARE_COUNTER_GAP+nightmare_box_width(until,3)-48).max(0)
     }else{0}
 }
+pub const FUTURE_TRACKER_WIDTH:i32=86;
 pub fn divine_name_width(a:&crate::ability_ui::AbilityView,rail:i32)->i32 {
+    if matches!(a.indicator,Some(crate::ability_ui::CustomIndicator::FutureFloors{..})) {return rail-FUTURE_TRACKER_WIDTH-17;}
     let passive=a.mode.eq_ignore_ascii_case("passive");
     let ragelight=matches!(a.indicator,Some(crate::ability_ui::CustomIndicator::RagelightCost(_)));
     let reserve=a.reserve.is_some()&&(!passive||ragelight);

@@ -49,7 +49,7 @@ pub enum CustomIndicator {
     /// Raw cost bits retain equality for HUD damage tracking without truncating energy.
     RagelightCost(u64),
     Future(bool),
-    FutureFloors { used: u64, maximum: u32 },
+    FutureFloors { used: u64, maximum: u32, current: u32 },
     Blood { count: u64, progress: u64 },
     OverflowingSaves(u64),
 }
@@ -461,7 +461,7 @@ fn observe_with_forecast(r:&Run,id:&str,forecast:&corpse_core::abilities::Upkeep
         row.active=corpse_core::future_floor::active(r);
         row.mode="Active".into();
         row.cost.clear();
-        row.state.clear();
+        row.state=if row.active {"Ready"} else {"Used on this floor"}.into();
         row.reserve=None;
         let maximum=corpse_core::fast_mode::maximum_display_depth(r);
         let mut used=0u64;
@@ -471,7 +471,8 @@ fn observe_with_forecast(r:&Run,id:&str,forecast:&corpse_core::abilities::Upkeep
                 if (1..=maximum).contains(&floor) {used|=1 << (floor-1);}
             }
         }
-        row.indicator=Some(CustomIndicator::FutureFloors{used,maximum});
+        let current=corpse_core::fast_mode::display_depth(r,r.depth) as u32;
+        row.indicator=Some(CustomIndicator::FutureFloors{used,maximum,current});
     }
     row
 }

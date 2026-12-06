@@ -2946,3 +2946,17 @@ measured frame time.
 
 Birther births reuse the enemy's own current-turn sight result; they make
 no extra visibility query or RNG draw when the player is not detected.
+
+### Hemogoblin Inventor drops (R52 follow-up)
+At death, the Inventor's carried loot is skipped; ordinary corpse and heart
+placement still runs, including for an Inventor detached from a destroyed
+Mech. The guard is O(L) in the species/name length and O(1) extra space, with
+no floor traversal or RNG. It avoids the existing carried-item placement
+work. Spawn draws and assigned IDs remain unchanged for seed stability.
+The replay stores one O(1) command boundary; earlier commands retain the old
+drop behavior and existing items on the floor or in the pack are unaffected.
+
+The Futuresight rail paints up to 10 numbered cells and the detail panel up to
+40 cells (20 in the legacy compressed route). Both use the projected spent
+bitset and displayed depth only, O(N) cells per paint and O(1) transient
+storage per cell, with no simulation or RNG work.

@@ -55,21 +55,8 @@ pub fn paint(p:&mut Painter,value:CustomIndicator,x:i32,y:i32,width:i32) {
             p.border(x,y,30,21,[255,219,113]);
             centered(p,&count.to_string(),x,y+3,30,12,[30,23,13]);
         }
-        CustomIndicator::FutureFloors{used,maximum}=>{
-            let columns=if maximum>20 && width>=240 {20} else {10};
-            let cell=width/columns;
-            for floor in 1..=maximum as i32 {
-                let col=(floor-1)%columns;let row=(floor-1)/columns;
-                let bx=x+col*cell;let by=y+row*15;
-                centered(p,&floor.to_string(),bx,by,cell,8,INK);
-                if used&(1 << (floor-1))!=0 {
-                    // Deliberate X over the number, not a replacement glyph.
-                    for step in 0..10 {
-                        p.rect(bx+(cell-10)/2+step,by+step,1,1,[243,108,255]);
-                        p.rect(bx+(cell-10)/2+9-step,by+step,1,1,[243,108,255]);
-                    }
-                }
-            }
+        CustomIndicator::FutureFloors{used,maximum,current}=>{
+            paint_full_future(p,used,maximum,current,crate::modal_ui::Rect(x,y,width,0));
         }
         CustomIndicator::Future(ready)=>{
             p.border(x,y,23,23,[174,142,241]);
@@ -117,14 +104,8 @@ pub fn paint_compact(p:&mut Painter,value:CustomIndicator,r:crate::modal_ui::Rec
         CustomIndicator::Reactions(n)=>(n.to_string(),[77,65,33],[255,219,113]),
         CustomIndicator::Rescue(ready)|CustomIndicator::Future(ready)=>(if ready{"Ready"}else{"Spent"}.into(),[40,64,105],[126,171,255]),
         CustomIndicator::RagelightCost(bits)=>(ragelight_label(bits),RAGELIGHT_FILL,RAGELIGHT_OUTLINE),
-        CustomIndicator::FutureFloors{used,maximum}=>{
-            // Two rows for either route, including the last twenty Apollyon floors.
-            let columns=(maximum as i32+1)/2;
-            let dot=(w/columns-1).clamp(1,3);
-            for n in 0..maximum as i32 {
-                let ink=if used&(1<<n)==0{[160,121,231]}else{[66,49,85]};
-                p.rect(x+(n%columns)*w/columns,y+2+n/columns*6,dot,3,ink);
-            }
+        CustomIndicator::FutureFloors{used,maximum,current}=>{
+            paint_future_window(p,used,maximum,current,r);
             return;
         },
         CustomIndicator::OverflowingSaves(n)|CustomIndicator::Blood{count:n,..}=>{
@@ -143,6 +124,52 @@ pub fn paint_compact(p:&mut Painter,value:CustomIndicator,r:crate::modal_ui::Rec
     p.border(x,y,w,h,border);
     let text=p.fit_text_role(crate::typography_ui::Role::Primary,&text,w-4,9);
     centered(p,&text,x,y+1,w,9,INK);
+}
+
+/// Keep the current floor in slot three, without inventing depths past the exit.
+fn window_first(current:u32)->u32 { current.saturating_sub(2).max(1) }
+
+fn used_on(used:u64,floor:u32)->bool { used & (1u64 << (floor-1)) != 0 }
+
+fn floor_colors(used:bool,current:bool)->(crate::render::Rgb,crate::render::Rgb) {
+    match (used,current) {
+        (false,true) => ([242,205,121],[28,19,25]),
+        (true,true) => ([98,43,66],[255,190,168]),
+        (true,false) => ([53,35,63],[190,139,182]),
+        (false,false) => ([35,29,47],[216,199,237]),
+    }
+}
+
+pub(super) fn paint_future_window(p:&mut Painter,used:u64,maximum:u32,current:u32,r:crate::modal_ui::Rect) {
+    let crate::modal_ui::Rect(x,y,w,h)=r;
+    for i in 0..10 {
+        let floor=window_first(current)+i;
+        if floor>maximum { break; }
+        let i=i as i32;
+        let left=(i%5)*w/5;
+        let right=(i%5+1)*w/5;
+        let top=i/5*h/2;
+        let bottom=(i/5+1)*h/2;
+        let (fill,ink)=floor_colors(used_on(used,floor),floor==current);
+        p.rect(x+left,y+top,right-left-1,bottom-top-1,fill);
+        centered(p,&floor.to_string(),x+left,y+top-1,right-left-1,8,ink);
+    }
+}
+
+pub(super) const FUTURE_DETAIL_ROW:i32=22;
+pub(super) fn paint_full_future(p:&mut Painter,used:u64,maximum:u32,current:u32,r:crate::modal_ui::Rect) {
+    let crate::modal_ui::Rect(x,y,w,_)=r;
+    for floor in 1..=maximum {
+        let i=floor as i32-1;
+        let left=(i%10)*w/10;
+        let right=(i%10+1)*w/10;
+        let top=i/10*FUTURE_DETAIL_ROW;
+        let spent=used_on(used,floor);
+        let (fill,ink)=floor_colors(spent,floor==current);
+        p.rect(x+left,y+top,right-left-3,FUTURE_DETAIL_ROW-3,fill);
+        if spent {p.rect(x+left+4,y+top+15,(right-left-11).max(0),1,ink);}
+        centered(p,&floor.to_string(),x+left,y+top+1,right-left-3,13,ink);
+    }
 }
 
 #[cfg(test)]
@@ -291,6 +318,20 @@ mod floor_future_tests {
     use super::*;
     use corpse_core::{Run,future_floor};
     #[test]
+    fn rolling_window_keeps_the_current_floor_third_after_floor_two() {
+        assert_eq!((window_first(1),window_first(2)),(1,1));
+        for depth in 3..=40 {
+            assert_eq!(depth-window_first(depth),2);
+        }
+        let mut p=Painter::new();
+        let origin=crate::modal_ui::Rect(10,10,86,20);
+        paint_future_window(&mut p,1u64<<39,40,40,origin);
+        let pixel=|x:usize,y:usize| {let i=(y*p.width+x)*4;&p.pixels[i..i+3]};
+        assert_eq!(pixel(44,10),[98,43,66]); // 40 is in column three.
+        assert_ne!(pixel(62,10),[35,29,47]); // No phantom floor 41.
+    }
+
+    #[test]
     fn future_tracker_keeps_the_fortieth_floor() {
         let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
         r.simulation_revision=52.0.into();
@@ -300,7 +341,7 @@ mod floor_future_tests {
         r.apollyon_route_birth=true.into();
         r.future_floor=Some(future_floor::State{depth:r.depth,anchor:None,used_floors:vec![1.,40.]});
         let row=crate::ability_ui::observe(&r,future_floor::ID);
-        assert_eq!(row.indicator,Some(CustomIndicator::FutureFloors{used:1|(1<<39),maximum:40}));
+        assert_eq!(row.indicator,Some(CustomIndicator::FutureFloors{used:1|(1<<39),maximum:40,current:r.depth as u32}));
     }
 
     #[test]
@@ -313,7 +354,7 @@ mod floor_future_tests {
         let before=r.clone();let row=crate::ability_ui::observe(&r,future_floor::ID);
         assert!(row.active);assert_eq!(row.reserve,None);assert!(row.cost.is_empty());
         assert_eq!(row.description,crate::ability_ui::FUTURE_FLOOR_DESCRIPTION);
-        assert_eq!(row.indicator,Some(CustomIndicator::FutureFloors{used:(1<<2)|(1<<5)|(1<<7),maximum:20}));
+        assert_eq!(row.indicator,Some(CustomIndicator::FutureFloors{used:(1<<2)|(1<<5)|(1<<7),maximum:20,current:corpse_core::fast_mode::display_depth(&r,r.depth) as u32}));
         assert_eq!(r,before);
         for (width,height) in [(1920,1080),(1280,800),(960,1200)] {
             for spent in [false,true] {

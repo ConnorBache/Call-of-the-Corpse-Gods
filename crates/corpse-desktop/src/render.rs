@@ -2990,6 +2990,22 @@ impl Painter {
             if chosen {
                 crate::game_hud::paint_hover_focus(self,bounds);
             }
+            if let Some(crate::ability_ui::CustomIndicator::FutureFloors{used,maximum,current})=a.indicator {
+                let crate::modal_ui::Rect(x,y,w,h)=bounds;
+                let width=crate::game_hud::FUTURE_TRACKER_WIDTH;
+                let left=x+w-width-3;
+                let previous=self.clip;
+                self.clip=Some((x,y,w,h));
+                let label=crate::game_hud::fitted_name(self,name_role,&a.name,"",left-x-7,size);
+                self.text(&label,x+4,y+(h-18)/2,size,a.color);
+                let (status,ink)=if a.active {("Ready",[242,205,121])} else {("Used",[255,190,168])};
+                self.text(status,x+4,y+(h-18)/2+9,size,ink);
+                self.rect(x+4,y+h-1,w-8,1,[43,37,55]);
+                ability_indicator_ui::paint_future_window(self,used,maximum,current,
+                    crate::modal_ui::Rect(left,y+1,width,h-2));
+                self.clip=previous;
+                continue;
+            }
             let cogworks=a.id=="kative-cogworks";
             let ragelight=matches!(a.indicator,Some(crate::ability_ui::CustomIndicator::RagelightCost(_)));
             let passive=ragelight||(a.mode.eq_ignore_ascii_case("passive")&&!selecting);

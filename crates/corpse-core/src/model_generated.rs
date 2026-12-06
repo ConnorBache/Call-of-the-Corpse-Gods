@@ -1796,6 +1796,8 @@ pub struct Run {
     pub vent_dispersion_from: Field<usize>,
     #[serde(rename = "collapseLandingAndTeethFrom", default, skip_serializing_if = "Field::is_missing")]
     pub collapse_landing_and_teeth_from: Field<usize>,
+    #[serde(rename = "inventorHeartOnlyFrom", default, skip_serializing_if = "Field::is_missing")]
+    pub inventor_heart_only_from: Field<usize>,
     #[serde(rename = "visionBirthersFrom", default, skip_serializing_if = "Field::is_missing")]
     pub vision_birthers_from: Field<usize>,
     #[serde(rename = "combatPackRulesFrom", default, skip_serializing_if = "Field::is_missing")]

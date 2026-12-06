@@ -188,6 +188,12 @@ pub fn validate(run: &Run) -> Result<()> {
     {
         return Err(StorageError("Invalid collapse landing and teeth command boundary".into()));
     }
+    if !run.inventor_heart_only_from.is_missing()
+        && !(run.simulation_revision.value_or(29.) >= 52.
+            && matches!(run.inventor_heart_only_from, crate::Field::Value(n) if n <= run.replay.len()))
+    {
+        return Err(StorageError("Invalid Inventor loot command boundary".into()));
+    }
     if !run.vision_birthers_from.is_missing()
         && !(run.simulation_revision.value_or(29.) >= 52.
             && matches!(run.vision_birthers_from, crate::Field::Value(n) if n <= run.replay.len()))

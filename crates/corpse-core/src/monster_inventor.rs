@@ -4,6 +4,30 @@ use crate::{
     engine::{self, actor, actor_mut_trusted, condition},
     movement::{DIRECTIONS, Point},
 };
+/// Admit the new rule for play/Continue, leaving recorded commands untouched.
+pub fn admit_heart_only(r: &mut Run) -> bool {
+    if r.simulation_revision.value_or(29.) < 52. || !r.inventor_heart_only_from.is_missing() {
+        return false;
+    }
+    r.inventor_heart_only_from = r.replay.len().into();
+    true
+}
+
+pub(crate) fn apply_loot_replay_policy(r: &mut Run, from: &Field<usize>, cursor: usize) {
+    if from.as_ref() == Some(&cursor) {
+        r.inventor_heart_only_from = cursor.into();
+    } else if cursor == 0 {
+        r.inventor_heart_only_from = Field::Missing;
+    }
+}
+
+/// Stable species identity; suppress only the Inventor's carried loot.
+pub(crate) fn heart_only_drop(r: &Run, a: &Actor) -> bool {
+    r.inventor_heart_only_from.as_ref().is_some()
+        && (a.creature_kind.as_ref().is_some_and(|kind| kind == "hemogoblin-inventor")
+            || a.name.strip_prefix("Mercurial ").unwrap_or(&a.name) == "Hemogoblin Inventor")
+}
+
 fn living(a: &Actor) -> bool {
     !a.dead.value_or(false) && a.hp > 0.0
 }
@@ -595,5 +619,75 @@ mod tests {
             &before,
             &serde_json::to_value(&r).unwrap()
         ));
+    }
+}
+
+#[cfg(test)]
+mod loot_tests {
+    use super::*;
+    use crate::{replay::{ReplaySession, ReplayRecord}, temporal::Engine, Command, Item};
+
+    fn room(mounted: bool) -> (Run, f64) {
+        let mut r: Run = serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        r.simulation_revision = 52.0.into();
+        r.offers.clear();
+        r.player.abilities.clear();
+        r.player.active.clear();
+        r.player.conditions.clear();
+        r.ground_at_mut(r.depth).clear();
+        r.inventory.clear();
+        r.actors_at_mut(r.depth).clear();
+        r.player.x = 10.;
+        r.player.y = 10.;
+        let next = r.next_id;
+        let mut inventor = crate::population::create_actor_revision("hemogoblin-inventor", next, 11., 10., false, 52.).unwrap();
+        inventor.monster_state = crate::ActorMonsterState {
+            carried_items: vec![Item { id: next + 1., kind: "potion".into(), name: "Unidentified potion".into(),
+                effect: "healing".to_owned().into(), identified: false.into(), glyph: "!".into(), ..Default::default() }].into(),
+            ..Default::default()
+        }.into();
+        let target = if mounted {
+            let mut mech = crate::population::create_actor_revision("hemogoblin-mech", next + 2., 11., 10., false, 52.).unwrap();
+            mech.monster_state.get_or_insert_with(Default::default).pilot = Box::new(inventor).into();
+            mech
+        } else { inventor };
+        r.next_id += 3.;
+        let target_id = target.id;
+        r.actors_at_mut(r.depth).push(target);
+        (r, target_id)
+    }
+
+    #[test]
+    fn inventor_heart_only_after_adoption_with_or_without_mech() {
+        for mounted in [false, true] {
+            for current in [false, true] {
+                let (mut r, id) = room(mounted);
+                if current { assert!(admit_heart_only(&mut r)); }
+                crate::engine::actor_mut_trusted(&mut r, id).unwrap().hp = 0.;
+                crate::engine::unpreventable_death(&mut r, id, "fire").unwrap();
+                let ground = r.ground_at_mut(r.depth);
+                assert_eq!(ground.iter().filter(|g| g.item.kind == "heart").count(), 1, "{mounted} {current}");
+                assert_eq!(ground.iter().filter(|g| g.item.kind == "potion").count(), usize::from(!current), "{mounted} {current}");
+            }
+        }
+    }
+
+    #[test]
+    fn continued_inventor_rule_serializes_at_exact_command_boundary() {
+        let (r, _) = room(false);
+        let initial = r.clone();
+        let mut e = Engine::new_for_replay(r).unwrap();
+        e.dispatch(&Command::Wait).unwrap();
+        let mut e = Engine::load(&e.save().unwrap()).unwrap();
+        assert_eq!(e.run.inventor_heart_only_from, Field::Value(1));
+        e.dispatch(&Command::Wait).unwrap();
+        let record = ReplayRecord::from_run(&e.run);
+        let mut replay = ReplaySession::from_initial(initial, record).unwrap();
+        assert!(replay.engine.run.inventor_heart_only_from.is_missing());
+        assert!(replay.step().unwrap());
+        assert_eq!(replay.engine.run.inventor_heart_only_from, Field::Value(1));
+        assert!(replay.step().unwrap());
+        replay.restart().unwrap();
+        assert!(replay.engine.run.inventor_heart_only_from.is_missing());
     }
 }

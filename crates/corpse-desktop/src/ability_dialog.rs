@@ -1,22 +1,26 @@
 //! Content-sized, observation-only ability details beside the divine-ability rail.
 use super::{damage, Painter, Rgb, DIALOG_SCALE, INK, MUTED};
-use crate::{modal_ui::{Rect,DetailAnchor},ability_ui::AbilityView, typography_ui::{Role, RoleStyle}};
+use crate::{modal_ui::{Rect,DetailAnchor},ability_ui::{AbilityView,CustomIndicator}, typography_ui::{Role, RoleStyle}};
 
 const PAD: i32 = 18;
 const FOOTER: i32 = 22;
 const DISABLE_SPACE: i32 = 38;
+const TRACKER_LEGEND:i32=21;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(crate) enum Click { Keep, Dismiss, DisablePastDream }
 struct Line { text: String, size: u16, color: Rgb, height: i32, gap: i32 }
-struct Layout { width: i32, height: i32, body_height: i32, lines: Vec<Line>, scrolling: bool, disable: Option<bool> }
+struct Layout { width: i32, height: i32, body_height: i32, lines: Vec<Line>, scrolling: bool, disable: Option<bool>, tracker: Option<(u64,u32,u32,i32)> }
 
 impl Layout {
     /// O(T²) worst-case measured wrapping / O(T) text storage, once per paint or
     /// damage query. T is detached ability prose, never world or history size.
     fn resolve(p: &Painter, a: &AbilityView, anchor: DetailAnchor) -> Self {
-        let status = [a.mode.as_str(), a.state.as_str()].into_iter()
-            .filter(|s| !s.trim().is_empty()).collect::<Vec<_>>().join(" · ");
+        let future=matches!(a.indicator,Some(CustomIndicator::FutureFloors{..}));
+        let status = if future { a.state.clone() } else {
+            [a.mode.as_str(), a.state.as_str()].into_iter()
+                .filter(|s| !s.trim().is_empty()).collect::<Vec<_>>().join(" · ")
+        };
         let coverage = if a.supported { "" } else { "Native execution coverage pending" };
         let sections = [(&*a.name, 21, a.color, 0), (status.as_str(), 14, MUTED, 6),
             (&*a.cost, 14, [36, 223, 255], 4), (&*a.description, 16, INK, 10),
@@ -25,7 +29,7 @@ impl Layout {
             p.widest_text_line(Role::Tooltips, s, *size) + if *size == 21 {28} else {0}).max().unwrap_or(1);
         let (width,height)=anchor.capacity(p);
         let available_width = (width as f64 / DIALOG_SCALE).floor() as i32;
-        let inner = natural.clamp(190,480).min((available_width - 2 * PAD).max(1));
+        let inner = natural.clamp(if future {278} else {190},480).min((available_width - 2 * PAD).max(1));
         let mut lines = vec![];
         for (text, size, color, gap) in sections {
             if text.trim().is_empty() { continue; }
@@ -39,10 +43,15 @@ impl Layout {
         let max_height = (height as f64 / DIALOG_SCALE).floor() as i32;
         let disable = (a.id == corpse_core::abilities::PAST_DREAM_ID).then_some(a.active);
         let button_space = if disable.is_some() { DISABLE_SPACE } else { 0 };
-        let height = (natural_height + 2 * PAD + FOOTER + button_space).min(max_height);
-        let body_height = (height - 2 * PAD - FOOTER - button_space).max(1);
+        let tracker = if let Some(CustomIndicator::FutureFloors{used,maximum,current})=a.indicator {
+            let space=TRACKER_LEGEND+maximum.div_ceil(10) as i32*super::ability_indicator_ui::FUTURE_DETAIL_ROW;
+            Some((used,maximum,current,space))
+        } else {None};
+        let tracker_space=tracker.map_or(0,|(_,_,_,space)|space);
+        let height = (natural_height + 2 * PAD + FOOTER + button_space + tracker_space).min(max_height);
+        let body_height = (height - 2 * PAD - FOOTER - button_space - tracker_space).max(1);
         let scrolling = natural_height > body_height;
-        Self { width: inner + 2 * PAD, height, body_height, lines, scrolling, disable }
+        Self { width: inner + 2 * PAD, height, body_height, lines, scrolling, disable, tracker }
     }
     fn disable_button(&self)->Option<(Rect,bool)> {
         self.disable.map(|enabled|(Rect(PAD,self.height-PAD-FOOTER-DISABLE_SPACE+2,
@@ -92,6 +101,13 @@ pub(super) fn paint(p: &mut Painter, a: &AbilityView, offset: usize, anchor: Det
         p.text_role(Role::Tooltips, &line.text, PAD, y, line.size, line.color);
         y += line.height;
         last = i + 1;
+    }
+    if let Some((used,maximum,current,space))=layout.tracker {
+        let ty=PAD+layout.body_height;
+        p.clip=Some((PAD,ty,layout.width-2*PAD,space));
+        p.text_role(Role::Tooltips,"Highlight: current · Underline: used",PAD,ty+2,12,MUTED);
+        super::ability_indicator_ui::paint_full_future(p,used,maximum,current,
+            Rect(PAD,ty+TRACKER_LEGEND,layout.width-2*PAD,space-TRACKER_LEGEND));
     }
     p.clip = Some((PAD, layout.height - PAD - FOOTER, layout.width - 2 * PAD, FOOTER + PAD - 1));
     p.close_hint(PAD,layout.height-PAD-12);
