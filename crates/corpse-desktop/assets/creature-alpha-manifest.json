@@ -208,18 +208,18 @@
     {
       "candidate_review_status": "accepted",
       "candidate_sha256": null,
-      "height": 184,
+      "height": 576,
       "id": "eel",
       "legacy_rgba_sha256": null,
       "legacy_webp_sha256": null,
       "manual_queue_reasons": [],
       "original_path": "crates/corpse-desktop/assets/creatures/eel.png",
-      "reason": "Procedural Eel silhouette with authored transparent background.",
+      "reason": "Bestiary pixel-art illustration with preserved transparent background.",
       "runtime_path": "crates/corpse-desktop/assets/creatures-rgba/eel.png",
-      "runtime_sha256": "dd99b1ac4f3f0f768eed88132f29c643ebc54a468df1d2a4f0888c1714dab12b",
-      "source_sha256": "dd99b1ac4f3f0f768eed88132f29c643ebc54a468df1d2a4f0888c1714dab12b",
+      "runtime_sha256": "89188c5321ddb52737c9fd418abcb945978e78bd1bf2c055af0500fe53a9a995",
+      "source_sha256": "89188c5321ddb52737c9fd418abcb945978e78bd1bf2c055af0500fe53a9a995",
       "status": "authored-alpha-preserved",
-      "width": 270
+      "width": 960
     },
     {
       "candidate_review_status": "not-reviewed",
@@ -1129,18 +1129,18 @@
     {
       "candidate_review_status": "accepted",
       "candidate_sha256": null,
-      "height": 174,
+      "height": 480,
       "id": "shark",
       "legacy_rgba_sha256": null,
       "legacy_webp_sha256": null,
       "manual_queue_reasons": [],
       "original_path": "crates/corpse-desktop/assets/creatures/shark.png",
-      "reason": "Procedural Shark silhouette with authored transparent background.",
+      "reason": "Bestiary pixel-art illustration with preserved transparent background.",
       "runtime_path": "crates/corpse-desktop/assets/creatures-rgba/shark.png",
-      "runtime_sha256": "da277b9edc6d3911678458a683e28bf57c34e9546934a704eb77bcf9a81032a5",
-      "source_sha256": "da277b9edc6d3911678458a683e28bf57c34e9546934a704eb77bcf9a81032a5",
+      "runtime_sha256": "367aa524fc4cc5c59cf902688364e7dd319eb6c7d11e09d72e9793b3f647a42b",
+      "source_sha256": "367aa524fc4cc5c59cf902688364e7dd319eb6c7d11e09d72e9793b3f647a42b",
       "status": "authored-alpha-preserved",
-      "width": 296
+      "width": 960
     },
     {
       "candidate_review_status": "not-reviewed",

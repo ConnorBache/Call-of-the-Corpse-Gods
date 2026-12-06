@@ -253,10 +253,18 @@ pub fn paint_nav(p:&mut Painter,t:Tracks) {
         let active=p.toolbar_focus==Some(id);
         p.rect(r.0,r.1,r.2,r.3,if active {[47,40,63]} else {[24,21,35]});
         p.border(r.0,r.1,r.2,r.3,if active {GOLD} else {[67,59,78]});
-        let text=if id==7&&p.bestiary_unread {"Bestiary !"} else {name};
+        let unread=id==7 && p.bestiary_unread;
         let size=p.ui_font_size(11);
-        let len=p.measure_text_role(crate::typography_ui::Role::Primary,text,size).ceil() as i32;
-        p.text(text,r.0+(r.2-len)/2,r.1+(r.3-i32::from(size))/2,size,if active {GOLD}else{INK});
+        let role=crate::typography_ui::Role::Primary;
+        let label=if unread {"Bestiary !"} else {name};
+        let len=p.measure_text_role(role,label,size).ceil() as i32;
+        let x=r.0+(r.2-len)/2;
+        let y=r.1+(r.3-i32::from(size))/2;
+        p.text(name,x,y,size,if active {GOLD}else{INK});
+        if unread {
+            let marker_x=x+p.measure_text_role(role,"Bestiary ",size).round() as i32;
+            p.text("!",marker_x,y,size,YELLOW);
+        }
     }
 }
 /// Record a display class, not gameplay state. Untimed next-action effects
@@ -613,6 +621,21 @@ pub fn magick_nova_layout(p:&Painter,v:&View)->Option<(f64,Rect)> {
 mod tests {
     use super::*;
     use corpse_core::Field;
+    #[test]
+    fn bestiary_unread_badge_is_yellow_with_or_without_focus() {
+        for focus in [None,Some(7)] {
+            let mut p=Painter::new();
+            let tracks=Tracks::resolve(&p);
+            p.toolbar_focus=focus;
+            for unread in [false,true,false] {
+                p.bestiary_unread=unread;
+                paint_nav(&mut p,tracks);
+                let yellow=p.pixels.chunks_exact(4)
+                    .filter(|c| c[0]>245 && c[1]>208 && (55..90).contains(&c[2])).count();
+                assert_eq!(yellow>0,unread,"focus={focus:?}");
+            }
+        }
+    }
     #[test]
     fn magick_nova_paints_the_upgraded_amulets_own_number() {
         use corpse_core::revision50_amulet_effects::{make_amulet,Effect};
