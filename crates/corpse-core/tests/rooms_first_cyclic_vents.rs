@@ -10,12 +10,15 @@ fn generated_vents_keep_their_clock_after_reload_and_exclude_flammable() -> Resu
         let record=ReplayRecord::from_run(&run);
         let mut old_record=record.clone();
         old_record.rooms_first_cyclic_vents_birth=Field::Missing;
+        old_record.vent_dispersion_from=Field::Missing;
         let session=ReplaySession::create(old_record,true).map_err(|e|e.to_string())?;
         let old=session.engine.canonical_run().map_err(|e|e.to_string())?;
         let current=ReplaySession::create(record,true).map_err(|e|e.to_string())?;
         let replay=current.engine.canonical_run().map_err(|e|e.to_string())?;
         assert_eq!(run.floors,replay.floors);
         let old_floor=old.floor().unwrap();
+        // This section exercises the archived fixed-footprint clock.
+        run.vent_dispersion_from=Field::Missing;
         let f=run.floor_mut().unwrap();
         assert_eq!(f.tiles,old_floor.tiles);
         let legacy=old_floor.vents.as_ref().unwrap();
