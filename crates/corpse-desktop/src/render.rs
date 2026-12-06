@@ -2756,6 +2756,11 @@ impl Painter {
                 }
                 cell_bg = crate::observe::rooms_appearance::animated_ink(cell_bg, palette, 1, *phase, now);
             }
+            // Grade decorative ink once as it is painted. Retained frames keep the
+            // original detached values and never desaturate them cumulatively.
+            let decoration = |ink| if native_contrast && !v.dreamwalking {
+                remembered_decoration(cell, ink)
+            } else {ink};
             self.rect(x, y, cw, ch, cell_bg);
             if let Some((color, alpha)) = cell.background_overlay {
                 let inset_x = (cw as f64 / 15.).round().max(1.) as i32;
@@ -2765,7 +2770,7 @@ impl Painter {
                     y + inset_y,
                     (cw - 2 * inset_x).max(1),
                     (ch - 2 * inset_y).max(1),
-                    crate::color::composite(cell_bg, color, alpha),
+                    crate::color::composite(cell_bg, decoration(color), alpha),
                 );
             }
             let point = (cell.x, cell.y);
@@ -2782,11 +2787,12 @@ impl Painter {
             }
             for (direction, edge) in cell.edges.iter().enumerate() {
                 if let Some(c) = edge {
+                    let c=decoration(*c);
                     match direction {
-                        0 => self.rect(x + cw - 1, y, 1, ch, *c),
-                        1 => self.rect(x, y + ch - 1, cw, 1, *c),
-                        2 => self.rect(x, y, 1, ch, *c),
-                        _ => self.rect(x, y, cw, 1, *c),
+                        0 => self.rect(x + cw - 1, y, 1, ch, c),
+                        1 => self.rect(x, y + ch - 1, cw, 1, c),
+                        2 => self.rect(x, y, 1, ch, c),
+                        _ => self.rect(x, y, cw, 1, c),
                     }
                 }
             }
@@ -2801,7 +2807,7 @@ impl Painter {
                     y,
                     cw,
                     ch,
-                    crate::color::composite(cell_bg, *color, *opacity),
+                    crate::color::composite(cell_bg, decoration(*color), *opacity),
                 );
             }
             if let Some(direction) = cell.timeweave {
@@ -3679,18 +3685,25 @@ pub(crate) fn readable_cell_colors(cell: &Cell) -> (Rgb, Rgb) {
         let contrast = if cell.label == "wall" { 2.5 } else if cell.label == "floor" { 1.7 } else { 2.1 };
         (crate::color::distinguish(cell.fg, cell.bg, contrast), cell.bg)
     } else {
-        let gray = |c: Rgb, saturation: f64| {
-            let luma = c[0] as f64 * 0.2126 + c[1] as f64 * 0.7152 + c[2] as f64 * 0.0722;
-            c.map(|v| (luma + (v as f64 - luma) * saturation).round().clamp(0., 255.) as u8)
-        };
+        // Remembered terrain already has a gray, half-brightness grade. Keep
+        // its remaining hue and raise only low-contrast ink/substrate neutrally.
         let wall = cell.label == "wall";
-        let bg = gray(cell.bg, 0.).map(|v| v.max(if wall { 13 } else { 7 }));
-        let fg = gray(cell.fg, 0.);
-        let floor: u8 = if wall { 70 } else if cell.label == "floor" { 54 } else { 64 };
-        let peak = *fg.iter().max().unwrap_or(&0);
-        let lift = floor.saturating_sub(peak);
-        (fg.map(|v| v.saturating_add(lift)), bg)
+        let lift_to = |rgb: Rgb, minimum: u8| {
+            let gray=(0.2126*f64::from(rgb[0])+0.7152*f64::from(rgb[1])+0.0722*f64::from(rgb[2])).round() as u8;
+            let lift=minimum.saturating_sub(gray);
+            rgb.map(|v| v.saturating_add(lift))
+        };
+        let ink=if wall {70} else if cell.label == "floor" {54} else {64};
+        (lift_to(cell.fg,ink), lift_to(cell.bg,if wall {13} else {7}))
     }
+}
+
+/// Detached overlay ink may bypass the terrain's memory grade: use the same
+/// dimmed, partially gray palette without changing current or sensed entities.
+pub(crate) fn remembered_decoration(cell:&Cell,ink:Rgb)->Rgb {
+    if !cell.current && cell.entity_ink.is_none_or(|entity|entity.remembered) {
+        crate::color::memory(ink)
+    } else {ink}
 }
 
 #[cfg(test)]
@@ -3736,9 +3749,9 @@ mod gameplay_hierarchy_tests {
         let (wall_fg, wall_bg) = readable_cell_colors(&wall);
         let (floor_fg, _) = readable_cell_colors(&floor);
         let (water_fg, _) = readable_cell_colors(&water);
-        assert!(wall_fg[0] >= 70 && floor_fg[0] >= 54);
+        assert!(wall_fg.iter().copied().max().unwrap() >= 70 && floor_fg.iter().copied().max().unwrap() >= 54);
         assert!(wall_fg[0] > floor_fg[0]);
-        assert_eq!(water_fg[2],water_fg[0]);
+        assert!(water_fg[2]>water_fg[1] && water_fg[1]>water_fg[0]);
         assert!(crate::color::contrast(wall_fg, wall_bg) > 2.);
         assert_eq!(readable_cell_colors(&Cell::default()), ([0; 3], [0; 3]));
         // No clock/neighbor/current world state enters the remembered transform.

@@ -264,14 +264,18 @@ fn chasm_uses_static_brogue_ink_on_black_and_memory_has_no_live_updates() {
 }
 
 #[test]
-fn remembered_decorations_are_neutral_and_chasm_custom_grading_survives() {
+fn remembered_decorations_keep_muted_hue_and_chasm_custom_grading_survives() {
     let profile=Profile::default();
     let mut cell=crate::render::Cell{label:"water".into(),fg:[25,40,60],bg:[2,2,3],
         edges:[Some([25,40,60]),None,None,None],underlays:vec![("~".into(),[25,40,60],0.4)],
         background_overlay:Some(([30,80,100],0.2)),..Default::default()};
     crate::illumination_ui::finish_cell(&mut cell,crate::color::Light::ambient(-100.),&profile);
     for color in [cell.edges[0].unwrap(),cell.underlays[0].1,cell.background_overlay.unwrap().0] {
-        assert_eq!(color[0],color[1]);assert_eq!(color[1],color[2]);
+        let ink=crate::render::remembered_decoration(&cell,color);
+        assert!(ink[2]>ink[0],"retain blue hue: {color:?} -> {ink:?}");
+        assert!(ink[2]<color[2] && ink[2]-ink[0]<color[2]-color[0],"both dim and gray");
+        let mut visible=cell.clone();visible.current=true;
+        assert_eq!(crate::render::remembered_decoration(&visible,color),color);
     }
     let original=cell.clone();crate::illumination_ui::finish_cell(&mut cell,crate::color::Light::ambient(100.),&profile);assert_eq!(cell,original);
     let run=room(0.,"chasm",false);
@@ -312,5 +316,69 @@ fn approved_status_tint_transitions_match_full_retained_and_tiled_rendering() {
         plan.paint_base(&mut tiled,&view,"",0.);tiled.tile_clip_enabled=false;plan.clear_frame();full.game_at(&view,"",false,0.);
         assert_eq!(cached.pixels,full.pixels);assert_eq!(tiled.pixels,full.pixels);
         assert_eq!(serde_json::to_vec(&run).unwrap(),frozen);previous=Some(view);
+    }
+}
+
+#[test]
+fn remembered_terrain_native_screenshot_pair() {
+    let Ok(dir)=std::env::var("CORPSE_MEMORY_REVIEW") else {return;};
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut run=corpse_core::startup::create_avatar_run_rooms_first_native("62").unwrap();
+    for depth in [7,19] {
+        corpse_core::startup::ensure_floors(&mut run,depth).unwrap();
+        run.depth=f64::from(depth);
+        run.player.conditions.clear();
+        run.player.abilities.clear();
+        run.player.active.clear();
+        run.player.stats.perception=0.;
+        run.offers.clear();
+        let f=run.floor().unwrap();
+        let w=f.width();
+        let tiles=f.tiles.clone();
+        let materials=f.rooms_first_terrain.as_ref().cloned().unwrap_or_default();
+        let small_viewpoints:Vec<_>=tiles.iter().enumerate()
+            .filter(|(i,t)|matches!(t.as_str(),"floor"|"grass"|"shallow-water") && i%7==0)
+            .map(|(i,_)|i).collect();
+        let mut explored=vec![false;tiles.len()];
+        let mut best=None;
+        for at in small_viewpoints {
+            run.player.x=(at%w) as f64;
+            run.player.y=(at/w) as f64;
+            let visible=corpse_core::vision::terrain_visibility(&run);
+            let mut n=0;
+            let mut color=0;
+            for (i,&sight) in visible.iter().enumerate() {
+                if !sight {continue;}
+                explored[i]=true;
+                if matches!(tiles[i].as_str(),"wall"|"tree") {continue;}
+                n+=1;
+                if matches!(tiles[i].as_str(),"grass"|"water"|"shallow-water"|"lava"|"acid"|"teeth"|"brush")
+                    || materials.get(i).is_some_and(|s|matches!(s.as_str(),"honeycomb"|"flesh"|"contorted flesh"|"sand"|"snow"|"Extradimensional Space")) {color+=1;}
+            }
+            if n>=28 {
+                let score=4*color+n;
+                if best.as_ref().is_none_or(|(old,_)|score>*old) {best=Some((score,at));}
+            }
+        }
+        let (_,at)=best.expect("a natural viewpoint with open terrain");
+        run.player.x=(at%w) as f64;
+        run.player.y=(at/w) as f64;
+        let f=run.floor_mut().unwrap();
+        f.seen=explored;
+        f.remembered_tiles=tiles.into();
+        let before=serde_json::to_vec(&run).unwrap();
+        let view=crate::observe::observe(&run);
+        assert!(view.cells.iter().take(view.terrain_count).filter(|c|c.current).count()>20);
+        assert!(view.cells.iter().take(view.terrain_count).filter(|c|!c.current).count()>100);
+        let mut painter=Painter::new();
+        painter.resize(1920,1080);
+        painter.set_responsive_canvas(true);
+        painter.game_at(&view,"",false,0.);
+        let path=format!("{dir}/floor-{depth}.png");
+        let mut encoder=png::Encoder::new(std::fs::File::create(path).unwrap(),1920,1080);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.write_header().unwrap().write_image_data(&painter.pixels).unwrap();
+        assert_eq!(serde_json::to_vec(&run).unwrap(),before);
     }
 }

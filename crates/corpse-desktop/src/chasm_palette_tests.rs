@@ -306,7 +306,7 @@ fn remembered_chasm_exemption_preserves_entities_fire_other_terrain_and_custom_p
     for (label, floor) in [("floor", 54), ("wall", 70), ("water", 64), ("pit", 64)] {
         let mut cell = base.clone(); cell.label = label.into();
         let (fg, bg) = crate::render::readable_cell_colors(&cell);
-        assert_eq!(fg, [floor;3], "{label}: memory readability unchanged");
+        assert_eq!(fg, [floor,floor,floor+5], "{label}: memory lift preserves the remaining blue tint");
         assert_eq!(bg, [if label == "wall" {13} else {7};3]);
     }
     let run = remembered_room(100.);

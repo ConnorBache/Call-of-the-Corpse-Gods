@@ -10,14 +10,6 @@ pub fn finish_cells(cells: &mut [Cell], lights: &[Light], width: usize, profile:
     }
 }
 pub fn finish_cell(cell: &mut Cell, light: Light, profile: &Profile) {
-    if !cell.current && cell.entity_ink.is_none_or(|ink|ink.remembered)
-        && profile.is_default("fog") && profile.is_default("global") {
-        // Neutralize detached remembered decoration too, not just the main glyph.
-        // Idempotent: material rebuilds may pass an already-neutral channel again.
-        for color in cell.edges.iter_mut().flatten() {*color=memory_gray(*color);}
-        for (_,color,_) in &mut cell.underlays {*color=memory_gray(*color);}
-        if let Some((color,_))=&mut cell.background_overlay {*color=memory_gray(*color);}
-    }
     let visible = cell.direct || cell.entity_ink.is_some_and(|ink| !ink.telepathic && !ink.remembered);
     let Some(display) = light.display.filter(|_| visible || cell.entity_ink.is_some()) else { return; };
     if cell.display_light.is_some() { return; }
@@ -118,11 +110,6 @@ pub fn screen_tint(view: &crate::render::View) -> Option<Rgb> {
 /// Default unexplored terrain is genuinely black; explicit palette edits remain honored.
 pub fn unexplored(profile:&Profile)->Rgb {
     if profile.is_default("fog.unexplored") {[0;3]} else {profile.rgb("fog.unexplored")}
-}
-
-fn memory_gray(color:Rgb)->Rgb {
-    let gray=(color[0]as f64*0.2126+color[1]as f64*0.7152+color[2]as f64*0.0722).round()as u8;
-    [gray;3]
 }
 
 #[cfg(test)]

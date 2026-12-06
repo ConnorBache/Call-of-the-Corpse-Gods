@@ -173,3 +173,9 @@ descent summary once per action, keeps one transient pause flag, and gives
 the fall panel priority over health and ending panels after animations.
 Admission and acknowledgment add O(1) work and memory; acknowledging the
 panel does not dispatch a second action. Landing damage remains in core.
+
+Remembered terrain preserves the hue left by its existing half-brightness gray
+grade. Readability floors lift RGB channels together. Decorative ink gets the
+same memory grade at paint time, not in a mutable cached color; O(1) per edge,
+underlay, or overlay, with unchanged cell iteration, world visibility and fog
+memory. Direct terrain, custom fog grading, and unknown terrain are unchanged.
