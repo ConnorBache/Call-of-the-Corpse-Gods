@@ -3689,12 +3689,17 @@ pub(crate) fn readable_cell_colors(cell: &Cell) -> (Rgb, Rgb) {
         // chroma around its existing gray without raising its brightness floor.
         let wall = cell.label == "wall";
         let ink = if wall {70} else if cell.label == "floor" {54} else {64};
-        (remembered_vibrancy(cell.fg, ink), remembered_vibrancy(cell.bg, if wall {13} else {7}))
+        (remembered_vibrancy(cell.fg, ink, MEMORY_INK),
+            remembered_vibrancy(cell.bg, if wall {13} else {7}, MEMORY_GROUND))
     }
 }
 
-/// Keep the grade's luminance while restoring about half the original hue.
-fn remembered_vibrancy(rgb: Rgb, minimum: u8) -> Rgb {
+const MEMORY_INK: f64 = 0.82;
+const MEMORY_GROUND: f64 = 0.70;
+
+/// Increase color separation, then darken the result. Backgrounds recede
+/// slightly further than glyphs so remembered terrain stays legible.
+fn remembered_vibrancy(rgb: Rgb, minimum: u8, brightness: f64) -> Rgb {
     let values = rgb.map(f64::from);
     let gray = 0.2126*values[0] + 0.7152*values[1] + 0.0722*values[2];
     let level = gray.max(f64::from(minimum));
@@ -3704,14 +3709,14 @@ fn remembered_vibrancy(rgb: Rgb, minimum: u8) -> Rgb {
         if channel > 0. { gain = gain.min((255.-level)/channel); }
         else if channel < 0. { gain = gain.min(level/-channel); }
     }
-    chroma.map(|c| (level+gain*c).round() as u8)
+    chroma.map(|c| ((level+gain*c)*brightness).round() as u8)
 }
 
 /// Detached overlay ink may bypass the terrain's memory grade: use the same
 /// dimmed, partially gray palette without changing current or sensed entities.
 pub(crate) fn remembered_decoration(cell:&Cell,ink:Rgb)->Rgb {
     if !cell.current && cell.entity_ink.is_none_or(|entity|entity.remembered) {
-        remembered_vibrancy(crate::color::memory(ink), 0)
+        remembered_vibrancy(crate::color::memory(ink), 0, MEMORY_INK)
     } else {ink}
 }
 
@@ -3751,15 +3756,15 @@ mod gameplay_hierarchy_tests {
         assert_eq!(ability_cost_text("1/1 reactions · 1 reaction/first attack", "PASSIVE"), "1/1 reactions · 1 reaction/first attack");
     }
     #[test]
-    fn remembered_vibrancy_increases_chroma_without_brightening() {
+    fn remembered_vibrancy_retains_stronger_chroma_at_lower_brightness() {
         let old = crate::color::memory([70, 180, 240]);
-        let new = remembered_vibrancy(old, 0);
+        let new = remembered_vibrancy(old, 0, MEMORY_INK);
         let luma = |rgb: Rgb| 0.2126*f64::from(rgb[0]) + 0.7152*f64::from(rgb[1]) + 0.0722*f64::from(rgb[2]);
-        assert!(new[2]-new[0] >= 2*(old[2]-old[0]));
-        assert!((luma(new)-luma(old)).abs() <= 0.5);
+        assert!(new[2]-new[0] > old[2]-old[0]);
+        assert!((luma(new)-MEMORY_INK*luma(old)).abs() <= 0.5);
         let current = Cell { label:"water".into(), current:true, fg:[70,180,240], bg:[10,40,90], ..Default::default() };
         assert_eq!(readable_cell_colors(&current).1,current.bg);
-        assert_eq!(remembered_vibrancy([0;3],0),[0;3]);
+        assert_eq!(remembered_vibrancy([0;3],0,MEMORY_GROUND),[0;3]);
     }
     #[test]
     fn memory_preserves_geometry_without_revealing_black_space() {
@@ -3769,10 +3774,10 @@ mod gameplay_hierarchy_tests {
         let (wall_fg, wall_bg) = readable_cell_colors(&wall);
         let (floor_fg, _) = readable_cell_colors(&floor);
         let (water_fg, _) = readable_cell_colors(&water);
-        assert!(wall_fg.iter().copied().max().unwrap() >= 70 && floor_fg.iter().copied().max().unwrap() >= 54);
+        assert!(wall_fg.iter().copied().max().unwrap() >= 57 && floor_fg.iter().copied().max().unwrap() >= 44);
         assert!(wall_fg[0] > floor_fg[0]);
         assert!(water_fg[2]>water_fg[1] && water_fg[1]>water_fg[0]);
-        assert!(crate::color::contrast(wall_fg, wall_bg) > 2.);
+        assert!(crate::color::contrast(wall_fg, wall_bg) > 1.68);
         assert_eq!(readable_cell_colors(&Cell::default()), ([0; 3], [0; 3]));
         // No clock/neighbor/current world state enters the remembered transform.
         let mut altered = wall.clone();

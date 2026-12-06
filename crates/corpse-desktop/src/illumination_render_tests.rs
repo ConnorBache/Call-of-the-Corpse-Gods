@@ -324,7 +324,8 @@ fn remembered_terrain_native_screenshot_pair() {
     let Ok(dir)=std::env::var("CORPSE_MEMORY_REVIEW") else {return;};
     std::fs::create_dir_all(&dir).unwrap();
     let mut run=corpse_core::startup::create_avatar_run_rooms_first_native("62").unwrap();
-    for depth in [7,19] {
+    let depths=std::env::var("CORPSE_MEMORY_DEPTHS").unwrap_or_else(|_|"7,19".into());
+    for depth in depths.split(',').map(|d|d.parse::<u32>().unwrap()) {
         corpse_core::startup::ensure_floors(&mut run,depth).unwrap();
         run.depth=f64::from(depth);
         run.player.conditions.clear();
@@ -336,6 +337,7 @@ fn remembered_terrain_native_screenshot_pair() {
         let w=f.width();
         let tiles=f.tiles.clone();
         let materials=f.rooms_first_terrain.as_ref().cloned().unwrap_or_default();
+        let finishes=f.rooms_first_materials.as_ref().cloned().unwrap_or_default();
         let small_viewpoints:Vec<_>=tiles.iter().enumerate()
             .filter(|(i,t)|matches!(t.as_str(),"floor"|"grass"|"shallow-water") && i%7==0)
             .map(|(i,_)|i).collect();
@@ -347,16 +349,19 @@ fn remembered_terrain_native_screenshot_pair() {
             let visible=corpse_core::vision::terrain_visibility(&run);
             let mut n=0;
             let mut color=0;
+            let mut palette=std::collections::HashSet::new();
             for (i,&sight) in visible.iter().enumerate() {
                 if !sight {continue;}
                 explored[i]=true;
                 if matches!(tiles[i].as_str(),"wall"|"tree") {continue;}
                 n+=1;
+                if let Some(finish)=finishes.get(i).and_then(Option::as_ref) {palette.insert(finish.as_str());}
+                if let Some(material)=materials.get(i) {palette.insert(material.as_str());}
                 if matches!(tiles[i].as_str(),"grass"|"water"|"shallow-water"|"lava"|"acid"|"teeth"|"brush")
                     || materials.get(i).is_some_and(|s|matches!(s.as_str(),"honeycomb"|"flesh"|"contorted flesh"|"sand"|"snow"|"Extradimensional Space")) {color+=1;}
             }
             if n>=28 {
-                let score=4*color+n;
+                let score=4*color+n+30*palette.len();
                 if best.as_ref().is_none_or(|(old,_)|score>*old) {best=Some((score,at));}
             }
         }
