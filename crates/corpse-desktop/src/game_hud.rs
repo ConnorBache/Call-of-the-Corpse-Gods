@@ -117,10 +117,10 @@ pub fn observe(run: &Run) -> PackHud {
     for bow in [true,false] {
         if !bow && corpse_core::revision50_inventory::enabled(run) {
             let count = run.inventory.iter().filter(|i| i.kind == "amulet")
-                .map(corpse_core::revision50_inventory::units).sum::<f64>();
-            let max = corpse_core::revision50_inventory::capacity(run).amulets;
+                .map(|i|corpse_core::revision50_inventory::units(i) as u32).sum::<u32>();
+            let max = corpse_core::revision50_inventory::capacity(run).amulets as u32;
             out.items.push(ItemAction {source:QuickSource::AmuletCount,
-                label:format!("{count:.0}/{max:.0} Amulets"),amulet:false,arrows:None,
+                label:format!("{count}/{max} Amulets"),amulet:false,arrows:None,
                 reserve:None,tier:None,hint:None});
         }
         for i in run.inventory.iter().filter(|i| corpse_core::projectiles::is_bow(i)==bow && is_quick_item(run,i)
