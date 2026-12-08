@@ -7,12 +7,14 @@ permissions:
 jobs:
   desktop:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     env:
       SDL_VIDEODRIVER: dummy
-      RUST_MIN_STACK: 16777216
-      CARGO_PROFILE_TEST_DEBUG: 0
+      RUST_MIN_STACK: "16777216"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libsdl2-dev
-      - run: cargo test --locked -p corpse-desktop context_detail::tests
-      - run: cargo test --locked -p corpse-desktop render::enemy_list::tests
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libsdl2-dev
+      - run: |
+          cargo test --locked -p corpse-desktop context_detail::tests
+          cargo test --locked -p corpse-desktop render::enemy_list::tests
