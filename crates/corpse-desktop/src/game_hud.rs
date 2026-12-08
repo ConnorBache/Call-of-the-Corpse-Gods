@@ -1226,7 +1226,7 @@ mod tests {
             "the walkthrough must show multiple visible heartless enemies");
         assert!(view.creatures.iter().any(|a|a.has_heart==Some(true)));
         assert!(view.ground_entities.iter().any(|row|row.name=="Flight Ring"));
-        assert!(view.ground_entities.iter().any(|row|row.name=="Lightning Amulet"));
+        assert!(view.ground_entities.iter().any(|row|row.name=="Tier 1 Lightning Amulet"));
         let coords=view.creatures.iter().filter_map(|a|view.cells.iter().find(|c|c.actor_id==Some(a.id)).map(|c|(a.name.clone(),c.x,c.y))).collect::<Vec<_>>();
         let mut keys=Vec::new();
         for (dx,dy,key) in [(1,0,"KP_6"),(-1,0,"KP_4"),(0,1,"KP_2"),(0,-1,"KP_8")] {

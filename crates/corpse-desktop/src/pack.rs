@@ -1843,6 +1843,21 @@ pub(crate) fn ground_name(run: &Run, i: &Item) -> String {
     jewelry_label(catalog_name.unwrap_or(&i.name).to_owned(), kind, true)
 }
 
+pub(crate) fn floor_panel_amulet_tier(run: &Run, i: &Item) -> Option<u8> {
+    use corpse_core::revision52_amulet_tiers as tiers;
+    if !tiers::enabled(run) || i.kind != "amulet" { return None; }
+    tiers::profile(run, i).map(|p| p.tier)
+}
+
+/// The floor rail is distinct from the tile inspector and carried-item names.
+pub(crate) fn floor_panel_name(run: &Run, i: &Item) -> String {
+    let name = ground_name(run, i);
+    match floor_panel_amulet_tier(run, i) {
+        Some(tier) => format!("Tier {tier} {name}"),
+        None => name,
+    }
+}
+
 pub(crate) fn ground_description(run: &Run, i: &Item) -> String {
     if jewelry_kind(i).is_some() {ground_name(run,i)}else{describe_item(run,i)}
 }

@@ -593,7 +593,7 @@ fn observe_palette(run: &Run, profile: &crate::appearance_profile::Profile, fles
                     let key=if g.item.kind=="potion"{format!("potion:{}",g.item.effect.as_ref().map(String::as_str).unwrap_or(""))}else{g.item.name.clone()};
                     let style=crate::entity_profile::resolve(profile,"items",&key,Some(&format!("kind:{}",g.item.kind)),&item_glyph(&g.item),item_color(&g.item.kind));
                     ground_entities.push(GroundEntity{hallucination:None,kind:GroundKind::Item,x:g.x as usize,y:g.y as usize,id:g.item.id.to_bits(),
-                        name:crate::pack::ground_name(run,&g.item),
+                        name:crate::pack::floor_panel_name(run,&g.item),
                         glyph:style.glyph,color:style.color,distance:distance(g.x as usize,g.y as usize)});
                 }
                 if observation.cells.get(i).is_some_and(|c| c.direct) && item_cells.insert(i) {

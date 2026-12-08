@@ -154,6 +154,12 @@ impl Detail {
         let g=r.ground.get(&r.depth.to_string())?.iter().find(|g|
             g.item.id.to_bits()==row.id && (g.x,g.y)==(row.x as f64,row.y as f64)
                 && crate::dream_ui::item_visible(&r,&g.item))?;
+        if pack::floor_panel_amulet_tier(&r,&g.item).is_some() {
+            let copy=pack::describe_item(&r,&g.item);
+            // The item's full name is already in the title; keep the effect and energy text.
+            let body=copy.split_once('\n').map_or(copy.as_str(),|(_,body)|body);
+            return Some(Self::text(pack::floor_panel_name(&r,&g.item),body.to_owned(),None));
+        }
         Some(Self::carried(&r,&g.item,false))
     }
     pub fn enemy(run:&Run,v:&View,index:usize)->Option<Self> {
@@ -241,6 +247,33 @@ mod tests {
 
     fn row(kind:GroundKind,id:f64,x:usize,y:usize)->GroundEntity {
         GroundEntity{hallucination:None,kind,x,y,id:id.to_bits(),name:"Floor item".into(),glyph:"!".into(),color:INK,distance:1.}
+    }
+    #[test]
+    fn floor_panel_shows_exact_amulet_tiers_in_rows_and_details() {
+        use corpse_core::revision50_amulet_effects::{make_amulet_for_revision,Effect};
+        let mut r=corpse_core::startup::create_avatar_run("02-03-09:right-click-tests").unwrap();
+        let (x,y,d)=(r.player.x,r.player.y,r.depth);
+        r.ground_at_mut(d).clear();
+        for (id,tier) in [(90_003.,1_u8),(90_004.,3_u8)] {
+            let mut item=make_amulet_for_revision(Effect::Firebolt,id,52.).unwrap();
+            if tier != 1 { item.amulet_tier=f64::from(tier).into(); }
+            assert_eq!(pack::ground_name(&r,&item),"Firebolt Amulet");
+            r.ground_at_mut(d).push(corpse_core::GroundItem{x,y,item,..Default::default()});
+        }
+        let v=crate::observe::observe(&r);
+        for (id,tier) in [(90_003_f64,1),(90_004_f64,3)] {
+            let row=v.ground_entities.iter().find(|row|row.kind==GroundKind::Item && row.id==id.to_bits()).unwrap();
+            let expected=format!("Tier {tier} Firebolt Amulet");
+            assert_eq!(row.name,expected);
+            let Detail::Text{title,copy,actions,..}=Detail::ground(&r,row).unwrap()
+                else {panic!("not an item detail");};
+            assert_eq!(title,expected);
+            assert!(!copy.contains("Firebolt Amulet"));
+            assert!(copy.contains("Amulet energy") && actions.is_none());
+            let hover=ground_hover(&r,row,None).unwrap().feature_hover.unwrap();
+            assert_eq!(hover.title,expected);
+            assert_eq!(hover.description,copy.trim());
+        }
     }
     #[test]
     fn ground_detail_uses_exact_clicked_item_without_revealing_potions() {
