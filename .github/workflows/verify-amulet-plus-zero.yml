@@ -1,0 +1,21 @@
+name: Verify base amulet labels
+on:
+  push:
+    branches: [test/amulet-plus-zero-20261208]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SDL_VIDEODRIVER: dummy
+      RUST_MIN_STACK: "16777216"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libsdl2-dev
+      - run: |
+          cargo test --locked -p corpse-desktop floor_panel_shows_exact_amulet_tiers_in_rows_and_details
+          cargo test --locked -p corpse-desktop mockup_tracks_and_shortcut_admission
+          cargo test --locked -p corpse-desktop magick_nova_paints_the_upgraded_amulets_own_number
