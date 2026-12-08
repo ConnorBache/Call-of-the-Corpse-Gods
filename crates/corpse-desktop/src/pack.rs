@@ -147,6 +147,7 @@ struct Stamp {
     revision: f64,
     category_summary: String,
     category_headers: Vec<String>,
+    amulets_on_rail: bool,
     run_id: Field<String>,
     seed: String,
     player: f64,
@@ -169,7 +170,8 @@ impl Stamp {
     fn observe(run: &Run) -> Self {
         let category_headers = category_headers(run);
         Self {
-            category_summary: category_headers.join(" · "),
+            category_summary: category_headers.iter().filter(|s|!s.is_empty()).cloned().collect::<Vec<_>>().join(" · "),
+            amulets_on_rail: corpse_core::loot_redesign::current(run),
             category_headers,
             revision: run.simulation_revision.value_or(29.),
             run_id: run.run_id.clone(),
@@ -245,6 +247,7 @@ pub struct PackView {
     focus_action: Option<usize>,
     quick_kind: Option<&'static str>,
     quick_order: Vec<f64>,
+    rail_amulet_ids: Vec<f64>,
 }
 /// Small owned UI descriptor; item groups and canonical Run are never cloned here.
 #[derive(Clone,Debug,PartialEq)]
@@ -290,6 +293,8 @@ fn heart_columns(previous:i32, [name,badge,stat]:[i32;3])->(i32,i32,i32) {
 }
 impl PackView {
     pub fn observe(run: &Run) -> Self {
+        let mut groups=display_groups(run);
+        let rail_amulet_ids=move_amulets_to_rail(run,&mut groups);
         Self {
             layout: PackLayout::resolve(
                 Profile::defaults(),
@@ -307,7 +312,8 @@ impl PackView {
             heart_metrics: [0,28,0],
             heart_column_x: 0,
             button_metrics: None,
-            groups: display_groups(run),
+            groups,
+            rail_amulet_ids,
             quick_kind: None,
             quick_order: Vec::new(),
             stamp: Stamp::observe(run),
@@ -462,6 +468,9 @@ impl PackView {
         if let Some(kind)=self.quick_kind {
             self.quick_order=self.groups.iter().flat_map(|g|g.items.iter().map(|i|i.id)).collect();
             self.groups.retain(|g|g.item.kind==kind);
+            self.rail_amulet_ids.clear();
+        } else {
+            self.rail_amulet_ids=move_amulets_to_rail(run,&mut self.groups);
         }
         self.slots = pack_limited_occupancy(run);
         self.capacity = pack_capacity(run);
@@ -493,6 +502,7 @@ impl PackView {
         self.groups
             .iter()
             .flat_map(|g| g.items.iter().map(|i| i.id))
+            .chain(self.rail_amulet_ids.iter().copied())
             .collect()
     }
     pub fn set_read_only(&mut self, read_only: bool) {
@@ -838,6 +848,7 @@ impl PackView {
         let mut group = 0;
         let mut sections = Vec::with_capacity(count);
         for section in 0..count {
+            if self.stamp.amulets_on_rail && section==1 && self.stamp.category_headers[section].is_empty() {continue;}
             sections.push((section, y));
             y += 24;
             while group < self.groups.len() && self.groups[group].section == section {
@@ -853,16 +864,18 @@ impl PackView {
                 (index,self.layout.list.1+index as i32*self.layout.row)).collect();
         }
         let sections = self.section_positions();
-        let mut offsets = vec![0; sections.len()];
+        let mut bases=[0;6];
+        for (section,y) in sections {bases[section]=y;}
+        let mut offsets=[0;6];
         self.groups.iter().enumerate().map(|(index, group)| {
-            let y = sections[group.section].1 + 24 + offsets[group.section];
+            let y = bases[group.section] + 24 + offsets[group.section];
             offsets[group.section] += self.layout.row;
             (index, y)
         }).collect()
     }
     fn list_max_scroll(&self) -> i32 {
         let height = if self.quick_kind.is_some(){self.layout.row*self.groups.len() as i32} else if self.stamp.revision >= 50. {
-            self.stamp.category_headers.len() as i32 * 24 + self.layout.row * self.groups.len() as i32
+            self.stamp.category_headers.iter().filter(|s|!s.is_empty()).count() as i32 * 24 + self.layout.row * self.groups.len() as i32
         } else {
             48 + self.layout.row * self.groups.len().max(20) as i32
         };
@@ -1517,6 +1530,18 @@ fn identity(run: &Run, i: &Item) -> Item {
         key.magic_nature = magic_nature(run, i).map_or(Field::Missing, |s| s.to_string().into());
     }
     key
+}
+fn lives_on_amulet_rail(run:&Run,item:&Item)->bool {
+    corpse_core::loot_redesign::current(run) && item.kind=="amulet" && crate::game_hud::is_quick_item(run,item)
+}
+fn move_amulets_to_rail(run:&Run,groups:&mut Vec<Group>)->Vec<f64> {
+    let mut ids=Vec::new();
+    groups.retain(|g| {
+        if !lives_on_amulet_rail(run,&g.item) {return true;}
+        ids.extend(g.items.iter().map(|i|i.id));
+        false
+    });
+    ids
 }
 fn display_groups(run: &Run) -> Vec<Group> {
     // One current-loadout stat query for all damage descriptions in this rebuild.
@@ -3348,14 +3373,15 @@ fn category_headers(run: &Run) -> Vec<String> {
     let mut used = [0.; 6];
     let mut unsupported = false;
     for item in &run.inventory {
-        if corpse_core::apollyon::is_pearl(item) { continue; }
+        if corpse_core::apollyon::is_pearl(item) || lives_on_amulet_rail(run,item) { continue; }
         let section = item_section(50., item);
         unsupported |= section == 5;
         used[section] += if section == 0 { 1. } else { inventory::quantity(item) };
     }
     let mut headers = vec![
         format!("Trinkets {} · unlimited", used[0]),
-        format!("Amulets {}/{}", used[1], c.amulets),
+        if corpse_core::loot_redesign::current(run) && used[1]==0. {String::new()}
+        else {format!("Amulets {}/{}", used[1], c.amulets)},
         format!("Rings {}/{}", used[2], c.rings),
         if corpse_core::combat_pack_rules::current(run) { format!("Potions {} · unlimited", used[3]) }
         else { format!("Potions {}/{}", used[3], c.potions) },
@@ -3414,6 +3440,20 @@ mod revision50_pack_tests {
         for g in &view.groups {assert_eq!(view.row_label(g),g.name);assert!(!view.row_label(g).contains("active"));}
         assert!(view.stamp.category_summary.contains("Rings 1/5"));
         assert!(view.stamp.category_summary.contains("Amulets 1/5"));
+    }
+    #[test] fn r52_pack_does_not_repeat_carried_amulets() {
+        let mut r=run();r.simulation_revision=52.0.into();r.loot_redesign_birth=true.into();
+        let id=901.;
+        r.inventory.push(corpse_core::revision50_amulet_effects::make_amulet_for_revision(
+            corpse_core::revision50_amulet_effects::Effect::Firebolt,id,52.).unwrap());
+        let mut view=PackView::observe(&r);
+        assert!(view.groups.iter().all(|g|g.item.id!=id));
+        assert!(!view.stamp.category_summary.contains("Amulets"));
+        assert!(!view.section_positions().iter().any(|(section,_)|*section==1));
+        assert!(view.display_order().contains(&id));
+        view.refresh(&r);
+        assert!(view.groups.iter().all(|g|g.item.id!=id));
+        assert!(view.display_order().contains(&id));
     }
     #[test] fn five_empty_category_sections_keep_independent_limits() {
         let mut r=run();r.inventory.clear();r.player.abilities.clear();

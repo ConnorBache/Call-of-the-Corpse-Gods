@@ -1933,12 +1933,13 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                             painter.god_hover=None;dirty|=context_detail.is_some();continue;
                         }
                         let item_offset=painter.item_rail_offset.min(view.pack_hud.items.len().saturating_sub(tracks.item_rows()));
-                        if let Some(i)=tracks.item_at(x,y,item_offset,view.pack_hud.items.len()) {
+                        if let Some(i)=tracks.item_action_at(x,y,item_offset,&view.pack_hud) {
                             context_anchor=modal_ui::DetailAnchor::Item(tracks.item_geometry().row(i-item_offset));
                             match view.pack_hud.items[i].source {
                                 game_hud::QuickSource::Item(id)=>if let Some(item)=r.run.inventory.iter().find(|item|item.id==id){
                                     context_detail=Some(context_detail::Detail::carried(&r.run,item,true));
                                 },
+                                game_hud::QuickSource::AmuletCount=>{},
                                 game_hud::QuickSource::Dreamwalk=>{
                                     ability_detail=Some((if corpse_core::dreamwalking::unlocked(&r.run){corpse_core::dreamwalking::DREAMWALK_ID}else{corpse_core::dreamwalking::WAKE_UP_ID}.into(),context_anchor));
                                     ability_detail_scroll=0;
@@ -2299,9 +2300,9 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                                     help_ui::ACTION => {}, // Help is routed before command dispatch.
                                     _ => screen = Screen::Menu,
                                 }
-                            } else if let Some(index)=painter.hud_tracks().item_at(x,y,
+                            } else if let Some(index)=painter.hud_tracks().item_action_at(x,y,
                                 painter.item_rail_offset.min(view.pack_hud.items.len().saturating_sub(painter.hud_tracks().item_rows())),
-                                view.pack_hud.items.len()) {
+                                &view.pack_hud) {
                                 let source=view.pack_hud.items[index].source;
                                 match game_hud::activate_quick(&r.run,source) {
                                     pack::PackAction::Target(target)=>{
@@ -4603,7 +4604,7 @@ fn refresh_panel_hover(p:&mut Painter,v:&render::View,point:Option<(i32,i32)>,al
         if let Some(index)=reveal{p.enemy_list_offset=content.reveal(index,p.enemy_list_offset);}
         let tracks=p.hud_tracks();
         let offset=p.item_rail_offset.min(v.pack_hud.items.len().saturating_sub(tracks.item_rows()));
-        let item=tracks.item_at(x,y,offset,v.pack_hud.items.len()).map(|i|i-offset);
+        let item=tracks.item_action_at(x,y,offset,&v.pack_hud).map(|i|i-offset);
         let ring=game_hud::ring_at(p,&v.pack_hud,x,y);
         (enemy,ground,p.ability_inspect_at(v.abilities.len(),x,y),item,ring,
             game_hud::god_at(tracks,v.god_labels.len(),x,y))

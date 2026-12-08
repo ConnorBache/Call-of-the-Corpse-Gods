@@ -9,7 +9,7 @@ pub const HEADER: i32 = 82;
 pub const FOOTER: i32 = 116;
 pub const MAP_TILE: (i32, i32) = (12,18);
 pub const DIVINE_SLOTS: usize = 15;
-pub const ITEM_SLOTS: usize = 14; // ten amulets, bow, Dreamwalk, Masque, Borge shard
+pub const ITEM_SLOTS: usize = 15; // ten amulets, their count, bow, Dreamwalk, Masque, Borge shard
 pub const ABILITY_INSET: i32 = 3;
 const MIN_ABILITY_ROW: i32 = 18;
 pub const DENSE_LABEL_SIZE: u16 = crate::typography_ui::GAME_UI_SMALL_TEXT_SIZE;
@@ -46,9 +46,10 @@ pub struct ItemAction {
 }
 
 #[derive(Clone,Copy,Debug,PartialEq)]
-pub enum QuickSource { Item(f64), Dreamwalk }
+pub enum QuickSource { Item(f64), Dreamwalk, AmuletCount }
 pub fn activate_quick(run:&Run,source:QuickSource)->crate::pack::PackAction {
     match source {
+        QuickSource::AmuletCount=>crate::pack::PackAction::None,
         QuickSource::Item(id)=>crate::pack::quick_item_action(run,id),
         QuickSource::Dreamwalk=>{
             use corpse_core::dreamwalking as dream;
@@ -114,6 +115,14 @@ pub fn observe(run: &Run) -> PackHud {
             amulet:false,arrows:None,reserve:None,tier:None,hint:Some(if active{"ON"}else{"OFF"}.into())});
     }
     for bow in [true,false] {
+        if !bow && corpse_core::revision50_inventory::enabled(run) {
+            let count = run.inventory.iter().filter(|i| i.kind == "amulet")
+                .map(corpse_core::revision50_inventory::units).sum::<f64>();
+            let max = corpse_core::revision50_inventory::capacity(run).amulets;
+            out.items.push(ItemAction {source:QuickSource::AmuletCount,
+                label:format!("{count:.0}/{max:.0} Amulets"),amulet:false,arrows:None,
+                reserve:None,tier:None,hint:None});
+        }
         for i in run.inventory.iter().filter(|i| corpse_core::projectiles::is_bow(i)==bow && is_quick_item(run,i)
             &&!corpse_core::ahvamitt::is_mask(i)&&!corpse_core::borge::is_shard(i)) {
             let label=if bow {
@@ -210,6 +219,10 @@ impl Tracks {
     pub fn item_at(self,x:i32,y:i32,offset:usize,count:usize)->Option<usize> {
         let i=offset+self.item_geometry().index(x,y)?;
         (i<count).then_some(i)
+    }
+    pub fn item_action_at(self,x:i32,y:i32,offset:usize,pack:&PackHud)->Option<usize> {
+        let i=self.item_at(x,y,offset,pack.items.len())?;
+        (pack.items[i].source!=QuickSource::AmuletCount).then_some(i)
     }
 }
 /// Shared O(1) geometry for paint and hit tests. Distribution by cumulative
@@ -568,6 +581,10 @@ pub fn paint_item_rail(p:&mut Painter,v:&View,t:Tracks,size:u16) {
     for (i,a) in v.pack_hud.items.iter().skip(offset).take(t.item_rows()).enumerate(){
         let row=slots.row(i);
         let y=row.1;
+        if a.source==QuickSource::AmuletCount {
+            p.text(&a.label,r.0+7,y+(row.3-size as i32)/2,size,MUTED);
+            continue;
+        }
         if p.item_hover==Some(i) {paint_hover_focus(p,row);}
         let Rect(x,my,w,h)=right_slot(row);
         let label_x=r.0+7;
@@ -992,6 +1009,28 @@ mod tests {
         assert_eq!(ring_count_label(&hud),"1 / 5 rings");
     }
     #[test]
+    fn amulet_count_sits_below_bow_and_is_not_an_action() {
+        let mut r=sample();
+        r.inventory.retain(|item|item.kind!="amulet");
+        r.player.abilities.clear();
+        let empty=observe(&r);
+        let bow=empty.items.iter().position(|a|a.arrows.is_some()).unwrap();
+        assert_eq!(empty.items[bow+1].label,"0/5 Amulets");
+        let id=r.next_id;
+        r.inventory.push(corpse_core::revision50_amulet_effects::make_amulet_for_revision(
+            corpse_core::revision50_amulet_effects::Effect::Firebolt,id,52.).unwrap());
+        r.player.abilities.push("kative-appropriate".into());
+        let pack=observe(&r);
+        assert_eq!(pack.items[bow+1].label,"1/8 Amulets");
+        assert_eq!(pack.items[bow+2].source,QuickSource::Item(id));
+        let mut p=Painter::new();p.resize(1920,1080);p.set_responsive_canvas(true);
+        let t=Tracks::resolve(&p);
+        let count=t.item_geometry().row(bow+1);
+        assert_eq!(t.item_action_at(count.0+1,count.1+1,0,&pack),None);
+        let amulet=t.item_geometry().row(bow+2);
+        assert_eq!(t.item_action_at(amulet.0+1,amulet.1+1,0,&pack),Some(bow+2));
+    }
+    #[test]
     fn mockup_tracks_and_shortcut_admission() {
         let r=sample();
         let summary=observe(&r);
@@ -1181,7 +1220,7 @@ mod tests {
         assert_eq!(view.pack_hud.items[1].label,"Shard of the Borge");
         assert_eq!(view.pack_hud.items[2].label,"Dreamwalk");
         assert_eq!(view.pack_hud.rings.len(),13);
-        assert_eq!(view.pack_hud.items.len(),14);
+        assert_eq!(view.pack_hud.items.len(),15);
         assert!(view.creatures.iter().any(|a|a.statuses.iter().any(|s|s.name=="Burning")&&a.statuses.iter().any(|s|s.name.starts_with("Envenomed"))));
         assert!(view.creatures.iter().filter(|a|a.has_heart==Some(false)).count()>=2,
             "the walkthrough must show multiple visible heartless enemies");
