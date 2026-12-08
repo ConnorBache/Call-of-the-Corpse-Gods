@@ -1,4 +1,4 @@
-name: Verify amulet HUD
+name: Verify amulet HUD and capture a full inventory
 on:
   push:
     branches: [test/amulet-hud-20261208]
@@ -12,6 +12,7 @@ jobs:
       SDL_VIDEODRIVER: dummy
       RUST_MIN_STACK: "16777216"
       CARGO_PROFILE_TEST_DEBUG: "0"
+      CORPSE_MOCKUP_CAPTURE: ${{ runner.temp }}/amulet-hud
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libsdl2-dev
@@ -22,3 +23,9 @@ jobs:
           cargo test --locked -p corpse-desktop active_amulet_aim_uses_compact_label_and_paints_only_its_dot
           cargo test --locked -p corpse-desktop magick_nova_paints_the_upgraded_amulets_own_number
           cargo test --locked -p corpse-desktop mockup_tracks_and_shortcut_admission
+      - run: cargo test --locked -p corpse-desktop mockup_capture_fixture -- --ignored
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: corpse-gods-full-inventory
+          path: ${{ runner.temp }}/amulet-hud/Corpse Gods - Full Inventory.png
+          if-no-files-found: error

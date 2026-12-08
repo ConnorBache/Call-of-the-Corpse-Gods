@@ -117,10 +117,10 @@ pub fn observe(run: &Run) -> PackHud {
     for bow in [true,false] {
         if !bow && corpse_core::revision50_inventory::enabled(run) {
             let count = run.inventory.iter().filter(|i| i.kind == "amulet")
-                .map(corpse_core::revision50_inventory::units).sum::<f64>();
-            let max = corpse_core::revision50_inventory::capacity(run).amulets;
+                .map(|i|corpse_core::revision50_inventory::units(i) as u32).sum::<u32>();
+            let max = corpse_core::revision50_inventory::capacity(run).amulets as u32;
             out.items.push(ItemAction {source:QuickSource::AmuletCount,
-                label:format!("{count:.0}/{max:.0} Amulets"),amulet:false,arrows:None,
+                label:format!("{count}/{max} Amulets"),amulet:false,arrows:None,
                 reserve:None,tier:None,hint:None});
         }
         for i in run.inventory.iter().filter(|i| corpse_core::projectiles::is_bow(i)==bow && is_quick_item(run,i)
@@ -1236,5 +1236,25 @@ mod tests {
         std::fs::write(dir.join("scene.json"),serde_json::to_string_pretty(&serde_json::json!({
             "player":[x,y],"enemies":coords,"keys":keys
         })).unwrap()).unwrap();
+        let mut r = run.clone();
+        let heart = r.inventory.iter().find(|item|item.kind=="heart").unwrap().clone();
+        let potion = r.inventory.iter().find(|item|item.kind=="potion").unwrap().clone();
+        for (item, more) in [(heart,8),(potion,12)] {
+            for _ in 0..more {
+                let mut i=item.clone(); i.id=r.next_id; r.next_id+=1.; r.inventory.push(i);
+            }
+        }
+        let view=crate::observe::observe(&r);
+        assert_eq!(view.pack_hud.items[4].label,"10/10 Amulets");
+        assert_eq!(view.pack_hud.hearts,10);
+        let mut p=Painter::new();
+        p.try_resize(1920,1080).unwrap();
+        p.set_responsive_canvas(true);
+        assert_eq!(p.hud_tracks().item_rows(),view.pack_hud.items.len());
+        p.game_at(&view,"",false,0.);
+        let out=std::fs::File::create(dir.join("Corpse Gods - Full Inventory.png")).unwrap();
+        let mut enc=png::Encoder::new(out,p.width as u32,p.height as u32);
+        enc.set_color(png::ColorType::Rgba);enc.set_depth(png::BitDepth::Eight);
+        enc.write_header().unwrap().write_image_data(&p.pixels).unwrap();
     }
 }
