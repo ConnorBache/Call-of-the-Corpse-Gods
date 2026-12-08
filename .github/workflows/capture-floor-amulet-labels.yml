@@ -1,0 +1,26 @@
+name: Capture floor amulet labels
+on:
+  push:
+    branches: [test/floor-amulet-suffix-20261208]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SDL_VIDEODRIVER: dummy
+      RUST_MIN_STACK: "16777216"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libsdl2-dev
+      - run: cargo test --locked -p corpse-desktop floor_panel_shows_exact_amulet_tiers_in_rows_and_details
+      - run: cargo test --locked -p corpse-desktop mockup_capture_fixture -- --ignored
+        env:
+          CORPSE_MOCKUP_CAPTURE: ${{ runner.temp }}/floor-amulets
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: floor-amulet-screenshot
+          path: ${{ runner.temp }}/floor-amulets/Corpse Gods - Floor Amulets.png
+          if-no-files-found: error

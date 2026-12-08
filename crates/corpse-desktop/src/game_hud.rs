@@ -1196,7 +1196,11 @@ mod tests {
         let amulet = corpse_core::revision50_amulet_effects::make_amulet_for_revision(
             corpse_core::revision50_amulet_effects::Effect::Lightning,r.next_id,52.).unwrap();
         r.next_id+=1.;
-        for (i,item) in [ring,amulet].into_iter().enumerate() {
+        let mut upgraded = corpse_core::revision50_amulet_effects::make_amulet_for_revision(
+            corpse_core::revision50_amulet_effects::Effect::Firebolt,r.next_id,52.).unwrap();
+        upgraded.amulet_tier=3.0.into();
+        r.next_id+=1.;
+        for (i,item) in [ring,amulet,upgraded].into_iter().enumerate() {
             let (x,y)=loot.next().unwrap();
             r.ground_at_mut(d).push(corpse_core::GroundItem{x:x as f64,y:y as f64,item,..Default::default()});
             if i==0 { std::fs::write(dir.join("jewelry-location.json"),format!("[{x},{y}]")).unwrap(); }
@@ -1227,6 +1231,15 @@ mod tests {
         assert!(view.creatures.iter().any(|a|a.has_heart==Some(true)));
         assert!(view.ground_entities.iter().any(|row|row.name=="Flight Ring"));
         assert!(view.ground_entities.iter().any(|row|row.name=="Lightning Amulet"));
+        assert!(view.ground_entities.iter().any(|row|row.name=="Firebolt Amulet +2"));
+        let mut p=Painter::new();
+        p.try_resize(1920,1080).unwrap();
+        p.set_responsive_canvas(true);
+        p.game_at(&view,"",false,0.);
+        let out=std::fs::File::create(dir.join("Corpse Gods - Floor Amulets.png")).unwrap();
+        let mut enc=png::Encoder::new(out,p.width as u32,p.height as u32);
+        enc.set_color(png::ColorType::Rgba);enc.set_depth(png::BitDepth::Eight);
+        enc.write_header().unwrap().write_image_data(&p.pixels).unwrap();
         let coords=view.creatures.iter().filter_map(|a|view.cells.iter().find(|c|c.actor_id==Some(a.id)).map(|c|(a.name.clone(),c.x,c.y))).collect::<Vec<_>>();
         let mut keys=Vec::new();
         for (dx,dy,key) in [(1,0,"KP_6"),(-1,0,"KP_4"),(0,1,"KP_2"),(0,-1,"KP_8")] {
