@@ -559,7 +559,7 @@ fn paint_amulet_aim_dot(p:&mut Painter,x:i32,y:i32) {
 }
 pub fn right_slot(row:Rect)->Rect {Rect(row.0+row.2-53,row.1+(row.3-13)/2,48,13)}
 pub(crate) fn tier_suffix(tier:Option<u8>)->String{
-    match tier {Some(n) if n>1=>format!(" +{}",n-1),_=>String::new()}
+    match tier {Some(n)=>format!(" +{}",n.saturating_sub(1)),None=>String::new()}
 }
 /// Divine powers and item abilities share one size across every loadout.
 pub const ABILITY_LABEL_SIZE: u16 = DENSE_LABEL_SIZE;
@@ -1075,7 +1075,8 @@ mod tests {
         assert_eq!(p.ability_capacity(),DIVINE_SLOTS);
         assert_eq!(t.item_rows(),ITEM_SLOTS);
         assert_eq!(tier_suffix(Some(9))," +8");
-        assert_eq!(tier_suffix(Some(1)),"");
+        assert_eq!(tier_suffix(Some(1))," +0");
+        assert_eq!(tier_suffix(None),"");
         assert_eq!(t.rings.1,t.stats.1+t.stats.3);
         assert!(t.nav.2<t.resources.2);
         assert!(NAV.iter().all(|&(id,_)|id!=4));
@@ -1226,7 +1227,7 @@ mod tests {
             "the walkthrough must show multiple visible heartless enemies");
         assert!(view.creatures.iter().any(|a|a.has_heart==Some(true)));
         assert!(view.ground_entities.iter().any(|row|row.name=="Flight Ring"));
-        assert!(view.ground_entities.iter().any(|row|row.name=="Lightning Amulet"));
+        assert!(view.ground_entities.iter().any(|row|row.name=="Lightning Amulet +0"));
         let coords=view.creatures.iter().filter_map(|a|view.cells.iter().find(|c|c.actor_id==Some(a.id)).map(|c|(a.name.clone(),c.x,c.y))).collect::<Vec<_>>();
         let mut keys=Vec::new();
         for (dx,dy,key) in [(1,0,"KP_6"),(-1,0,"KP_4"),(0,1,"KP_2"),(0,-1,"KP_8")] {

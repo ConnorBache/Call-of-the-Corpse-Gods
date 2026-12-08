@@ -263,7 +263,7 @@ mod tests {
         let v=crate::observe::observe(&r);
         for (id,tier) in [(90_003_f64,1),(90_004_f64,3)] {
             let row=v.ground_entities.iter().find(|row|row.kind==GroundKind::Item && row.id==id.to_bits()).unwrap();
-            let expected=if tier==1 {"Firebolt Amulet"} else {"Firebolt Amulet +2"};
+            let expected=if tier==1 {"Firebolt Amulet +0"} else {"Firebolt Amulet +2"};
             assert_eq!(row.name,expected);
             let Detail::Text{title,copy,actions,..}=Detail::ground(&r,row).unwrap()
                 else {panic!("not an item detail");};
