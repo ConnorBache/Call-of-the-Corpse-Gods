@@ -1,0 +1,24 @@
+name: Verify amulet HUD
+on:
+  push:
+    branches: [test/amulet-hud-20261208]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SDL_VIDEODRIVER: dummy
+      RUST_MIN_STACK: "16777216"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libsdl2-dev
+      - run: |
+          cargo test --locked -p corpse-desktop amulet_count_sits_below_bow_and_is_not_an_action
+          cargo test --locked -p corpse-desktop r52_pack_does_not_repeat_carried_amulets
+          cargo test --locked -p corpse-desktop item_hover_matches_ability_focus_and_repaints_when_cleared
+          cargo test --locked -p corpse-desktop active_amulet_aim_uses_compact_label_and_paints_only_its_dot
+          cargo test --locked -p corpse-desktop magick_nova_paints_the_upgraded_amulets_own_number
+          cargo test --locked -p corpse-desktop mockup_tracks_and_shortcut_admission
