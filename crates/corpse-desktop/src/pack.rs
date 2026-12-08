@@ -499,10 +499,11 @@ impl PackView {
     }
     pub fn display_order(&self) -> Vec<f64> {
         if self.quick_kind.is_some(){return self.quick_order.clone();}
-        self.groups
-            .iter()
-            .flat_map(|g| g.items.iter().map(|i| i.id))
+        let split = self.groups.partition_point(|g|g.section<=1);
+        let (before,after)=self.groups.split_at(split);
+        before.iter().flat_map(|g|g.items.iter().map(|i|i.id))
             .chain(self.rail_amulet_ids.iter().copied())
+            .chain(after.iter().flat_map(|g|g.items.iter().map(|i|i.id)))
             .collect()
     }
     pub fn set_read_only(&mut self, read_only: bool) {
