@@ -558,7 +558,7 @@ fn paint_amulet_aim_dot(p:&mut Painter,x:i32,y:i32) {
     p.rect(x-4,y-2,3,5,AIM_DOT);
 }
 pub fn right_slot(row:Rect)->Rect {Rect(row.0+row.2-53,row.1+(row.3-13)/2,48,13)}
-fn tier_suffix(tier:Option<u8>)->String{
+pub(crate) fn tier_suffix(tier:Option<u8>)->String{
     match tier {Some(n) if n>1=>format!(" +{}",n-1),_=>String::new()}
 }
 /// Divine powers and item abilities share one size across every loadout.
@@ -1226,7 +1226,7 @@ mod tests {
             "the walkthrough must show multiple visible heartless enemies");
         assert!(view.creatures.iter().any(|a|a.has_heart==Some(true)));
         assert!(view.ground_entities.iter().any(|row|row.name=="Flight Ring"));
-        assert!(view.ground_entities.iter().any(|row|row.name=="Tier 1 Lightning Amulet"));
+        assert!(view.ground_entities.iter().any(|row|row.name=="Lightning Amulet"));
         let coords=view.creatures.iter().filter_map(|a|view.cells.iter().find(|c|c.actor_id==Some(a.id)).map(|c|(a.name.clone(),c.x,c.y))).collect::<Vec<_>>();
         let mut keys=Vec::new();
         for (dx,dy,key) in [(1,0,"KP_6"),(-1,0,"KP_4"),(0,1,"KP_2"),(0,-1,"KP_8")] {

@@ -1851,11 +1851,9 @@ pub(crate) fn floor_panel_amulet_tier(run: &Run, i: &Item) -> Option<u8> {
 
 /// The floor rail is distinct from the tile inspector and carried-item names.
 pub(crate) fn floor_panel_name(run: &Run, i: &Item) -> String {
-    let name = ground_name(run, i);
-    match floor_panel_amulet_tier(run, i) {
-        Some(tier) => format!("Tier {tier} {name}"),
-        None => name,
-    }
+    let mut name = ground_name(run, i);
+    name.push_str(&crate::game_hud::tier_suffix(floor_panel_amulet_tier(run, i)));
+    name
 }
 
 pub(crate) fn ground_description(run: &Run, i: &Item) -> String {
