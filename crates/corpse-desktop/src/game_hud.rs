@@ -533,12 +533,19 @@ pub fn nightmare_extra_width(indicator: Option<crate::ability_ui::CustomIndicato
     }else{0}
 }
 pub const FUTURE_TRACKER_WIDTH:i32=86;
+/// Passive abilities normally have no meter. Ragelight and Soul Stone are
+/// exceptions: their displayed pools do not make them toggles.
+pub fn divine_reserve(a:&crate::ability_ui::AbilityView,passive:bool)->Option<(f64,f64)> {
+    let ragelight=matches!(a.indicator,Some(crate::ability_ui::CustomIndicator::RagelightCost(_)));
+    if !passive || ragelight || a.id==corpse_core::soul_stone::ID {a.reserve} else {None}
+}
+
 pub fn divine_name_width(a:&crate::ability_ui::AbilityView,rail:i32)->i32 {
     if matches!(a.indicator,Some(crate::ability_ui::CustomIndicator::FutureFloors{..})) {return rail-FUTURE_TRACKER_WIDTH-17;}
     let passive=a.mode.eq_ignore_ascii_case("passive");
     let ragelight=matches!(a.indicator,Some(crate::ability_ui::CustomIndicator::RagelightCost(_)));
-    let reserve=a.reserve.is_some()&&(!passive||ragelight);
-    if !passive||ragelight||a.indicator.is_some()||a.fortunes.is_some() {
+    let reserve=divine_reserve(a,passive).is_some();
+    if !passive||reserve||ragelight||a.indicator.is_some()||a.fortunes.is_some() {
         rail-69-nightmare_extra_width(a.indicator)-if reserve&&a.id=="kative-cogworks"{COGWORKS_RESERVE_OFFSET}else if reserve&&a.indicator.is_some(){28}else{0}
     }else{rail-17}
 }
@@ -653,6 +660,56 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn soul_stone_draws_its_own_energy_meter() {
+        use corpse_core::soul_stone;
+        let mut r=sample();
+        r.soul_stone_from=0usize.into();
+        r.player.abilities.retain(|id|id!=soul_stone::ID);
+        r.player.abilities.insert(0,soul_stone::ID.into());
+        r.player.energy=84.;
+        let mut p=Painter::new();
+        p.try_resize(1920,1080).unwrap();
+        p.set_responsive_canvas(true);
+        let energy_color=game_color(&p.profile,"ui.colors.energy");
+        let mut fills=Vec::new();
+        for value in [0.,27.,50.] {
+            r.player.conditions.insert(soul_stone::KEY.into(),value);
+            let v=crate::observe::observe(&r);
+            let index=v.abilities.iter().position(|a|a.id==soul_stone::ID).expect("Soul Stone row");
+            let ability=&v.abilities[index];
+            assert_eq!(ability.name,"Soul Stone");
+            assert!(ability.mode.eq_ignore_ascii_case("passive"));
+            assert!(!ability.active && ability.indicator.is_none());
+            assert_eq!(divine_reserve(ability,true),Some((value,50.)));
+            assert_eq!(divine_name_width(ability,166),97);
+            let Rect(x,y,w,h)=right_slot(p.hud_tracks().divine_rows().row(index));
+            let bounds=p.logical_damage_rect(x,y,w,h).unwrap();
+            p.game_at(&v,"",false,0.);
+            let count=(bounds.y..bounds.y+bounds.h).flat_map(|y|
+                (bounds.x..bounds.x+bounds.w).map(move |x|(x,y))
+            ).filter(|&(x,y)|{
+                let i=(y*p.width+x)*4;
+                p.pixels[i..i+3]==energy_color
+            }).count();
+            fills.push(count);
+            if value==27. {
+                if let Ok(dir)=std::env::var("CORPSE_SOUL_STONE_CAPTURE") {
+                    let dir=std::path::Path::new(&dir);
+                    std::fs::create_dir_all(dir).unwrap();
+                    let out=std::fs::File::create(dir.join("Corpse Gods - Soul Stone.png")).unwrap();
+                    let mut png=png::Encoder::new(out,p.width as u32,p.height as u32);
+                    png.set_color(png::ColorType::Rgba);
+                    png.set_depth(png::BitDepth::Eight);
+                    png.write_header().unwrap().write_image_data(&p.pixels).unwrap();
+                }
+            }
+        }
+        assert_eq!(fills[0],0);
+        assert!(fills[1]>0 && fills[2]>fills[1],"{fills:?}");
+    }
+
     #[test]
     fn magick_nova_paints_the_upgraded_amulets_own_number() {
         use corpse_core::revision50_amulet_effects::{make_amulet,Effect};

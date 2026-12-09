@@ -3015,7 +3015,7 @@ impl Painter {
             let cogworks=a.id=="kative-cogworks";
             let ragelight=matches!(a.indicator,Some(crate::ability_ui::CustomIndicator::RagelightCost(_)));
             let passive=ragelight||(a.mode.eq_ignore_ascii_case("passive")&&!selecting);
-            let reserve=if passive&&!ragelight{None}else{a.reserve};
+            let reserve=crate::game_hud::divine_reserve(a,passive);
             let mut slot=crate::game_hud::right_slot(bounds);
             let extra=crate::game_hud::nightmare_extra_width(a.indicator);
             slot.0-=extra;slot.2+=extra;
