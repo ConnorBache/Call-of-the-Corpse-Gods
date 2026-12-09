@@ -1,0 +1,26 @@
+name: Verify and capture green Dry Brush
+on:
+  push:
+    branches: [test/green-brush-20261209]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SDL_VIDEODRIVER: dummy
+      RUST_MIN_STACK: "16777216"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libsdl2-dev
+      - run: cargo test --locked -p corpse-desktop dry_brush_stays_green_in_darkness -- --nocapture
+        env:
+          CORPSE_BRUSH_CAPTURE: ${{ runner.temp }}/brush
+      - run: cargo test --locked -p corpse-core --lib brush
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dry-brush-screenshot
+          path: ${{ runner.temp }}/brush/Corpse Gods - Dry Brush.png
+          if-no-files-found: error
