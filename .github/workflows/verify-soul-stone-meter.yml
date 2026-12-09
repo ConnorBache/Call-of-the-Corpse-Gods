@@ -1,0 +1,26 @@
+name: Verify and capture Soul Stone energy
+on:
+  push:
+    branches: [test/soul-stone-meter-20261209]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SDL_VIDEODRIVER: dummy
+      RUST_MIN_STACK: "16777216"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libsdl2-dev
+      - run: cargo test --locked -p corpse-desktop soul_stone_draws_its_own_energy_meter -- --nocapture
+        env:
+          CORPSE_SOUL_STONE_CAPTURE: ${{ runner.temp }}/soul-stone
+      - run: cargo test --locked -p corpse-desktop mockup_tracks_and_shortcut_admission
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: soul-stone-screenshot
+          path: ${{ runner.temp }}/soul-stone/Corpse Gods - Soul Stone.png
+          if-no-files-found: error
