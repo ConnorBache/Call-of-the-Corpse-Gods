@@ -194,6 +194,7 @@ impl Snapshot {
         restored.bombardier_retaliation_from = run.bombardier_retaliation_from.clone();
         restored.combat_pack_rules_from = run.combat_pack_rules_from.clone();
         restored.soul_stone_from = run.soul_stone_from.clone();
+        restored.soul_stone_overflow_from = run.soul_stone_overflow_from.clone();
         restored.beckoning_rules_from = run.beckoning_rules_from.clone();
         restored.riptide_rally_from = run.riptide_rally_from.clone();
         restored.star_power_from = run.star_power_from.clone();
@@ -649,6 +650,7 @@ pub fn remember_future(run: &mut Run, history: &History) -> Result<()> {
     copy.bombardier_retaliation_from = Field::Missing;
     copy.combat_pack_rules_from = if crate::combat_pack_rules::current(run) { 0usize.into() } else { Field::Missing };
     copy.soul_stone_from = Field::Missing;
+    copy.soul_stone_overflow_from = Field::Missing;
     copy.beckoning_rules_from = Field::Missing;
     copy.riptide_rally_from = Field::Missing;
     copy.star_power_from = Field::Missing;
@@ -723,6 +725,7 @@ fn commit_future41(run:&mut Run, history:&mut History, mut restored:Run, next_hi
     restored.bombardier_retaliation_from = run.bombardier_retaliation_from.clone();
     restored.combat_pack_rules_from=run.combat_pack_rules_from.clone();
     restored.soul_stone_from=run.soul_stone_from.clone();
+    restored.soul_stone_overflow_from = run.soul_stone_overflow_from.clone();
     restored.beckoning_rules_from=run.beckoning_rules_from.clone();
     restored.riptide_rally_from=run.riptide_rally_from.clone();
     restored.star_power_from = run.star_power_from.clone();
@@ -791,6 +794,7 @@ pub fn restore_future(run: &mut Run, history: &mut History) -> Result<bool> {
         restored.bombardier_retaliation_from = run.bombardier_retaliation_from.clone();
         restored.combat_pack_rules_from = run.combat_pack_rules_from.clone();
         restored.soul_stone_from = run.soul_stone_from.clone();
+        restored.soul_stone_overflow_from = run.soul_stone_overflow_from.clone();
         restored.beckoning_rules_from = run.beckoning_rules_from.clone();
         restored.riptide_rally_from = run.riptide_rally_from.clone();
         restored.star_power_from = run.star_power_from.clone();

@@ -378,18 +378,14 @@ pub fn command(r: &mut Run, c: &Command) -> Result<Option<bool>, EngineError> {
                 if let Some(b) = rewards.bonus.as_ref() {
                     equipment::add_bonus(&mut r.player.stats, b);
                 }
-                let energy = r.player.energy + rewards.energy;
-                r.player.energy = if r
-                    .player
-                    .abilities
-                    .iter()
-                    .any(|s| s == "grisha-boundless-hunger")
-                {
+                let cap=combat::effective_stats(r,&r.player).max_energy;
+                let (id,main_before)=(r.player.id,r.player.energy);
+                let reserved=crate::soul_stone::replenish_overflow(r,id,rewards.energy,main_before,cap);
+                let diverted=if crate::soul_stone::overflow_current(r){reserved}else{0.};
+                let energy=r.player.energy+rewards.energy-diverted;
+                r.player.energy=if r.player.abilities.iter().any(|s|s=="grisha-boundless-hunger") {
                     energy
-                } else {
-                    energy.min(combat::effective_stats(r, &r.player).max_energy)
-                };
-                crate::soul_stone::replenish(r, r.player.id, rewards.energy);
+                } else {energy.min(cap)};
                 progression::award(r, rewards.blessings);
                 let creature = heart_creature_type(&item).unwrap_or("Unknown creature".into());
                 let s = r.run_stats.get_or_insert_with(|| RunStatistics {

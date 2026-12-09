@@ -67,9 +67,14 @@ pub fn definition_for_revision(revision:f64,id:&str)->Option<&'static Ability> {
 pub fn definition_for_run(run: &Run, id: &str) -> Option<&'static Ability> {
     if id == crate::soul_stone::ID && crate::soul_stone::current(run) {
         static SOUL: std::sync::OnceLock<Ability> = std::sync::OnceLock::new();
-        return Some(SOUL.get_or_init(|| Ability {
+        static SOUL_OVERFLOW: std::sync::OnceLock<Ability> = std::sync::OnceLock::new();
+        let overflow=crate::soul_stone::overflow_current(run);
+        let metadata=if overflow {&SOUL_OVERFLOW}else{&SOUL};
+        return Some(metadata.get_or_init(|| Ability {
             id: id.into(), god_id: 10., name: "Soul Stone".into(),
-            description: "Other abilities and amulets use this abilities energy before using your own. It has 50 energy, and items that replenish your main energy also replenish this ability's energy.".into(),
+            description: if overflow { "Abilities and amulets draw from Soul Stone before your main energy. Holds 50 energy. Energy-restoring items fill your main energy first; any extra recharges Soul Stone." } else {
+                "Other abilities and amulets use this abilities energy before using your own. It has 50 energy, and items that replenish your main energy also replenish this ability's energy."
+            }.into(),
             flags: vec!["passive".into()],
         }));
     }

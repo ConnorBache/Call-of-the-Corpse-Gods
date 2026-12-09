@@ -102,6 +102,8 @@ pub struct ReplayRecord {
     pub combat_pack_rules_from: Field<usize>,
     #[serde(rename = "soulStoneFrom", default, skip_serializing_if = "Field::is_missing")]
     pub soul_stone_from: Field<usize>,
+    #[serde(rename = "soulStoneOverflowFrom", default, skip_serializing_if = "Field::is_missing")]
+    pub soul_stone_overflow_from: Field<usize>,
     #[serde(rename = "lootRedesignBirth", default, skip_serializing_if = "Field::is_missing")]
     pub loot_redesign_birth: Field<bool>,
     #[serde(rename = "encounterCycleBirth", default, skip_serializing_if = "Field::is_missing")]
@@ -330,6 +332,7 @@ impl ReplayRecord {
             flood_ichor_from: run.flood_ichor_from.clone(),
             bombardier_retaliation_from: run.bombardier_retaliation_from.clone(),
             soul_stone_from: match run.soul_stone_from { Field::Value(n) => n.into(), _ => Field::Missing },
+            soul_stone_overflow_from: run.soul_stone_overflow_from.clone(),
             beckoning_rules_from: match run.beckoning_rules_from { Field::Value(n) => n.into(), _ => Field::Missing },
             riptide_rally_from: match run.riptide_rally_from { Field::Value(n) => n.into(), _ => Field::Missing },
             star_power_from: match run.star_power_from { Field::Value(n) => n.into(), _ => Field::Missing },
@@ -662,6 +665,9 @@ impl ReplayRecord {
             && matches!(self.combat_pack_rules_from, Field::Value(n) if n <= self.commands.len())) {
             return Err(StorageError("Invalid Execute and potion replay boundary".into()));
         }
+        if !crate::soul_stone::valid_overflow_boundary(&self.soul_stone_overflow_from, &self.soul_stone_from, self.commands.len()) {
+            return Err(StorageError("Invalid Soul Stone overflow replay boundary".into()));
+        }
         if !self.soul_stone_from.is_missing() && !(self.simulation_revision.value_or(29.) >= 52.
             && matches!(self.soul_stone_from, Field::Value(n) if n <= self.commands.len())) {
             return Err(StorageError("Invalid Soul Stone command boundary".into()));
@@ -806,6 +812,7 @@ impl ReplayRecord {
         apply_bombardier_retaliation_policy(&mut engine.run, &self.bombardier_retaliation_from, cursor);
         crate::combat_pack_rules::replay(&mut engine.run, &self.combat_pack_rules_from, cursor);
         crate::soul_stone::apply_replay_policy(&mut engine.run, &self.soul_stone_from, cursor);
+        crate::soul_stone::apply_overflow_replay_policy(&mut engine.run, &self.soul_stone_overflow_from, cursor);
         crate::beckoning_rules::apply_replay_policy(&mut engine.run, &self.beckoning_rules_from, cursor);
         crate::riptide_rally::apply_replay_policy(&mut engine.run, &self.riptide_rally_from, cursor);
         crate::star_power::apply_replay_policy(&mut engine.run, &self.star_power_from, cursor);
@@ -884,6 +891,7 @@ impl ReplaySession {
         apply_bombardier_retaliation_policy(&mut initial, &record.bombardier_retaliation_from, 0);
         crate::combat_pack_rules::replay(&mut initial, &record.combat_pack_rules_from, 0);
         crate::soul_stone::apply_replay_policy(&mut initial, &record.soul_stone_from, 0);
+        crate::soul_stone::apply_overflow_replay_policy(&mut initial, &record.soul_stone_overflow_from, 0);
         crate::beckoning_rules::apply_replay_policy(&mut initial, &record.beckoning_rules_from, 0);
         crate::riptide_rally::apply_replay_policy(&mut initial, &record.riptide_rally_from, 0);
         crate::star_power::apply_replay_policy(&mut initial, &record.star_power_from, 0);
@@ -961,6 +969,7 @@ impl ReplaySession {
         apply_bombardier_retaliation_policy(&mut initial, &record.bombardier_retaliation_from, 0);
         crate::combat_pack_rules::replay(&mut initial, &record.combat_pack_rules_from, 0);
         crate::soul_stone::apply_replay_policy(&mut initial, &record.soul_stone_from, 0);
+        crate::soul_stone::apply_overflow_replay_policy(&mut initial, &record.soul_stone_overflow_from, 0);
         crate::beckoning_rules::apply_replay_policy(&mut initial, &record.beckoning_rules_from, 0);
         crate::riptide_rally::apply_replay_policy(&mut initial, &record.riptide_rally_from, 0);
         crate::star_power::apply_replay_policy(&mut initial, &record.star_power_from, 0);
@@ -998,7 +1007,7 @@ impl ReplaySession {
         if self.record.combat_pack_rules_from.as_ref()==Some(&self.cursor) {
             crate::combat_pack_rules::replay(&mut self.engine.run, &self.record.combat_pack_rules_from, self.cursor);
         }
-        if self.record.soul_stone_from.as_ref()==Some(&self.cursor)
+        if self.record.soul_stone_from.as_ref()==Some(&self.cursor) || self.record.soul_stone_overflow_from.as_ref()==Some(&self.cursor)
             || self.record.river_on_stone_from.as_ref()==Some(&self.cursor) || self.record.remains_rules_from.as_ref()==Some(&self.cursor) || self.record.phantasmii_blessings_from.as_ref()==Some(&self.cursor) || self.record.mercuria_amulet_from.as_ref()==Some(&self.cursor) || self.record.local_floor_ticks_from.as_ref()==Some(&self.cursor) || self.record.banshee_shriek_from.as_ref()==Some(&self.cursor) || self.record.phantasmii_discount_from.as_ref()==Some(&self.cursor) || self.record.borge_throw_from.as_ref()==Some(&self.cursor) || self.record.minotaur_bump_from.as_ref()==Some(&self.cursor) || self.record.death_gas_rules_from.as_ref()==Some(&self.cursor) || self.record.screamer_range_from.as_ref()==Some(&self.cursor) || self.record.half_here_energy_from.as_ref()==Some(&self.cursor) || self.record.half_here_lock_from.as_ref()==Some(&self.cursor) || self.record.blood_mist_fire_rules_from.as_ref()==Some(&self.cursor) || self.record.future_floor_rules_from.as_ref()==Some(&self.cursor) || self.record.gas_rules_from.as_ref()==Some(&self.cursor) || self.record.commandment_rules_from.as_ref()==Some(&self.cursor) || self.record.screamer_rules_from.as_ref()==Some(&self.cursor) || self.record.ragelight_rules_from.as_ref()==Some(&self.cursor) || self.record.collapse_rules_from.as_ref()==Some(&self.cursor) || self.record.balance_rules_from.as_ref()==Some(&self.cursor) || self.record.beckoning_rules_from.as_ref()==Some(&self.cursor) || self.record.riptide_rally_from.as_ref()==Some(&self.cursor) || self.record.star_power_from.as_ref()==Some(&self.cursor) || self.record.dream_shards_from.as_ref()==Some(&self.cursor) || self.record.stone_seal_from.as_ref()==Some(&self.cursor) || self.record.adjacent_attack_sight_from.as_ref()==Some(&self.cursor) || self.record.ichor_fire_rules_from.as_ref()==Some(&self.cursor) || self.record.execute_rules_from.as_ref()==Some(&self.cursor) || self.record.whole_heart_energy_from.as_ref()==Some(&self.cursor) || self.record.vent_dispersion_from.as_ref()==Some(&self.cursor) || self.record.vent_depth_pacing_from.as_ref()==Some(&self.cursor) || self.record.collapse_landing_and_teeth_from.as_ref()==Some(&self.cursor) || self.record.brush_silhouette_from.as_ref()==Some(&self.cursor) || self.record.inventor_heart_only_from.as_ref()==Some(&self.cursor) || self.record.vision_birthers_from.as_ref()==Some(&self.cursor) || self.record.flood_ichor_from.as_ref()==Some(&self.cursor) || self.record.bombardier_retaliation_from.as_ref()==Some(&self.cursor) || self.record.steam_rules_from.as_ref()==Some(&self.cursor) || self.record.ember_rules_from.as_ref()==Some(&self.cursor) || self.record.ring_rules_from.as_ref()==Some(&self.cursor) || self.record.potion_rules_from.as_ref()==Some(&self.cursor) || self.record.potion_retirements_from.as_ref()==Some(&self.cursor) || self.record.amulet_rules_from.as_ref()==Some(&self.cursor) || self.record.snapshot_from.as_ref()==Some(&self.cursor) || self.record.firebolt_travel_from.as_ref()==Some(&self.cursor) {self.record.apply_policy(&mut self.engine,self.cursor).map_err(crate::engine::EngineError)?;}
         Ok(Some(outcome))
     }
@@ -1053,6 +1062,7 @@ impl ReplaySession {
         apply_bombardier_retaliation_policy(&mut initial, &self.record.bombardier_retaliation_from, 0);
         crate::combat_pack_rules::replay(&mut initial, &self.record.combat_pack_rules_from, 0);
         crate::soul_stone::apply_replay_policy(&mut initial, &self.record.soul_stone_from, 0);
+        crate::soul_stone::apply_overflow_replay_policy(&mut initial, &self.record.soul_stone_overflow_from, 0);
         crate::beckoning_rules::apply_replay_policy(&mut initial, &self.record.beckoning_rules_from, 0);
         crate::riptide_rally::apply_replay_policy(&mut initial, &self.record.riptide_rally_from, 0);
         crate::star_power::apply_replay_policy(&mut initial, &self.record.star_power_from, 0);

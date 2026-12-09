@@ -84,7 +84,7 @@ pub fn apply(r: &mut Run, index: usize, x: f64, y: f64, thrown: bool) -> Result<
                 let a = actor_mut_trusted(r, id).unwrap();
                 a.hp += (a.max_hp - a.hp) * strength;
                 a.energy += (cap - a.energy).max(0.0) * strength;
-                crate::soul_stone::replenish(r, id, crate::soul_stone::CAPACITY * strength);
+                crate::soul_stone::replenish_after_full_restore(r,id,crate::soul_stone::CAPACITY*strength,cap);
                 if target == Some(r.player.id) {
                     crate::progression::award(
                         r,
@@ -101,8 +101,12 @@ pub fn apply(r: &mut Run, index: usize, x: f64, y: f64, thrown: bool) -> Result<
         }
         "energy" => {
             if let Some(id) = pool {
-                actor_mut_trusted(r, id).unwrap().energy += 50.0 * strength;
-                crate::soul_stone::replenish(r, id, 50. * strength);
+                let gain=50.*strength;
+                let cap=combat::effective_stats(r,actor(r,id).unwrap()).max_energy;
+                let reserved=crate::soul_stone::replenish_overflow(r,id,gain,energy_before,cap);
+                // The same excess cannot also go into Boundless Hunger's over-cap bar.
+                let diverted=if crate::soul_stone::overflow_current(r){reserved}else{0.};
+                actor_mut_trusted(r,id).unwrap().energy += gain-diverted;
             }
         }
         "detect magic" | "telepathy" | "levitation" | "speed" | "invisibility" => {
