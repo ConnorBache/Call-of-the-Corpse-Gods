@@ -27,12 +27,13 @@ pub(super) const BRUSH_GROUND: Rgb = [29, 68, 34];
 /// deep shade or colored light. This grades the rendered tile, not vision.
 fn visible_brush_grade(o: &corpse_core::vision::ObservedCell, fixture: bool, fg: &mut Rgb, bg: &mut Rgb) {
     if o.tile.as_deref() != Some("brush") || !o.direct || fixture || o.ice || o.puddles || o.hellfire { return; }
-    fn green([red,g,blue]: Rgb, minimum: u8) -> Rgb {
-        let g=g.max(minimum);
-        [red.max(g/4).min((u16::from(g)*5/8) as u8),g,blue.max(g/4).min((u16::from(g)*3/5) as u8)]
-    }
-    *fg=green(*fg,126);
-    *bg=green(*bg,46);
+    *fg=brush_green(*fg,126);
+    *bg=brush_green(*bg,46);
+}
+
+fn brush_green([red,g,blue]: Rgb, minimum: u8) -> Rgb {
+    let g=g.max(minimum);
+    [red.max(g/4).min((u16::from(g)*5/8) as u8),g,blue.max(g/4).min((u16::from(g)*3/5) as u8)]
 }
 
 fn terrain(tile: &str) -> (char, Rgb, Rgb) {
@@ -811,6 +812,17 @@ fn observe_palette(run: &Run, profile: &crate::appearance_profile::Profile, fles
             }
         }
         crate::illumination_ui::finish_cells(&mut cells, &light, width, profile);
+        // The shared torch/darkness calibration runs after terrain styling.
+        // Restore the material's green floor after calibration, without
+        // recoloring creatures/items standing on it or showing hidden brush.
+        for cell in &mut cells {
+            let o=&observation.cells[cell.y*width+cell.x];
+            if o.direct && cell.direct && o.tile.as_deref()==Some("brush") && !o.ice && !o.puddles
+                && !o.hellfire && o.door_open.is_none() && !o.grate && !o.bridge && !cell.fire {
+                cell.bg=brush_green(cell.bg,46);
+                if cell.glyph=="♦" && cell.entity_ink.is_none() {cell.fg=brush_green(cell.fg,126);}
+            }
+        }
     }
     corpse_core::timing::count(corpse_core::timing::Count::OutputCells,cells.len() as u64);
     if corpse_core::dreamwalking::active(run) {
