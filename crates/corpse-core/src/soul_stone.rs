@@ -213,7 +213,7 @@ mod tests {
         apply_overflow_replay_policy(&mut r,&boundary,1);
         assert_eq!(replenish_overflow(&mut r,id,10.,95.,100.),5.);
         assert_eq!(energy(&r,&r.player),15.);
-        assert!(crate::progression::definition_for_run(&r,ID).unwrap().description.ends_with("Any excess energy restoration recharges the Soul Stone."));
+        assert!(crate::progression::definition_for_run(&r,ID).unwrap().description.ends_with("Excess energy restoration recharges the Soul Stone."));
     }
 
     #[test]
