@@ -422,7 +422,9 @@ pub(crate) fn player_facing_field(observation: &TerrainObservation, profile: &Pr
         let native=if absolute {-100.} else if let Some((_,near))=face {
             // Both fields use the same appearance ambient offset. Keep the
             // material's ambient level but transfer only the approach lighting.
-            (ambient+near.illumination-(near.ambient-adjustment)).clamp(-100.,100.)
+            let near_ambient=near.ambient-adjustment;
+            if near.illumination>near_ambient {ambient.max(near.illumination)}
+            else {(ambient+near.illumination-near_ambient).clamp(-100.,100.)}
         } else {ambient};
         cell.illumination=native;
         cell.energy=[0.;3];
@@ -490,10 +492,17 @@ mod wall_face_tests {
         run
     }
 
-    fn painted(run:&Run,at:usize)->Option<([u8;3],[u8;3])> {
+    fn painted(run:&Run,at:usize)->Option<([u8;3],[u8;3],Vec<u8>)> {
         let view=crate::observe::observe(run);
-        view.cells.iter().take(view.terrain_count).find(|c|c.x==at%W && c.y==at/W)
-            .map(|c|(c.fg,c.bg))
+        let cell=view.cells.iter().take(view.terrain_count).find(|c|c.x==at%W && c.y==at/W)?;
+        let mut p=crate::render::Painter::new();
+        p.game_at(&view,"",false,0.);
+        let (cw,ch,ox,oy)=p.map_layout(view.width,view.height);
+        let sample=p.logical_damage_rect(ox+(at%W) as i32*cw,oy+(at/W) as i32*ch,cw,ch).unwrap();
+        let pixels=(sample.y..sample.y+sample.h).flat_map(|y| {
+            p.pixels[(y*p.width+sample.x)*4..(y*p.width+sample.x+sample.w)*4].iter().copied()
+        }).collect();
+        Some((cell.fg,cell.bg,pixels))
     }
 
     #[test]
@@ -507,7 +516,7 @@ mod wall_face_tests {
             assert!(o.cells[AT].illumination.unwrap()>0.,"{kind}: fixture must exercise the center light leak");
             assert!(o.cells[FAR].tile.is_none(),"{kind}: hidden room geometry");
             assert!(painted(&hidden,FAR).is_none());
-            assert_eq!(painted(&hidden,AT),painted(&dark,AT),"{kind} leaking through");
+            assert!(painted(&hidden,AT)==painted(&dark,AT),"{kind} leaking through");
             assert_ne!(painted(&front,AT),painted(&dark,AT),"{kind} lost its legitimate light");
         }
     }
