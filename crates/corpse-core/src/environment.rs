@@ -2873,6 +2873,7 @@ mod dispersing_vent_tests {
         state.vents.clear();
         state.vent_clouds.clear();
         state.vents.insert(at,RoomsVent{radius:3,period:11,cyclic:true});
+        initial.generated_ability_grants=Vec::new().into();
         let mut before=Engine::new(initial.clone()).unwrap();
         before.run.vent_depth_pacing_from=Field::Missing;
         before.dispatch(&crate::Command::Wait).unwrap();
