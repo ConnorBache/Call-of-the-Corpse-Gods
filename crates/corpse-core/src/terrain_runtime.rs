@@ -165,6 +165,16 @@ pub(crate) fn validate_vent_clouds(f: &Floor, cyclic: bool) -> bool {
                 v.countdown >= 1. && v.countdown <= off.max(6.)
             }
         })
+    }) && vents.iter().filter(|v| matches!(v.phase.as_str(), "vent-depth-feed" | "vent-depth-rest" | "vent-depth-drain")).all(|v| {
+        state.vents.get(&(v.at as usize)).is_some_and(|s| {
+            let (active,rest,_)=crate::environment::vent_depth_cycle(f.depth,s.period);
+            s.cyclic && match v.phase.as_str() {
+                "vent-depth-feed" => v.countdown >= 1. && v.countdown <= f64::from(active),
+                "vent-depth-rest" => v.countdown >= 1. && v.countdown <= f64::from(rest.max(s.period)),
+                "vent-depth-drain" => f.depth==1. && v.countdown==0.,
+                _ => false,
+            }
+        })
     }) && state.vent_clouds.iter().all(|(&at,cells)| {
         let Some(s)=state.vents.get(&at).filter(|s|s.cyclic) else { return false; };
         cells.binary_search(&at).is_ok()

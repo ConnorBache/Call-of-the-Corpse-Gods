@@ -678,6 +678,7 @@ pub(crate) fn new_run_shell_revision_policy(seed: &str, mode: &str, dev: bool, r
         execute_rules_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
         whole_heart_energy_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
         vent_dispersion_from: crate::Field::Missing,
+        vent_depth_pacing_from: crate::Field::Missing,
         collapse_landing_and_teeth_from: crate::Field::Missing,
         brush_silhouette_from: crate::Field::Missing,
         inventor_heart_only_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },

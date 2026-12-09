@@ -185,6 +185,7 @@ impl Snapshot {
         restored.execute_rules_from = run.execute_rules_from.clone();
         restored.whole_heart_energy_from = run.whole_heart_energy_from.clone();
         restored.vent_dispersion_from = run.vent_dispersion_from.clone();
+        restored.vent_depth_pacing_from = run.vent_depth_pacing_from.clone();
         restored.collapse_landing_and_teeth_from = run.collapse_landing_and_teeth_from.clone();
         restored.brush_silhouette_from = run.brush_silhouette_from.clone();
         restored.inventor_heart_only_from = run.inventor_heart_only_from.clone();
@@ -639,6 +640,7 @@ pub fn remember_future(run: &mut Run, history: &History) -> Result<()> {
     copy.execute_rules_from = Field::Missing;
     copy.whole_heart_energy_from = Field::Missing;
     copy.vent_dispersion_from = Field::Missing;
+    copy.vent_depth_pacing_from = Field::Missing;
     copy.collapse_landing_and_teeth_from = Field::Missing;
     copy.brush_silhouette_from = Field::Missing;
     copy.inventor_heart_only_from = Field::Missing;
@@ -712,6 +714,7 @@ fn commit_future41(run:&mut Run, history:&mut History, mut restored:Run, next_hi
     restored.execute_rules_from=run.execute_rules_from.clone();
     restored.whole_heart_energy_from = run.whole_heart_energy_from.clone();
     restored.vent_dispersion_from = run.vent_dispersion_from.clone();
+    restored.vent_depth_pacing_from = run.vent_depth_pacing_from.clone();
     restored.collapse_landing_and_teeth_from = run.collapse_landing_and_teeth_from.clone();
     restored.brush_silhouette_from = run.brush_silhouette_from.clone();
     restored.inventor_heart_only_from = run.inventor_heart_only_from.clone();
@@ -779,6 +782,7 @@ pub fn restore_future(run: &mut Run, history: &mut History) -> Result<bool> {
         restored.execute_rules_from = run.execute_rules_from.clone();
         restored.whole_heart_energy_from = run.whole_heart_energy_from.clone();
         restored.vent_dispersion_from = run.vent_dispersion_from.clone();
+        restored.vent_depth_pacing_from = run.vent_depth_pacing_from.clone();
         restored.collapse_landing_and_teeth_from = run.collapse_landing_and_teeth_from.clone();
         restored.brush_silhouette_from = run.brush_silhouette_from.clone();
         restored.inventor_heart_only_from = run.inventor_heart_only_from.clone();
