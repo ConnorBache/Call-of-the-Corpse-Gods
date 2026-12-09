@@ -82,6 +82,7 @@ fn clone_snapshot_state(run:&Run)->Run {
             execute_rules_from: Default::default(),
             whole_heart_energy_from: Default::default(),
             vent_dispersion_from: Default::default(),
+            vent_depth_pacing_from: Default::default(),
             collapse_landing_and_teeth_from: Default::default(),
             brush_silhouette_from: Default::default(),
             inventor_heart_only_from: Default::default(),
