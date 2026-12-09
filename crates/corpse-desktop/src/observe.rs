@@ -20,6 +20,22 @@ fn hex(s: &str) -> Rgb {
         [255, 248, 232]
     }
 }
+pub(super) const BRUSH_INK: Rgb = [120, 186, 93];
+pub(super) const BRUSH_GROUND: Rgb = [29, 68, 34];
+
+/// Keep a readable green silhouette on directly visible brush, even in
+/// deep shade or colored light. This grades the rendered tile, not vision.
+fn visible_brush_grade(o: &corpse_core::vision::ObservedCell, fixture: bool, fg: &mut Rgb, bg: &mut Rgb) {
+    if o.tile.as_deref() != Some("brush") || !o.direct || fixture || o.ice || o.puddles || o.hellfire { return; }
+    *fg=brush_green(*fg,126);
+    *bg=brush_green(*bg,46);
+}
+
+fn brush_green([red,g,blue]: Rgb, minimum: u8) -> Rgb {
+    let g=g.max(minimum);
+    [red.max(g/4).min((u16::from(g)*5/8) as u8),g,blue.max(g/4).min((u16::from(g)*3/5) as u8)]
+}
+
 fn terrain(tile: &str) -> (char, Rgb, Rgb) {
     match tile {
         "wall" => ('#', [119, 121, 135], [23, 25, 35]),
@@ -27,6 +43,7 @@ fn terrain(tile: &str) -> (char, Rgb, Rgb) {
         "shallow-water" => ('~', [24, 125, 197], [18, 69, 106]),
         "grass" => ('"', [120, 199, 107], [13, 38, 28]),
         "tree" => ('♣', [70, 169, 120], [7, 25, 22]),
+        "brush" => ('♦', BRUSH_INK, BRUSH_GROUND),
         "chasm" => ('⛶', [101, 85, 141], [0, 1, 2]),
         "up" => ('<', [255, 242, 0], [38, 38, 13]),
         "down" => ('>', [255, 242, 0], [38, 38, 13]),
@@ -795,6 +812,17 @@ fn observe_palette(run: &Run, profile: &crate::appearance_profile::Profile, fles
             }
         }
         crate::illumination_ui::finish_cells(&mut cells, &light, width, profile);
+        // The shared torch/darkness calibration runs after terrain styling.
+        // Restore the material's green floor after calibration, without
+        // recoloring creatures/items standing on it or showing hidden brush.
+        for cell in &mut cells {
+            let o=&observation.cells[cell.y*width+cell.x];
+            if o.direct && cell.direct && o.tile.as_deref()==Some("brush") && !o.ice && !o.puddles
+                && !o.hellfire && o.door_open.is_none() && !o.grate && !o.bridge && !cell.fire {
+                cell.bg=brush_green(cell.bg,46);
+                if cell.glyph=="♦" && cell.entity_ink.is_none() {cell.fg=brush_green(cell.fg,126);}
+            }
+        }
     }
     corpse_core::timing::count(corpse_core::timing::Count::OutputCells,cells.len() as u64);
     if corpse_core::dreamwalking::active(run) {
@@ -1696,6 +1724,7 @@ fn terrain_frame_palette(
             (flesh && o.direct && !fixture && matches!(tile, "water" | "shallow-water"))
                 .then(|| flesh_palette::water_illumination(profile, fg, bg, tile, ctx.light)),
         );
+        visible_brush_grade(o, fixture, &mut fg, &mut bg);
         let pulse = crate::entity_profile::material_pulse(
             material.animation_speed,
             now,
@@ -2808,6 +2837,7 @@ fn terrain_frame_palette_json_reference(
             (flesh && o.direct && !fixture && matches!(tile, "water" | "shallow-water"))
                 .then(|| flesh_palette::water_illumination(profile, fg, bg, tile, ctx.light)),
         );
+        visible_brush_grade(o, fixture, &mut fg, &mut bg);
         let pulse = crate::entity_profile::material_pulse(
             material["animationSpeed"].as_f64().unwrap_or(1.),
             now,
@@ -3412,5 +3442,68 @@ mod compressed_depth_label_tests {
         assert_eq!(view.mode,"Avatar");
         run.compressed_depths=false.into();
         let view=super::observe(&run);assert_eq!(view.max_depth,40);assert_eq!(view.mode,"Fast mode");
+    }
+}
+
+#[cfg(test)]
+mod dry_brush_palette_tests {
+    use super::*;
+
+    #[test]
+    fn dry_brush_stays_green_in_darkness() {
+        use corpse_core::Field;
+        let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        r.simulation_revision=52.0.into();
+        r.brush_silhouette_from=0usize.into();
+        r.player.x=15.;r.player.y=12.;
+        r.player.stats.perception=40.;
+        r.actors.clear();r.ground.clear();r.offers.clear();
+        let f=r.floor_mut().unwrap();
+        let w=f.width();
+        f.tiles.fill("wall".into());
+        f.lights.fill(18.);
+        f.seen.fill(false);
+        f.remembered_tiles=Field::Missing;
+        f.environment=Field::Missing;
+        f.doors=Field::Missing;
+        for y in 7..=18 {
+            let shoulder=usize::from(y==7||y==18);
+            for x in (8+shoulder)..=(25-shoulder) {
+                f.tiles[y*w+x]="grass".into();
+                f.lights[y*w+x]=35.;
+            }
+        }
+        for (x,y) in [(16,12),(17,11),(17,12),(17,13),(18,11),(18,12),(18,13),(18,14),(19,10),(19,11),(19,12),(19,13),(20,12)] {
+            f.tiles[y*w+x]="brush".into();
+            f.lights[y*w+x]=-60.;
+        }
+        let v=observe(&r);
+        let green=|[red,g,blue]:Rgb|g>red&&g>blue;
+        let c=v.cells.iter().find(|c|c.x==16&&c.y==12).expect("adjacent brush must remain visible");
+        assert!(c.direct && c.glyph=="♦" && green(c.fg) && green(c.bg),"{c:?}");
+        assert!(c.bg[1]>=46);
+        let mut extreme=v.terrain_snapshot.as_ref().unwrap().cells[12*w+16].clone();
+        extreme.illumination=Some(-99.);
+        extreme.ambient=Some(-99.);
+        let mut fg=[80,10,90];
+        let mut bg=[30,0,35];
+        visible_brush_grade(&extreme,false,&mut fg,&mut bg);
+        assert!(green(fg)&&green(bg));
+        extreme.direct=false;
+        let mut fog=[20,20,20];let mut ground=[5,5,5];
+        visible_brush_grade(&extreme,false,&mut fog,&mut ground);
+        assert_eq!((fog,ground),([20;3],[5;3]));
+        if let Ok(dir)=std::env::var("CORPSE_BRUSH_CAPTURE") {
+            let dir=std::path::Path::new(&dir);
+            std::fs::create_dir_all(dir).unwrap();
+            let mut p=crate::render::Painter::new();
+            p.try_resize(1920,1080).unwrap();
+            p.set_responsive_canvas(true);
+            p.game_at(&v,"",false,0.);
+            let out=std::fs::File::create(dir.join("Corpse Gods - Dry Brush.png")).unwrap();
+            let mut enc=png::Encoder::new(out,p.width as u32,p.height as u32);
+            enc.set_color(png::ColorType::Rgba);enc.set_depth(png::BitDepth::Eight);
+            enc.write_header().unwrap().write_image_data(&p.pixels).unwrap();
+        }
     }
 }

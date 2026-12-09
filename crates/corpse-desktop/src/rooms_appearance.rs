@@ -35,7 +35,7 @@ pub(super) fn at(o: &ObservedCell) -> Option<Finish> {
     match tile {
         "lava" => return Some(wave(0xffcb58, 0xa23713)),
         "acid" => return Some(wave(0xc0e267, 0x435a23)),
-        "brush" => return Some(fixed("♦", 0x588b52, 0x142719)),
+        "brush" => return Some(Finish {glyph:"♦",ink:super::BRUSH_INK,ground:super::BRUSH_GROUND,palette:None,wave:false}),
         "teeth" => return Some(fixed("^", 0xe9c0b6, 0x612e3e)),
         "brimstone" => return Some(match o.rooms_brimstone {
             Some(corpse_core::terrain_runtime::Brimstone::WindingUp) => fixed(".", 0xf7ae50, 0x69321f),
