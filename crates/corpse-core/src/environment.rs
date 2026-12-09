@@ -896,9 +896,11 @@ pub(crate) const EARLY_VENT_CLEAR_TURNS: u32 = 20;
 
 pub(crate) fn vent_depth_cycle(depth: f64, period: u32) -> (u32, u32, f64) {
     let d = (depth as u32).clamp(1, 40) - 1;
-    let active = 2 + 14 * d / 39;
-    let rest = if d == 0 { EARLY_VENT_CLEAR_TURNS }
-        else { 19 - 13 * d / 39 + (period.saturating_sub(10) / 7) };
+    let active = 2 + 8 * d / 39;
+    // Both the gap and the full cycle shrink; lengthening emission alone
+    // would make deep vents denser but not actually pulse more often.
+    let cycle = 21 - 5 * d / 39 + period.saturating_sub(10) / 7;
+    let rest = if d == 0 { EARLY_VENT_CLEAR_TURNS } else { cycle - active };
     (active, rest, 0.65 + 0.80 * f64::from(d) / 39.)
 }
 
@@ -2774,6 +2776,7 @@ mod dispersing_vent_tests {
         for depth in 3..=40 {
             let now=cycle(f64::from(depth));
             assert!(now.0>=previous.0 && now.1<=previous.1 && now.2>previous.2);
+            assert!(now.0+now.1<=previous.0+previous.1);
             previous=now;
         }
         let simulate=|depth| {
