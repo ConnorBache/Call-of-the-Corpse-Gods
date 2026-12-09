@@ -3517,7 +3517,7 @@ mod wall_face_tests {
     use std::sync::Arc;
 
     const W:usize=11;
-    const H:usize=9;
+    const H:usize=W; // compact floors use square dimensions
     const Y:usize=4;
     const X:usize=5;
     const AT:usize=Y*W+X;
