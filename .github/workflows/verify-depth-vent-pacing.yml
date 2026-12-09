@@ -1,0 +1,18 @@
+name: Verify depth-paced vent gas
+on:
+  push:
+    branches: [test/depth-vent-pacing-20261209]
+permissions:
+  contents: read
+jobs:
+  vent-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      RUST_MIN_STACK: "16777216"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: cargo test --locked -p corpse-core --lib dispersing_vent_tests -- --nocapture
+      - run: cargo test --locked -p corpse-core --lib cyclic_vent
+      - run: cargo test --locked -p corpse-core --test bombardier_retaliation_replay
