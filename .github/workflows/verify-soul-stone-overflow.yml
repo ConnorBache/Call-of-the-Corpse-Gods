@@ -1,0 +1,17 @@
+name: Verify Soul Stone overflow recharge
+on:
+  push:
+    branches: [test/soul-stone-overflow-20261209]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      RUST_MIN_STACK: "16777216"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: cargo test --locked -p corpse-core --lib soul_stone::tests -- --nocapture
+      - run: cargo test --locked -p corpse-core --test bombardier_retaliation_replay
