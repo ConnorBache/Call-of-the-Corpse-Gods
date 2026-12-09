@@ -1,0 +1,21 @@
+name: Verify opaque terrain lighting
+on:
+  push:
+    branches: [test/player-facing-light-20261209]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SDL_VIDEODRIVER: dummy
+      RUST_MIN_STACK: "16777216"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libsdl2-dev
+      - run: cargo test --locked -p corpse-desktop wall_face_tests -- --nocapture
+      - run: cargo test --locked -p corpse-desktop illumination_native_calibration_pixels_and_all_incremental_paths
+      - run: cargo test --locked -p corpse-desktop illumination_entities_effects_custom_profiles_and_unbounded_observations
+      - run: cargo test --locked -p corpse-desktop dry_brush_stays_green_in_darkness
