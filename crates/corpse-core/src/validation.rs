@@ -624,7 +624,7 @@ fn floor(f: &Value, n: usize, w: usize, h: usize) -> Result<()> {
                 cell(&s["at"], n)
                     && one(&s["gas"], &GAS)
                     && count(&s["countdown"])
-                    && one(&s["phase"], &["waiting", "clearing", "feeding", "vent-rest"])
+                    && one(&s["phase"], &["waiting", "clearing", "feeding", "vent-rest", "vent-depth-feed", "vent-depth-rest", "vent-depth-drain"])
                     && optional(s, "amount", nonnegative),
                 "vent",
             )?;
@@ -904,7 +904,7 @@ fn valid_hazard(v: &Value) -> bool {
         && optional(v, "vent", |r| {
             r.is_object()
                 && one(&r["gas"], &GAS)
-                && one(&r["phase"], &["waiting", "clearing", "feeding", "vent-rest"])
+                && one(&r["phase"], &["waiting", "clearing", "feeding", "vent-rest", "vent-depth-feed", "vent-depth-rest", "vent-depth-drain"])
                 && count(&r["countdown"])
         })
         && optional(v, "feature", |r| {
