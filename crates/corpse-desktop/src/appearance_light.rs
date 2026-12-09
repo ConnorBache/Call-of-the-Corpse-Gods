@@ -72,7 +72,7 @@ fn category<'a>(
     }
 }
 fn blocked(cell: &ObservedCell) -> bool {
-    matches!(cell.tile.as_deref(), Some("wall" | "tree")) || cell.door_open == Some(false)
+    cell.door_open.map_or_else(|| matches!(cell.tile.as_deref(), Some("wall" | "tree" | "brush" | "door")), |open| !open)
 }
 fn known<'a>(
     cells: &[Option<&'a ObservedCell>],
@@ -379,4 +379,69 @@ pub fn light_field(
         out[i].wall_energy = wall[i].map(|v| v as f64);
     }
     out
+}
+
+/// Render opaque surfaces from the visible open approach, not from the light
+/// field sampled at their centers. The latter deliberately admits opaque
+/// endpoints for gameplay but mixes contributions hitting opposite faces.
+/// Only directly known, same-plane neighbors closer to the viewer qualify.
+/// Four cardinal reads per surface, no additional world rays.
+pub(crate) fn player_facing_field(observation: &TerrainObservation, profile: &Profile, now: f64) -> Vec<Light> {
+    let mut light = light_field(observation, profile, now);
+    let width=observation.width;
+    let height=observation.height;
+    if width==0 || height==0 {return light;}
+    let mut observed=vec![None;light.len()];
+    let mut absolutely_dark=vec![false;light.len()];
+    for source in observation.light_sources.iter().filter(|s|s.kind=="potion-darkness-override") {
+        for &at in &source.cells {
+            if let Some(slot)=absolutely_dark.get_mut(at) {*slot=true;}
+        }
+    }
+    let adjustment=(profile.number("lighting.ambient")-1.)*100.;
+    for c in &observation.cells {
+        if let Some(slot)=observed.get_mut(c.index){*slot=Some(c);}
+    }
+    for c in observation.cells.iter().filter(|c|c.direct && c.current && blocked(c)) {
+        if c.index>=light.len(){continue;}
+        let (x,y)=((c.index%width) as i32,(c.index/width) as i32);
+        let mut face:Option<(f64,Light)>=None;
+        for (dx,dy) in [(0,-1),(-1,0),(1,0),(0,1)] {
+            let Some(other)=known(&observed,width,height,x+dx,y+dy) else {continue;};
+            if !other.direct || other.dream_plane!=c.dream_plane || blocked(other)
+                || other.distance+1e-6>=c.distance {continue;}
+            let incoming=light[other.index];
+            if face.is_none_or(|(distance,old)| other.distance+1e-6<distance ||
+                ((other.distance-distance).abs()<=1e-6 && incoming.illumination>old.illumination)) {
+                face=Some((other.distance,incoming));
+            }
+        }
+        let cell=&mut light[c.index];
+        let ambient=c.ambient.unwrap_or(0.);
+        let absolute=absolutely_dark[c.index];
+        let native=if absolute {-100.} else if let Some((_,near))=face {
+            // Both fields use the same appearance ambient offset. Keep the
+            // material's ambient level but transfer only the approach lighting.
+            let near_ambient=near.ambient-adjustment;
+            if near.illumination>near_ambient {ambient.max(near.illumination)}
+            else {(ambient+near.illumination-near_ambient).clamp(-100.,100.)}
+        } else {ambient};
+        cell.illumination=native;
+        cell.energy=[0.;3];
+        cell.wall_energy=[0.;3];
+        if let Some(display)=&mut cell.display {
+            let mut value=if absolute {-100.} else {native+adjustment};
+            if !absolute {
+                if let Some((_,near))=face {
+                    if let Some(v)=near.display {value+=v.illumination-near.illumination-adjustment;}
+                    display.tint=near.display.map_or([1.;3],|v|v.tint);
+                    cell.energy=near.energy;
+                    cell.wall_energy=near.wall_energy;
+                } else {display.tint=[1.;3];}
+            } else {display.tint=[1.;3];}
+            display.illumination=value;
+            display.multiplier=crate::color::light_ui::multiplier(value);
+        }
+    }
+    light
 }
