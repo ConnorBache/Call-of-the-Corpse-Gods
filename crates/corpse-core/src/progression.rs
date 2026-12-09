@@ -72,7 +72,7 @@ pub fn definition_for_run(run: &Run, id: &str) -> Option<&'static Ability> {
         let metadata=if overflow {&SOUL_OVERFLOW}else{&SOUL};
         return Some(metadata.get_or_init(|| Ability {
             id: id.into(), god_id: 10., name: "Soul Stone".into(),
-            description: if overflow { "Abilities and amulets draw from Soul Stone before your main energy. Holds 50 energy. Energy-restoring items fill your main energy first; any extra recharges Soul Stone." } else {
+            description: if overflow { "Abilities and amulets draw from Soul Stone before your main energy. Holds 50 energy. Any excess energy restoration recharges the Soul Stone." } else {
                 "Other abilities and amulets use this abilities energy before using your own. It has 50 energy, and items that replenish your main energy also replenish this ability's energy."
             }.into(),
             flags: vec!["passive".into()],
