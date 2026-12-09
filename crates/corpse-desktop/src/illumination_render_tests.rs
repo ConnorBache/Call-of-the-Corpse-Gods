@@ -40,6 +40,7 @@ fn illumination_native_calibration_pixels_and_all_incremental_paths(){
         let baseline=crate::observe::observe(&room(0.,tile,false));let base=center(&baseline).clone();
         let y=144+row as i32*115;sheet.text(tile,12,y+28,12,[210,214,225]);
         let mut sampled=Vec::new();
+        let mut torch_scalar=80.;
         for (column,(level,torch)) in levels().into_iter().enumerate(){
             let run=room(level,tile,torch);let frozen=serde_json::to_vec(&run).unwrap();let rng=run.rng;
             let view=crate::observe::observe(&run);let sample=center(&view);let o=&view.terrain_snapshot.as_ref().unwrap().cells[6*21+10];
@@ -53,10 +54,12 @@ fn illumination_native_calibration_pixels_and_all_incremental_paths(){
             rows.push(serde_json::json!({"terrain":tile,"illumination":o.illumination,"ambient":o.ambient,"torch":torch,"foreground":sample.fg,"background":sample.bg,"zeroBackground":base.bg,"directChance":o.direct_chance,"seed":run.seed,"position":[run.player.x,run.player.y],"presentationMs":0,"nativeFrame":[1280,800],"crop":[image.0,image.1],"cropRgbaCrc32":crc32fast::hash(&image.2),"fullRetainedTileEqual":true}));
             png(&format!("{tile}-{}{}",level as i32,if torch{"-torch"}else{""}),&full);
             sampled.push(sample.bg);
+            if torch { torch_scalar=sample.display_light.unwrap().illumination; }
             assert_eq!(serde_json::to_vec(&run).unwrap(),frozen);assert_eq!(run.rng,rng);previous=Some(view);
         }
         assert_ne!(sampled[4],sampled[6]);assert_ne!(sampled[6],sampled[8]);
-        let neutral=crate::color::luminance(sampled[9]);let warm=crate::color::luminance(sampled[10]);
+        let neutral=crate::color::luminance(DisplayLight::neutral(torch_scalar).apply(base.bg));
+        let warm=crate::color::luminance(sampled[10]);
         assert!((neutral-warm).abs()<0.004,"{tile}: equal scalar light retains perceived brightness: {neutral}/{warm}");
     }
     sheet.text("Columns use copied native 3x3 map crops, with no recoloring or resizing. Neutral 80 is included beside torch 80 for comparison.",20,746,11,[180,184,195]);

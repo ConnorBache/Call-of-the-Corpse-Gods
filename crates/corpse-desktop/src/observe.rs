@@ -1604,7 +1604,8 @@ fn terrain_frame_palette(
     let width = observation.width;
     let height = observation.height;
     let _terrain_span=corpse_core::timing::span("desktop.observe.terrain_frame");
-    let mut light = crate::appearance_light::light_field(observation, profile, now);
+    let mut light = if flesh {crate::appearance_light::player_facing_field(observation, profile, now)}
+        else {crate::appearance_light::light_field(observation, profile, now)};
     // Frozen source-v48 parity uses the historical color pipeline explicitly.
     if !flesh { for light in &mut light { light.display = None; } }
     let _style_span=corpse_core::timing::span("desktop.observe.terrain_style_cells");
@@ -2720,7 +2721,8 @@ fn terrain_frame_palette_json_reference(
     let width = observation.width;
     let height = observation.height;
     let _terrain_span=corpse_core::timing::span("desktop.observe.terrain_frame");
-    let mut light = crate::appearance_light::light_field(observation, profile, now);
+    let mut light = if flesh {crate::appearance_light::player_facing_field(observation, profile, now)}
+        else {crate::appearance_light::light_field(observation, profile, now)};
     // Frozen source-v48 parity uses the historical color pipeline explicitly.
     if !flesh { for light in &mut light { light.display = None; } }
     let _style_span=corpse_core::timing::span("desktop.observe.terrain_style_cells");

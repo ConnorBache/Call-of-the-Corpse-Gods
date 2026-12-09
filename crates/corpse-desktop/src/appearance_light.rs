@@ -72,7 +72,7 @@ fn category<'a>(
     }
 }
 fn blocked(cell: &ObservedCell) -> bool {
-    matches!(cell.tile.as_deref(), Some("wall" | "tree")) || cell.door_open == Some(false)
+    cell.door_open.map_or_else(|| matches!(cell.tile.as_deref(), Some("wall" | "tree" | "brush" | "door")), |open| !open)
 }
 fn known<'a>(
     cells: &[Option<&'a ObservedCell>],
@@ -379,4 +379,159 @@ pub fn light_field(
         out[i].wall_energy = wall[i].map(|v| v as f64);
     }
     out
+}
+
+/// Render opaque surfaces from the visible open approach, not from the light
+/// field sampled at their centers. The latter deliberately admits opaque
+/// endpoints for gameplay but mixes contributions hitting opposite faces.
+/// Only directly known, same-plane neighbors closer to the viewer qualify.
+/// Four cardinal reads per surface, no additional world rays.
+pub(crate) fn player_facing_field(observation: &TerrainObservation, profile: &Profile, now: f64) -> Vec<Light> {
+    let mut light = light_field(observation, profile, now);
+    let width=observation.width;
+    let height=observation.height;
+    if width==0 || height==0 {return light;}
+    let mut observed=vec![None;light.len()];
+    let mut absolutely_dark=vec![false;light.len()];
+    for source in observation.light_sources.iter().filter(|s|s.kind=="potion-darkness-override") {
+        for &at in &source.cells {
+            if let Some(slot)=absolutely_dark.get_mut(at) {*slot=true;}
+        }
+    }
+    let adjustment=(profile.number("lighting.ambient")-1.)*100.;
+    for c in &observation.cells {
+        if let Some(slot)=observed.get_mut(c.index){*slot=Some(c);}
+    }
+    for c in observation.cells.iter().filter(|c|c.direct && c.current && blocked(c)) {
+        if c.index>=light.len(){continue;}
+        let (x,y)=((c.index%width) as i32,(c.index/width) as i32);
+        let mut face:Option<(f64,Light)>=None;
+        for (dx,dy) in [(0,-1),(-1,0),(1,0),(0,1)] {
+            let Some(other)=known(&observed,width,height,x+dx,y+dy) else {continue;};
+            if !other.direct || other.dream_plane!=c.dream_plane || blocked(other)
+                || other.distance+1e-6>=c.distance {continue;}
+            let incoming=light[other.index];
+            if face.is_none_or(|(distance,old)| other.distance+1e-6<distance ||
+                ((other.distance-distance).abs()<=1e-6 && incoming.illumination>old.illumination)) {
+                face=Some((other.distance,incoming));
+            }
+        }
+        let cell=&mut light[c.index];
+        let ambient=c.ambient.unwrap_or(0.);
+        let absolute=absolutely_dark[c.index];
+        let native=if absolute {-100.} else if let Some((_,near))=face {
+            // Both fields use the same appearance ambient offset. Keep the
+            // material's ambient level but transfer only the approach lighting.
+            (ambient+near.illumination-(near.ambient-adjustment)).clamp(-100.,100.)
+        } else {ambient};
+        cell.illumination=native;
+        cell.energy=[0.;3];
+        cell.wall_energy=[0.;3];
+        if let Some(display)=&mut cell.display {
+            let mut value=if absolute {-100.} else {native+adjustment};
+            if !absolute {
+                if let Some((_,near))=face {
+                    if let Some(v)=near.display {value+=v.illumination-near.illumination-adjustment;}
+                    display.tint=near.display.map_or([1.;3],|v|v.tint);
+                    cell.energy=near.energy;
+                    cell.wall_energy=near.wall_energy;
+                } else {display.tint=[1.;3];}
+            } else {display.tint=[1.;3];}
+            display.illumination=value;
+            display.multiplier=crate::color::light_ui::multiplier(value);
+        }
+    }
+    light
+}
+
+#[cfg(test)]
+mod wall_face_tests {
+    use super::*;
+    use corpse_core::{Floor, FloorDoorsEntry, FloorLightSourcesEntry, Run};
+    use std::sync::Arc;
+
+    const W:usize=11;
+    const H:usize=9;
+    const Y:usize=4;
+    const X:usize=5;
+    const AT:usize=Y*W+X;
+    const FAR:usize=AT+2;
+
+    fn room(kind:&str, open:bool, source:Option<usize>) -> Run {
+        let mut run:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        run.simulation_revision=52.0.into();
+        run.brush_silhouette_from=0usize.into();
+        run.player.x=2.;
+        run.player.y=Y as f64;
+        run.player.stats.perception=300.;
+        run.player.active.clear();
+        run.player.conditions.clear();
+        run.player.abilities.clear();
+        run.actors.clear();
+        run.ground.clear();
+        let mut tiles=vec!["floor".to_owned();W*H];
+        for y in 0..H {
+            for x in 0..W {
+                if y==0 || y==H-1 || x==0 || x==W-1 || x==X {tiles[y*W+x]="wall".into();}
+            }
+        }
+        tiles[AT]=if kind=="door" {"floor"} else {kind}.into();
+        let mut floor=Floor{depth:run.depth,width:(W as f64).into(),height:(H as f64).into(),
+            tiles, lights:vec![0.;W*H],seen:vec![false;W*H],..Default::default()};
+        if kind=="door" {
+            floor.doors=[(AT.to_string(),FloorDoorsEntry{open,..Default::default()})]
+                .into_iter().collect::<indexmap::IndexMap<_,_>>().into();
+        }
+        if let Some(x)=source {
+            floor.light_sources=vec![FloorLightSourcesEntry{x:x as f64,y:Y as f64,
+                power:100.,falloff:10.,kind:"torch".to_owned().into()}].into();
+        }
+        run.floors=vec![Arc::new(floor)];
+        run
+    }
+
+    fn painted(run:&Run,at:usize)->Option<([u8;3],[u8;3])> {
+        let view=crate::observe::observe(run);
+        view.cells.iter().take(view.terrain_count).find(|c|c.x==at%W && c.y==at/W)
+            .map(|c|(c.fg,c.bg))
+    }
+
+    #[test]
+    fn opaque_faces_ignore_far_side_light_but_keep_near_side_light() {
+        for kind in ["wall","door","tree","brush"] {
+            let hidden=room(kind,false,Some(X+2));
+            let dark=room(kind,false,None);
+            let front=room(kind,false,Some(X-2));
+            let o=corpse_core::vision::observe_terrain(&hidden).unwrap();
+            assert!(o.cells[AT].direct,"{kind} endpoint should be visible");
+            assert!(o.cells[AT].illumination.unwrap()>0.,"{kind}: fixture must exercise the center light leak");
+            assert!(o.cells[FAR].tile.is_none(),"{kind}: hidden room geometry");
+            assert!(painted(&hidden,FAR).is_none());
+            assert_eq!(painted(&hidden,AT),painted(&dark,AT),"{kind} leaking through");
+            assert_ne!(painted(&front,AT),painted(&dark,AT),"{kind} lost its legitimate light");
+        }
+    }
+
+    #[test]
+    fn open_door_transmits_light_and_remembered_walls_do_not_relight() {
+        let open=room("door",true,Some(X+2));
+        let closed=room("door",false,Some(X+2));
+        assert_ne!(painted(&open,AT-1),painted(&closed,AT-1),"light should enter through open doorway");
+        assert!(painted(&open,FAR).is_some());
+        let with_torch=room("wall",false,Some(X+2));
+        let without=room("wall",false,None);
+        let replay=|run:&Run| {
+            let mut o=corpse_core::vision::observe_terrain(run).unwrap();
+            let c=&mut o.cells[AT];
+            c.direct=false;c.current=false;c.remembered=true;c.knowledge="remembered".into();
+            c.illumination=None;c.ambient=None;
+            let p=Profile::default();
+            let (cells,_,_)=crate::observe::terrain_frame(&o,&p,23,0.);
+            let c=cells.iter().find(|c|c.x==X&&c.y==Y).unwrap();
+            (c.fg,c.bg,c.display_light.is_none())
+        };
+        let remembered=replay(&with_torch);
+        assert_eq!(remembered,replay(&without));
+        assert!(remembered.2);
+    }
 }
