@@ -3509,3 +3509,102 @@ mod dry_brush_palette_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod wall_face_tests {
+    use crate::appearance_profile::Profile;
+    use corpse_core::{Floor, FloorDoorsEntry, FloorLightSourcesEntry, Run};
+    use std::sync::Arc;
+
+    const W:usize=11;
+    const H:usize=9;
+    const Y:usize=4;
+    const X:usize=5;
+    const AT:usize=Y*W+X;
+    const FAR:usize=AT+2;
+
+    fn room(kind:&str, open:bool, source:Option<usize>) -> Run {
+        let mut run:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        run.simulation_revision=52.0.into();
+        run.brush_silhouette_from=0usize.into();
+        run.player.x=2.;
+        run.player.y=Y as f64;
+        run.player.stats.perception=300.;
+        run.player.active.clear();
+        run.player.conditions.clear();
+        run.player.abilities.clear();
+        run.actors.clear();
+        run.ground.clear();
+        let mut tiles=vec!["floor".to_owned();W*H];
+        for y in 0..H {
+            for x in 0..W {
+                if y==0 || y==H-1 || x==0 || x==W-1 || x==X {tiles[y*W+x]="wall".into();}
+            }
+        }
+        tiles[AT]=if kind=="door" {"floor"} else {kind}.into();
+        let mut floor=Floor{depth:run.depth,width:(W as f64).into(),height:(H as f64).into(),
+            tiles, lights:vec![0.;W*H],seen:vec![false;W*H],..Default::default()};
+        if kind=="door" {
+            floor.doors.get_or_insert_with(Default::default)
+                .insert(AT.to_string(),FloorDoorsEntry{open,..Default::default()});
+        }
+        if let Some(x)=source {
+            floor.light_sources=vec![FloorLightSourcesEntry{x:x as f64,y:Y as f64,
+                power:100.,falloff:10.,kind:"torch".to_owned().into()}].into();
+        }
+        run.floors=vec![Arc::new(floor)];
+        run
+    }
+
+    fn painted(run:&Run,at:usize)->Option<([u8;3],[u8;3],Vec<u8>)> {
+        let view=super::observe(run);
+        let cell=view.cells.iter().take(view.terrain_count).find(|c|c.x==at%W && c.y==at/W)?;
+        let mut p=crate::render::Painter::new();
+        p.game_at(&view,"",false,0.);
+        let (cw,ch,ox,oy)=p.map_layout(view.width,view.height);
+        let sample=p.logical_damage_rect(ox+(at%W) as i32*cw,oy+(at/W) as i32*ch,cw,ch).unwrap();
+        let pixels=(sample.y..sample.y+sample.h).flat_map(|y| {
+            p.pixels[(y*p.width+sample.x)*4..(y*p.width+sample.x+sample.w)*4].iter().copied()
+        }).collect();
+        Some((cell.fg,cell.bg,pixels))
+    }
+
+    #[test]
+    fn opaque_faces_ignore_far_side_light_but_keep_near_side_light() {
+        for kind in ["wall","door","tree","brush"] {
+            let hidden=room(kind,false,Some(X+2));
+            let dark=room(kind,false,None);
+            let front=room(kind,false,Some(X-2));
+            let o=corpse_core::vision::observe_terrain(&hidden).unwrap();
+            assert!(o.cells[AT].direct,"{kind} endpoint should be visible");
+            assert!(o.cells[AT].illumination.unwrap()>0.,"{kind}: fixture must exercise the center light leak");
+            assert!(o.cells[FAR].tile.is_none(),"{kind}: hidden room geometry");
+            assert!(painted(&hidden,FAR).is_none());
+            assert!(painted(&hidden,AT)==painted(&dark,AT),"{kind} leaking through");
+            assert_ne!(painted(&front,AT),painted(&dark,AT),"{kind} lost its legitimate light");
+        }
+    }
+
+    #[test]
+    fn open_door_transmits_light_and_remembered_walls_do_not_relight() {
+        let open=room("door",true,Some(X+2));
+        let closed=room("door",false,Some(X+2));
+        assert_ne!(painted(&open,AT-1),painted(&closed,AT-1),"light should enter through open doorway");
+        assert!(painted(&open,FAR).is_some());
+        let with_torch=room("wall",false,Some(X+2));
+        let without=room("wall",false,None);
+        let replay=|run:&Run| {
+            let mut o=corpse_core::vision::observe_terrain(run).unwrap();
+            let c=&mut o.cells[AT];
+            c.direct=false;c.current=false;c.remembered=true;c.knowledge="remembered".into();
+            c.illumination=None;c.ambient=None;
+            let p=Profile::default();
+            let (cells,_,_)=super::terrain_frame(&o,&p,23,0.);
+            let c=cells.iter().find(|c|c.x==X&&c.y==Y).unwrap();
+            (c.fg,c.bg,c.display_light.is_none())
+        };
+        let remembered=replay(&with_torch);
+        assert_eq!(remembered,replay(&without));
+        assert!(remembered.2);
+    }
+}
