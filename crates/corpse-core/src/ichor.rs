@@ -477,6 +477,40 @@ pub fn habitat_path_allowed(f: &Floor, a: &Actor, i: usize) -> bool {
     }
     habitat_valid(f, a, (i % f.width()) as f64, (i / f.width()) as f64)
 }
+/// A voluntary move may end in water, but its next current displacement must
+/// also stay in habitat. The terrain-only check deliberately ignores occupancy:
+/// a blocker can move before the current phase, and a contested shallow bank
+/// can instead use any of the at most four alternate banks. No RNG or search.
+fn aquatic_current_safe(r: &Run, f: &Floor, a: &Actor, at: usize) -> bool {
+    if !r.rooms_first_shifting_pits_birth.value_or(false)
+        || a.id == r.player.id
+        || !a.abilities.iter().any(|id| id == "enemy:beast:aquatic")
+        || a.abilities.iter().any(|id| id == "enemy:beast:ichor-bound")
+    {
+        return true;
+    }
+    let Some(to) = crate::environment::current_destination_revision(
+        f, at, r.simulation_revision.value_or(29.),
+    ) else { return true; };
+    if crate::environment::is_flying_in(r, a) { return true; }
+    let has_links = f.portals.as_ref().is_some_and(|v| !v.is_empty())
+        || f.non_euclidean.as_ref().is_some_and(|v| !v.is_empty())
+        || f.speed_up.as_ref().is_some_and(|v| !v.is_empty())
+        || f.rooms_first_links.as_ref().is_some_and(|v| !v.is_empty());
+    let valid = |cell| habitat_valid(f, a, (cell % f.width()) as f64, (cell / f.width()) as f64);
+    let safe = |cell| {
+        valid(cell)
+            && (!has_links || crate::portals::walking_exits(f, at, cell).into_iter().all(valid))
+    };
+    safe(to)
+        && (!crate::shore_currents::bank(f, to)
+            || crate::shore_currents::alternate_bank(f, at, |cell| !safe(cell)).is_none())
+}
+
+pub(crate) fn voluntary_habitat_path_allowed(r: &Run, f: &Floor, a: &Actor, at: usize) -> bool {
+    habitat_path_allowed(f, a, at) && aquatic_current_safe(r, f, a, at)
+}
+
 pub fn stranded(r: &Run, a: &Actor) -> bool {
     !habitat_valid(r.floor().expect("current floor"), a, a.x, a.y)
 }
@@ -505,6 +539,15 @@ pub fn movement_allowed(r: &Run, a: &Actor, x: f64, y: f64) -> bool {
         return false;
     }
     habitat_valid(r.floor().unwrap(), a, x, y)
+}
+
+pub(crate) fn voluntary_movement_allowed(r: &Run, a: &Actor, x: f64, y: f64) -> bool {
+    if !movement_allowed(r, a, x, y) { return false; }
+    if crate::engine::condition(a, "forcedMove") != 0. || (x == a.x && y == a.y) {
+        return true;
+    }
+    let f = r.floor().unwrap();
+    aquatic_current_safe(r, f, a, y as usize * f.width() + x as usize)
 }
 /// enemyHitEffects invocation is after the landed hit, even zero damage, but
 /// the source returns immediately if the defender has died.
@@ -548,5 +591,120 @@ pub fn siphon_hit(r: &mut Run, attacker: f64, defender: f64) {
                 "enemy"
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod aquatic_current_tests {
+    use super::*;
+    use crate::{engine, Field, movement::Point};
+
+    const SWIMMER: f64 = 200.;
+    const START_X: usize = 10;
+    const CURRENT_X: usize = 11;
+    const BANK_X: usize = 12;
+    const Y: usize = 10;
+
+    fn tile(r: &mut Run, x: usize, y: usize, kind: &str) {
+        let f = r.floor_mut().unwrap();
+        let at = y * f.width() + x;
+        f.tiles[at] = kind.into();
+    }
+
+    fn scene(kind: &str) -> Run {
+        let mut r: Run = serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        r.simulation_revision = 52.0.into();
+        r.rooms_first_shifting_pits_birth = true.into();
+        r.player.x = 18.;
+        r.player.y = Y as f64;
+        r.next_id = 201.;
+        r.actors_at_mut(r.depth).clear();
+        let mut a = crate::new_creatures::template(kind).unwrap().clone();
+        a.id = SWIMMER;
+        a.x = START_X as f64;
+        a.y = Y as f64;
+        r.actors_at_mut(r.depth).push(a);
+        {
+            let f = r.floor_mut().unwrap();
+            f.tiles.fill("wall".into());
+            let at = Y * f.width() + CURRENT_X;
+            let mut currents = vec![0.; f.tiles.len()];
+            currents[at] = 3.;
+            f.currents = currents.into();
+            f.ichor = Field::Missing;
+            f.environment = Field::Missing;
+            f.portals = Field::Missing;
+            f.non_euclidean = Field::Missing;
+            f.speed_up = Field::Missing;
+            f.rooms_first_links = Field::Missing;
+        }
+        tile(&mut r, 18, Y, "floor");
+        tile(&mut r, START_X, Y, "water");
+        tile(&mut r, CURRENT_X, Y, "water");
+        tile(&mut r, BANK_X, Y, "floor");
+        r
+    }
+
+    #[test]
+    fn aquatic_shore_current_blocks_voluntary_entry_but_not_forced_stranding() {
+        for kind in ["eel", "shark"] {
+            let mut r = scene(kind);
+            let rng = r.rng;
+            assert!(!engine::move_actor(&mut r, SWIMMER, 1., 0., false).unwrap());
+            assert_eq!(engine::actor(&r, SWIMMER).unwrap().x, START_X as f64);
+            assert_eq!(r.rng, rng);
+
+            let mut legacy = r.clone();
+            legacy.rooms_first_shifting_pits_birth = Field::Missing;
+            assert!(engine::move_actor(&mut legacy, SWIMMER, 1., 0., false).unwrap());
+            assert_eq!(engine::actor(&legacy, SWIMMER).unwrap().x, CURRENT_X as f64);
+
+            // A creature already on that tile (from spawning, knockback or
+            // earlier drift) is still pushed ashore by the real current tick.
+            engine::actor_mut_trusted(&mut r, SWIMMER).unwrap().x = CURRENT_X as f64;
+            crate::currents::tick_currents(&mut r).unwrap();
+            let a = engine::actor(&r, SWIMMER).unwrap();
+            assert_eq!(a.x, BANK_X as f64);
+            assert!(stranded(&r, a));
+            assert_eq!(engine::condition(a, "forcedMove"), 0.);
+        }
+    }
+
+    #[test]
+    fn aquatic_shore_current_allows_water_and_avoids_possible_dry_fallback() {
+        for kind in ["water", "shallow-water"] {
+            let mut r = scene("shark");
+            tile(&mut r, BANK_X, Y, kind);
+            assert!(engine::move_actor(&mut r, SWIMMER, 1., 0., false).unwrap());
+            crate::currents::tick_currents(&mut r).unwrap();
+            let a = engine::actor(&r, SWIMMER).unwrap();
+            assert_eq!(a.x, BANK_X as f64);
+            assert!(!stranded(&r, a));
+        }
+
+        let mut r = scene("shark");
+        tile(&mut r, BANK_X, Y, "shallow-water");
+        tile(&mut r, CURRENT_X, Y - 1, "floor");
+        r.player.x = BANK_X as f64; // occupying the preferred shallow exit
+        assert!(!engine::move_actor(&mut r, SWIMMER, 1., 0., false).unwrap());
+        engine::actor_mut_trusted(&mut r, SWIMMER).unwrap().x = CURRENT_X as f64;
+        crate::currents::tick_currents(&mut r).unwrap();
+        let a = engine::actor(&r, SWIMMER).unwrap();
+        assert_eq!((a.x, a.y), (CURRENT_X as f64, (Y - 1) as f64));
+        assert!(stranded(&r, a));
+    }
+
+    #[test]
+    fn aquatic_shore_current_planner_uses_the_safe_route() {
+        let mut r = scene("shark");
+        for x in START_X..=13 { tile(&mut r, x, Y - 1, "water"); }
+        for x in START_X..=12 { tile(&mut r, x, Y + 1, "wall"); }
+        tile(&mut r, 13, Y, "water");
+        let goal = Point { x: 13, y: Y as i32 };
+        let step = engine::creature_path_step(&mut r, SWIMMER, goal).unwrap();
+        assert_eq!(step.y, -1);
+        assert!(engine::move_actor(&mut r, SWIMMER, step.x as f64, step.y as f64, false).unwrap());
+        crate::currents::tick_currents(&mut r).unwrap();
+        assert_eq!(engine::actor(&r, SWIMMER).unwrap().y, (Y - 1) as f64);
     }
 }

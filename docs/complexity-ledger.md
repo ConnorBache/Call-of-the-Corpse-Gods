@@ -2967,3 +2967,38 @@ brush penalty for seeing the terrain itself, not for spotting creatures or
 for rendering its shade. Existing opaque-intermediate semantics apply:
 neither the ray's origin nor its endpoint shuts off the ray. The replay
 stores one O(1) command boundary; prior visibility is preserved.
+
+## Click-to-move through sticky terrain and ice
+
+A committed move reports a command-local terrain delay in O(1) time and bytes.
+It is not stored in saves, replay commands, or rewind state. The desktop keeps
+one origin point and, after a delay with no displacement, runs its existing
+threat/health checks and known-route replan. For V floor tiles and at most 8
+action phases this retains the existing O(V log V) weighted search time and O(V)
+scratch, plus existing threat/terrain observation. One retry is scheduled per
+ordinary movement/animation boundary; there is no synchronous retry loop and the
+same hazard preflight runs again before each attempt.
+
+## Aquatic voluntary current avoidance
+
+An aquatic movement candidate checks the encoded next current step, including
+up to four shore alternates where occupancy could redirect a push. No RNG,
+actor scan, or added search is needed for ordinary water. With linked movement
+terrain, each examined exit can pay the existing O(P+G+E) link query for P
+portal pairs, G pocket groups and E possible exits. This cost is per eligible
+checked tile: existing path masks evaluate up to V tiles, and the committed
+voluntary step checks its allowed arrivals again. The guard avoids extra
+whole-floor state or new serialized fields. Forced displacement and existing
+replay rules before the unreleased Shifting Pit generation boundary are unchanged.
+
+## Final-terrain doors
+
+The modern Rooms First generator keeps D planned mouths as candidates until
+after terrain, lakes, diagonal repairs, torch fixtures, and stairs. A set of
+R exclusion entries from the finalized layout costs O(R log R) time and O(R)
+space. Each mouth checks fixed approach and side cells through ordered
+terrain maps and an accepted-door set, O(D(log V + log R + log D)) total
+for V tiles and O(D) result space. Final landmark reconciliation visits only the
+accepted doors, O(D K) with K digit length for stored cell keys. No random
+draws, path search, or terrain carving is added. Lighting, loot, and monster
+visibility use the admitted doors; late landmarks can only invalidate a door.

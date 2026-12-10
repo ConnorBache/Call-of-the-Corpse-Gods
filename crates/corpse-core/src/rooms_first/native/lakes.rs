@@ -282,6 +282,10 @@ fn corner_ground(m:&Terrain,p:Point)->&'static str{
 pub(super) fn install(m:Terrain)->Option<Lakes>{install_current(m,false)}
 
 pub(super) fn install_current(m:Terrain,new_layout:bool)->Option<Lakes>{
+    install_before_doors(m,new_layout,false)
+}
+
+pub(super) fn install_before_doors(m:Terrain,new_layout:bool,late_doors:bool)->Option<Lakes>{
     let f=&m.floor;
     let eligibility:Vec<_>=f.biomes.iter().enumerate().filter_map(|(g,&b)|(!lake_options(b,new_layout).is_empty()).then_some(g)).collect();
     let mut roll_rng=Random::from_str(&format!("{}:{}:lake-count",f.seed,f.depth));
@@ -404,7 +408,7 @@ pub(super) fn install_current(m:Terrain,new_layout:bool)->Option<Lakes>{
     let mut tiles=geometry;
     tiles.extend(overlay.iter().map(|(&p,&t)|(p,t)));
     let doors:Cells=f.doors.iter().copied().filter(|p|!m.removed_doors.contains(p)&&!overlay.contains_key(p)).collect();
-    let frames:Cells=doors.iter().flat_map(|p|f.routes.doors[p]).collect();
+    let frames:Cells=doors.iter().filter(|_|!late_doors).flat_map(|p|f.routes.doors[p]).collect();
     let mut opened=open;
     for &p in overlay.keys(){opened[pos(p)]=true;}
     let protected=m.paint.keys().chain(m.actors.keys()).chain(&reserved).copied().collect();
@@ -443,7 +447,7 @@ pub(super) fn finish_features_with_shifting(mut z:Lakes,teeth_disks:bool,waterfa
         .chain(z.overlay.keys()).chain(z.opened_diagonals.keys())
         .chain(z.terrain.features.iter().flat_map(|f|f.river_caps.iter()))
         .chain(z.terrain.waterfalls.iter().flat_map(|(_,trace)|trace)).copied().collect();
-    let frames=z.doors.iter().flat_map(|p|z.terrain.floor.routes.doors[p]).collect();
+    let frames=z.doors.iter().filter(|_|!shifting_pits).flat_map(|p|z.terrain.floor.routes.doors[p]).collect();
     let diagonals=open_diagonals(opened,&mut z.tiles,|p|corner_ground(&z.terrain,p),&protected,&frames)?;
     z.trees.retain(|p|!diagonals.contains_key(p));
     z.opened_diagonals.extend(diagonals);

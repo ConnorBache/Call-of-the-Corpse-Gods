@@ -125,7 +125,7 @@ pub(crate) fn replacement_step(r: &Run, id: f64, goal: Point, chosen: Point) -> 
     let terrain: Vec<_> = (0..n).map(|at| {
         let (x, y) = ((at % w) as f64, (at / w) as f64);
         engine::actor_passable(r, a, x, y) && !engine::bulwark_blocks(r, a, x, y)
-            && (terminal[at] || (crate::ichor::habitat_path_allowed(f, a, at)
+            && (terminal[at] || (crate::ichor::voluntary_habitat_path_allowed(r, f, a, at)
                 && (f.tiles[at] != "chasm" || flying)))
     }).collect();
     let allowed: Vec<_> = (0..n).map(|at| terrain[at] && (!occupied[at] || terminal[at] || at == source)).collect();

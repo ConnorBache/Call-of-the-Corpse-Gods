@@ -231,7 +231,13 @@ fn r52_chill_projection_respects_hidden_sources_ice_immunity_planes_and_owned_en
                 if variant=="oblivious-hidden" {r.player.abilities.push(corpse_core::revision50_combat::OBLIVIOUS.into());}
                 assert!(!vision::visible_actor(&r,engine::actor(&r,id).unwrap()));
             }
-            "ice"=>{let mut ring=revision52_swimming::make_ring(900.);ring.effect=corpse_core::revision50_rings::ICE_IMMUNITY.to_string().into();r.inventory.push(ring);}
+            "ice"=>{
+                // Ice Immunity is active only under the historical ring rules.
+                r.ring_rules_from=Field::Null;
+                let mut ring=revision52_swimming::make_ring(900.);
+                ring.effect=corpse_core::revision50_rings::ICE_IMMUNITY.to_string().into();
+                r.inventory.push(ring);
+            }
             "other-plane"|"half-here-other-plane"=>{
                 engine::actor_mut(&mut r,id).unwrap().conditions.insert("phantasmiiPlane".into(),1.);
                 r.dreamwalking=corpse_core::dreamwalking::State{depth:r.depth,floors:r.floors.clone(),..Default::default()}.into();
@@ -356,4 +362,81 @@ fn steam_warns_when_visible_and_deliberate_not_for_forced_moves_or_embers() {
     e.fire_kind.as_mut().unwrap()[to]=Some("embers".into());
     assert!(crate::hazards_ui::intentional(&r,&command).is_none());
     assert!(!observed_knowledge(&r).hazards[to]);
+}
+
+/// A click creates the route and each retry runs the real desktop dispatch,
+/// including the normal engine scheduler and pending animation feedback.
+#[test]
+fn r52_click_travel_retries_ice_and_glim_slime_without_another_click() {
+    use crate::{effects::Effects, temporal::Engine};
+    const WIDTH: usize = 79;
+    const HEIGHT: usize = 29;
+    const CELLS: usize = WIDTH * HEIGHT;
+    let position = |r: &Run| r.player.y as usize * WIDTH + r.player.x as usize;
+    for terrain in ["ice", "slime"] {
+        let mut r = room();
+        // Desktop's temporal engine validates real persisted map dimensions.
+        let f = r.floor_mut().unwrap();
+        f.width = (WIDTH as f64).into();
+        f.height = (HEIGHT as f64).into();
+        f.tiles = vec!["wall".into(); CELLS];
+        f.tiles[4 * WIDTH + 1 .. 4 * WIDTH + 8].fill("floor".into());
+        f.remembered_tiles = f.tiles.clone().into();
+        f.lights = vec![100.; CELLS];
+        f.seen = vec![true; CELLS];
+        let at = position(&r);
+        if terrain == "ice" {
+            let mut ice = vec![false; CELLS];
+            ice[at] = true;
+            r.floor_mut().unwrap().ice = ice.into();
+            // Choose a seed whose first two actual moves slip; the third
+            // can still slip and the route must remain active either way.
+            r.rng = (1..=128u32).find_map(|i| {
+                let mut probe = r.clone();
+                probe.rng = i.wrapping_mul(0x9e3779b9) as f64;
+                let cmd = Command::Move { dx: 1., dy: 0. };
+                (0..2).all(|_| engine::dispatch(&mut probe, &cmd).unwrap().terrain_delayed_move)
+                    .then_some(i.wrapping_mul(0x9e3779b9) as f64)
+            }).expect("two-slip test seed");
+        } else {
+            let mut slime = vec![0.; CELLS];
+            slime[at] = 1.;
+            r.floor_mut().unwrap().slime = slime.into();
+        }
+        let mut e = Engine::new(r).unwrap();
+        let mut effects = Effects::default();
+        let Start::Walk(mut walk) = start(&e.run, 7, 4) else { panic!("known corridor"); };
+        let mut delays = 0;
+        for attempt in 0..32 {
+            let cmd = walk.next_command(&e.run).unwrap().expect("route still active");
+            let before = (position(&e.run), e.run.tick);
+            let result = crate::dispatch(&mut e, &mut effects, attempt as f64 * 1000., &cmd).unwrap();
+            if result.terrain_delayed_move {
+                delays += 1;
+                assert_eq!(position(&e.run), before.0);
+                assert!(e.run.tick > before.1);
+            }
+            if !walk.after_dispatch(&e.run, &result).unwrap() { break; }
+        }
+        assert_eq!(position(&e.run), 4 * WIDTH + 7);
+        assert!(walk.path().is_empty());
+        assert!(delays >= if terrain == "ice" { 2 } else { 1 });
+    }
+}
+
+#[test]
+fn r52_click_travel_rechecks_safety_even_when_terrain_delays_the_move() {
+    let mut r = room();
+    corridor(&mut r);
+    let Start::Walk(mut travel) = start(&r, 7, 4) else { panic!("known corridor"); };
+    let Some(_) = travel.next_command(&r).unwrap() else { panic!("scheduled move"); };
+    r.player.hp -= 1.;
+    let out = engine::DispatchOutcome { terrain_delayed_move: true, ..Default::default() };
+    assert!(travel.after_dispatch(&r, &out).unwrap_err().contains("harmed"));
+    assert!(travel.path().is_empty());
+    let Start::Walk(mut travel) = start(&r, 7, 4) else { panic!("known corridor"); };
+    assert!(travel.next_command(&r).unwrap().is_some());
+    // Without the typed indication, a refused move must not spend more time.
+    assert!(!travel.after_dispatch(&r, &engine::DispatchOutcome::default()).unwrap());
+    assert!(travel.path().is_empty());
 }

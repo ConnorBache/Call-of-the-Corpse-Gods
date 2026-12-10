@@ -986,12 +986,19 @@ pub fn start(r: &Run, x: usize, y: usize) -> Start {
         Start::Walk(Travel::new(r, x, y, path))
     }
 }
+struct PendingStep {
+    step: Step,
+    origin: (f64, f64),
+    hp: f64,
+    attack: bool,
+}
+
 pub struct Travel {
     path: Vec<Step>,
     target: (usize, usize),
     depth: f64,
     knowledge: Snapshot,
-    pending: Option<(Step, f64, bool)>,
+    pending: Option<PendingStep>,
     exploring: bool,
 }
 impl Travel {
@@ -1066,20 +1073,35 @@ impl Travel {
             }
         }
         self.path.remove(0);
-        self.pending = Some((step, p.hp, attack));
+        self.pending = Some(PendingStep { step, origin: (p.x, p.y), hp: p.hp, attack });
         Ok(Some(Command::Move { dx, dy }))
     }
-    /// Call once after the prepared command was dispatched (or raised a hazard
-    /// confirmation). No simulation snapshot clone is needed.
+    /// Call once after dispatch. Only a confirmed terrain delay may retain a
+    /// route without an arrival; errors and hazard prompts still stop travel.
+    pub fn after_dispatch(&mut self, r: &Run, result: &engine::DispatchOutcome) -> Result<bool, String> {
+        self.resolve_step(r, false, result.terrain_delayed_move)
+    }
+
+    #[cfg(test)]
     pub fn after_step(&mut self, r: &Run, hazard_open: bool) -> Result<bool, String> {
-        let Some((step, hp, attack)) = self.pending.take() else {
+        self.resolve_step(r, hazard_open, false)
+    }
+
+    fn resolve_step(&mut self, r: &Run, hazard_open: bool, terrain_delayed: bool) -> Result<bool, String> {
+        let Some(PendingStep { step, origin, hp, attack }) = self.pending.take() else {
             return Ok(false);
         };
         if attack {
             self.path.clear();
             return Err("Travel paused after attacking the blocking creature.".into());
         }
-        if step.uncertain && !hazard_open {
+        if r.depth != self.depth || r.status != "playing" || !r.offers.is_empty() || hazard_open {
+            self.path.clear();
+            return Ok(false);
+        }
+        let position = (r.player.x, r.player.y);
+        let retry = terrain_delayed && position == origin;
+        if step.uncertain && !retry {
             self.path.clear();
             let arrived = r.floor().is_some_and(|f|
                 corpse_core::non_euclidean_generation::exits(f,step.y*f.width()+step.x)
@@ -1089,11 +1111,7 @@ impl Travel {
             }
             return Ok(false);
         }
-        if r.depth != self.depth
-            || r.player.x != step.arrival_x as f64
-            || r.player.y != step.arrival_y as f64
-            || hazard_open
-        {
+        if !retry && position != (step.arrival_x as f64, step.arrival_y as f64) {
             self.path.clear();
             return Ok(false);
         }
@@ -1116,7 +1134,7 @@ impl Travel {
                 corpse_core::non_euclidean_generation::exits(f,self.target.1*f.width()+self.target.0)
                     .contains(&(r.player.y as usize*f.width()+r.player.x as usize))
             }));
-        if !reached {
+        if retry || !reached {
             self.path = path_to(r, self.target.0, self.target.1, false);
             if self.path.is_empty() {
                 return Err("Travel paused: no known route reaches that destination.".into());
@@ -1469,7 +1487,7 @@ mod tests {
         r.player.conditions.clear();r.actors.clear();r.offers.clear();
         let f=r.floor_mut().unwrap();f.tiles.fill("floor".into());f.portals=vec![corpse_core::portals_generation::PortalPair{a:23,b:26,color_index:0}].into();
         let step=Step{x:2,y:3,arrival_x:5,arrival_y:3,uncertain:false};let mut t=Travel::new(&r,2,3,vec![step]);
-        t.pending=Some((step,r.player.hp,false));t.path.clear();r.player.x=5.;
+        t.pending=Some(PendingStep { step, origin: (r.player.x, r.player.y), hp: r.player.hp, attack: false });t.path.clear();r.player.x=5.;
         assert!(!t.after_step(&r,false).unwrap());assert!(t.path.is_empty());
     }
     #[test]

@@ -2947,7 +2947,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
                             hazard_prompt = Some((command, message));
                         } else {
                             match dispatch(r, &mut effects, now, &command) {
-                                Ok(_) => match walk.after_step(&r.run, false) {
+                                Ok(outcome) => match walk.after_dispatch(&r.run, &outcome) {
                                     Ok(true) => travel = Some((walk, now + 45.)),
                                     Ok(false) => {}
                                     Err(e) => { if !quiet { notice = e; } },
