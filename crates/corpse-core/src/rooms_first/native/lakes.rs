@@ -390,7 +390,8 @@ pub(super) fn install_current(m:Terrain,new_layout:bool)->Option<Lakes>{
 }
 
 /// Decorate surviving dry ground without moving or repainting a lake.
-/// Reject a combined draft if any room connection (wet or dry) is lost.
+/// Preserve every traversable route. Land-only routes may gain an ordinary
+/// swimmable river crossing, as before, but not another liquid or a chasm.
 /// Rocks newly carved by fixtures then get a second diagonal-only check.
 pub(super) fn finish_features(mut z:Lakes,teeth_disks:bool)->Option<Lakes>{
     let walk=|tiles:&BTreeMap<Point,&'static str>,dry:bool|{
@@ -412,10 +413,15 @@ pub(super) fn finish_features(mut z:Lakes,teeth_disks:bool)->Option<Lakes>{
     let diagonals=open_diagonals(opened,&mut z.tiles,|p|corner_ground(&z.terrain,p),&protected,&frames)?;
     z.trees.retain(|p|!diagonals.contains_key(p));
     z.opened_diagonals.extend(diagonals);
-    if !before.iter().zip([false,true]).all(|(prior,dry)|{
-        let after=components(&walk(&z.tiles,dry),&z.terrain);
-        (!dry&&all_reachable(&after)||dry)&&prior.is_subset(&reach_pairs(&after))
-    }){return None;}
+    let wet=components(&walk(&z.tiles,false),&z.terrain);
+    if !all_reachable(&wet)||!before[0].is_subset(&reach_pairs(&wet)){return None;}
+    let mut dry=walk(&z.tiles,true);
+    for f in z.terrain.features.iter().filter(|f|f.kind=="river"){
+        for (&p,&t) in &f.tiles {
+            if t=="deep water"{dry[pos(p)]=true;}
+        }
+    }
+    if !before[1].is_subset(&reach_pairs(&components(&dry,&z.terrain))){return None;}
     Some(z)
 }
 
