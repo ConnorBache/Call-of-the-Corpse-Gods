@@ -2219,7 +2219,7 @@ fn terrain_frame_palette(
                 },
             );
         }
-        let fg = crate::color::composite(
+        let mut fg = crate::color::composite(
             bg,
             fg,
             crate::color::ink_alpha(tile, important)

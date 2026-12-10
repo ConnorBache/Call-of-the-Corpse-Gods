@@ -166,10 +166,10 @@ index 96803d3..55baead 100644
          "chiseled stone"|"rocky earth"|"flesh"|"sand"|"uneven stone"|"honeycomb"|"Extradimensional Space"|
          "snow"|"ice"|"contorted flesh"|"stomach lining"|"tongue"|"otherworldly stone"|"honey" => "floor",
 diff --git a/crates/corpse-core/src/rooms_first/native/features.rs b/crates/corpse-core/src/rooms_first/native/features.rs
-index 68a7508..28efafb 100644
+index 68a7508..35f1163 100644
 --- a/crates/corpse-core/src/rooms_first/native/features.rs
 +++ b/crates/corpse-core/src/rooms_first/native/features.rs
-@@ -49,6 +49,27 @@ fn traps_for(biome:usize,modern:bool)->&'static [&'static str] {
+@@ -49,6 +49,28 @@ fn traps_for(biome:usize,modern:bool)->&'static [&'static str] {
      }
  }
  
@@ -179,25 +179,26 @@ index 68a7508..28efafb 100644
 +    current && matches!(biome,10|11)
 +}
 +
-+// One scan of F room cells (four ordered-set lookups per cell), O(F log F)
-+// time and O(F) scratch. The size roll is uniform when both sizes fit.
++// O(F log F) per patch site scan, O(F) scratch, with at most thirteen
++// lookups per candidate center. Roll the radius uniformly when both fit.
 +fn ground_arms_patch(free:&Cells,rng:&mut Random)->Option<(Point,Cells)>{
-+    fn square(p:Point)->[Point;4]{ [p,add(p,(1,0)),add(p,(0,1)),add(p,(1,1))] }
-+    if free.is_empty(){return None;}
-+    let anchors:Vec<_>=free.iter().copied()
-+        .filter(|&p|square(p).iter().all(|q|free.contains(q))).collect();
-+    if !anchors.is_empty() && rng.below(2)==1{
-+        let p=anchors[rng.below(anchors.len())];
-+        return Some((p,Cells::from(square(p))));
-+    }
-+    let p=*free.iter().nth(rng.below(free.len())).expect("nonempty");
-+    Some((p,Cells::from([p])))
++    const OFFSETS:[Point;13]=[
++        (0,0),(-1,0),(1,0),(0,-1),(0,1),
++        (-2,0),(2,0),(0,-2),(0,2),(-1,-1),(-1,1),(1,-1),(1,1),
++    ];
++    let fits=|p:Point,area:usize|OFFSETS[..area].iter().all(|&d|free.contains(&add(p,d)));
++    let small:Vec<_>=free.iter().copied().filter(|&p|fits(p,5)).collect();
++    if small.is_empty(){return None;}
++    let large:Vec<_>=small.iter().copied().filter(|&p|fits(p,13)).collect();
++    let (area,centers)=if !large.is_empty() && rng.below(2)==1 {(13,large)}else{(5,small)};
++    let p=centers[rng.below(centers.len())];
++    Some((p,OFFSETS[..area].iter().copied().map(|d|add(p,d)).collect()))
 +}
 +
  fn hazardous(t:&str)->bool {matches!(t,"chasm"|"mouth"|"hellfire river"|"acid river"|"acid")}
  fn safe(t:&str)->bool {
      matches!(t,"chiseled stone"|"rocky earth"|"flesh"|"grass"|"sand"|"uneven stone"|
-@@ -260,6 +281,7 @@ impl Features<'_>{
+@@ -260,6 +282,7 @@ impl Features<'_>{
          if self.plant_groves && matches!(biome,3|4){list.push(PLANT_GROVE);}
          if self.shifting_pits && matches!(biome,10|12|13) {list.push("shifting pit");}
          list.extend(traps_for(biome,self.shifting_pits));
@@ -205,7 +206,7 @@ index 68a7508..28efafb 100644
          if self.blizzards && matches!(biome,6|9) {list.push("blizzard");}
          list
      }
-@@ -340,6 +362,10 @@ impl Features<'_>{
+@@ -340,6 +363,10 @@ impl Features<'_>{
          let pick=|xs:&Cells,r:&mut Random|xs.iter().nth(r.below(xs.len())).copied().unwrap();
          let gas_roll=|r:&mut Random|{ let gas=["caustic","paralysis","flammable"][r.below(3)];r.below(12);gas };
          match kind {
@@ -216,55 +217,62 @@ index 68a7508..28efafb 100644
              kind if is_trap(kind) => {
                  let p=pick(&free,rng);
                  Some(new(BTreeMap::from([(p,kind)]),p))
-@@ -894,3 +920,49 @@ fn thrown_landing_traps_generate_intact_after_lakes_and_before_stairs(){
+@@ -894,3 +921,56 @@ fn thrown_landing_traps_generate_intact_after_lakes_and_before_stairs(){
          assert_eq!(observed,traps_for(biome,true).iter().copied().collect(),"biome {biome}");
      }
  }
 +
 +#[test]
-+fn ground_arms_generation_limits_biomes_and_uses_complete_square_footprints(){
++fn ground_arms_generation_limits_biomes_and_uses_complete_circular_footprints(){
 +    for biome in 0..14{
 +        assert!(!ground_arms_eligible(biome,false));
 +        assert_eq!(ground_arms_eligible(biome,true),matches!(biome,10|11));
 +    }
-+    let free=Cells::from([(1,1),(2,1),(1,2),(2,2),(7,6)]);
-+    let mut rng=Random::from_str("ground arms square size");
++    let free=disk((5,5));
++    let mut rng=Random::from_str("ground arms disk size");
 +    let mut sizes=BTreeSet::new();
 +    for _ in 0..64{
 +        let (anchor,patch)=ground_arms_patch(&free,&mut rng).unwrap();
 +        sizes.insert(patch.len());
 +        assert!(patch.is_subset(&free));
-+        if patch.len()==4 {
-+            assert_eq!(anchor,(1,1));
-+            assert_eq!(patch,Cells::from([(1,1),(2,1),(1,2),(2,2)]));
-+        }
++        let want=if patch.len()==13{disk(anchor)}else{std::iter::once(anchor).chain(neighbors(anchor)).collect()};
++        assert_eq!(patch,want);
 +    }
-+    assert_eq!(sizes,BTreeSet::from([1,4]));
-+    let free=Cells::from([(1,1),(1,2),(1,3)]);
-+    assert_eq!(ground_arms_patch(&free,&mut rng).unwrap().1.len(),1);
++    assert_eq!(sizes,BTreeSet::from([5,13]));
++    let small:Cells=std::iter::once((1,1)).chain(neighbors((1,1))).collect();
++    assert_eq!(ground_arms_patch(&small,&mut rng).unwrap().1,small);
++    let line=Cells::from([(1,1),(1,2),(1,3)]);
++    assert!(ground_arms_patch(&line,&mut rng).is_none());
 +    assert!(ground_arms_patch(&Cells::new(),&mut rng).is_none());
 +    assert!(!super::lakes::blocked(GROUND_ARMS));
 +}
 +
 +#[test]
 +fn ground_arms_generation_respects_real_post_lake_placement(){
++    let mut sizes=BTreeSet::new();
 +    for b in [10,11]{
 +        let mut found=false;
-+        for seed in 260..284{
++        for seed in 260..350{
 +            let Some(f)=biomes::build(seed,26,Some(vec![b;3]))else{continue;};
 +            let Some(base)=bare(f).and_then(|t|super::lakes::install_before_doors(t,true,true))else{continue;};
 +            let Some(z)=super::lakes::finish_features_with_shifting(base,true,true,true,true,true)else{continue;};
 +            for arms in z.terrain.features.iter().filter(|f|f.kind==GROUND_ARMS){
 +                found=true;
-+                assert!(matches!(arms.tiles.len(),1|4));
++                let area=arms.tiles.len();
++                sizes.insert(area);
++                assert!(matches!(area,5|13));
++                let expected=if area==13{disk(arms.anchor)}
++                    else{std::iter::once(arms.anchor).chain(neighbors(arms.anchor)).collect()};
++                assert_eq!(arms.tiles.keys().copied().collect::<Cells>(),expected);
 +                assert!(arms.tiles.keys().all(|&p|z.tile_at(p)==GROUND_ARMS
 +                    &&z.terrain.floor.rooms[arms.rooms[0]].tiles.contains(&p)
 +                    &&!z.overlay.contains_key(&p)&&!z.doors.contains(&p)));
 +            }
-+            if found{break;}
++            if found&&sizes.len()==2{break;}
 +        }
 +        assert!(found,"biome {b} should generate at least one patch");
 +    }
++    assert_eq!(sizes,BTreeSet::from([5,13]),"sample must exercise both radii");
 +}
 diff --git a/crates/corpse-core/src/rooms_first/native/wire.rs b/crates/corpse-core/src/rooms_first/native/wire.rs
 index f7e097d..6d01328 100644
@@ -294,21 +302,27 @@ index 1079d43..f5ce162 100644
          v.extend(d.keys().filter_map(|k| k.parse::<usize>().ok()));
 diff --git a/crates/corpse-desktop/src/ground_arms_render_tests.rs b/crates/corpse-desktop/src/ground_arms_render_tests.rs
 new file mode 100644
-index 0000000..5896a28
+index 0000000..8848d96
 --- /dev/null
 +++ b/crates/corpse-desktop/src/ground_arms_render_tests.rs
-@@ -0,0 +1,109 @@
+@@ -0,0 +1,125 @@
 +//! Opt-in native captures and regression coverage for the wiggling floor glyph.
 +use super::*;
 +use corpse_core::{Field, Run};
 +use std::path::Path;
 +
-+const ARMS: [(usize,usize);5]=[(13,14),(16,16),(17,16),(16,17),(17,17)];
++const PATCHES: [(usize,usize,isize);2]=[(13,15,1),(18,15,2)];
++
++fn circle(cx:usize,cy:usize,r:isize)->impl Iterator<Item=(usize,usize)> {
++    (-r..=r).flat_map(move |dy| (-r..=r).filter_map(move |dx| {
++        (dx*dx+dy*dy<=r*r).then_some((cx.saturating_add_signed(dx),cy.saturating_add_signed(dy)))
++    }))
++}
 +
 +fn review_scene()->Run {
 +    let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
 +    let depth=r.depth;
-+    r.player.x=12.;r.player.y=14.;
++    r.player.x=11.;r.player.y=14.;
 +    r.player.conditions.clear();
 +    r.player.conditions.insert("allSeeingReveal".into(),1.);
 +    r.player.conditions.insert("allSeeingDepth".into(),depth);
@@ -318,10 +332,15 @@ index 0000000..5896a28
 +    f.environment=Field::Missing;f.doors=Field::Missing;f.vents=Field::Missing;
 +    let width=f.width();
 +    let mut authored=vec![String::new();f.tiles.len()];
-+    for (x,y) in ARMS {
-+        let at=y*width+x;
-+        assert_eq!(f.tiles[at],"floor");
-+        authored[at]="ground arms".into();
++    // A controlled common room keeps both exact shapes clear of the avatar
++    // and wall glyphs. All tiles are painted by the real game renderer.
++    for y in 12..=18 {
++        for x in 11..=21 { f.tiles[y*width+x]="floor".into(); }
++    }
++    for (cx,cy,radius) in PATCHES {
++        for (x,y) in circle(cx,cy,radius) {
++            authored[y*width+x]="ground arms".into();
++        }
 +    }
 +    f.rooms_first_terrain=authored.into();
 +    r
@@ -331,7 +350,9 @@ index 0000000..5896a28
 +fn ground_arms_nines_wiggle_in_place_and_match_retained_rendering() {
 +    let run=review_scene();
 +    let view=crate::observe::observe(&run);
-+    for (x,y) in ARMS {
++    assert_eq!(PATCHES.map(|(cx,cy,r)|circle(cx,cy,r).count()),[5,13]);
++    assert_eq!(view.cells.iter().filter(|c|c.label=="Ground arms").count(),18);
++    for (x,y) in PATCHES.into_iter().flat_map(|(cx,cy,r)|circle(cx,cy,r)) {
 +        let cell=view.cells.iter().take(view.terrain_count).find(|c| c.x==x&&c.y==y).unwrap();
 +        assert!(cell.current&&cell.direct);
 +        assert_eq!(cell.glyph,"9");
@@ -341,7 +362,7 @@ index 0000000..5896a28
 +        assert_eq!(report.scene,"Ground arms reach from the floor.");
 +    }
 +    let mut known=(*view.terrain_snapshot.as_ref().unwrap()).as_ref().clone();
-+    let (x,y)=ARMS[0];
++    let (x,y,_)=PATCHES[0];
 +    let width=known.width;
 +    let o=&mut known.cells[y*width+x];
 +    o.current=false;o.direct=false;o.remembered=true;
@@ -352,7 +373,7 @@ index 0000000..5896a28
 +    let mut plan=tile_damage::TilePlanner::default();
 +    plan.replace_view(None,&view,&tiled);
 +    let (cw,ch,ox,oy)=full.map_layout(view.width,view.height);
-+    let tile=full.logical_damage_rect(ox+13*cw,oy+14*ch,cw,ch).unwrap();
++    let tile=full.logical_damage_rect(ox+x as i32*cw,oy+y as i32*ch,cw,ch).unwrap();
 +    let mut captured=Vec::new();
 +    for (i,now) in [0.,300.,600.,900.,1200.].into_iter().enumerate() {
 +        full.game_at(&view,"",false,now);
@@ -391,9 +412,9 @@ index 0000000..5896a28
 +    p.resize(1920,1080);p.set_responsive_canvas(true);
 +    let v=crate::observe::observe_with_profile(&r,&p.profile);
 +    let (cw,ch,ox,oy)=p.map_layout(v.width,v.height);
-+    let crop=p.logical_damage_rect(ox+11*cw,oy+12*ch,9*cw,7*ch).unwrap();
++    let crop=p.logical_damage_rect(ox+11*cw,oy+12*ch,11*cw,7*ch).unwrap();
 +    for i in 0..24 {
-+        p.game_at(&v,"Ground Arms: 1×1 and 2×2 controlled review",false,(i*50) as f64);
++        p.game_at(&v,"Ground Arms: radius 1 and radius 2 controlled review",false,(i*50) as f64);
 +        let file=std::fs::File::create(dir.join(format!("ground-arms-{i:03}.png"))).unwrap();
 +        let mut enc=png::Encoder::new(file,p.width as u32,p.height as u32);
 +        enc.set_color(png::ColorType::Rgba);enc.set_depth(png::BitDepth::Eight);
@@ -403,7 +424,10 @@ index 0000000..5896a28
 +        "source":"Controlled authored-room fixture, production observation and 1920x1080 Painter",
 +        "period_ms":1200,"frame_duration_ms":50,"frame_count":24,
 +        "frame_pattern":"ground-arms-%03d.png","crop":[crop.x,crop.y,crop.w,crop.h],
-+        "single":[13,14],"patch":[[16,16],[17,16],[16,17],[17,17]]
++        "patches":PATCHES.map(|(cx,cy,r)| serde_json::json!({
++            "center":[cx,cy],"radius":r,"tile_count":circle(cx,cy,r).count(),
++            "cells":circle(cx,cy,r).collect::<Vec<_>>()
++        }))
 +    });
 +    std::fs::write(dir.join("receipt.json"),serde_json::to_vec_pretty(&receipt).unwrap()).unwrap();
 +}
@@ -441,7 +465,7 @@ index da6410e..b429c47 100644
          "You have been here before, but cannot recall the ground.".into()
      } else {
 diff --git a/crates/corpse-desktop/src/observe.rs b/crates/corpse-desktop/src/observe.rs
-index 8951c61..42742c5 100644
+index b3dba6b..5ca1fb0 100644
 --- a/crates/corpse-desktop/src/observe.rs
 +++ b/crates/corpse-desktop/src/observe.rs
 @@ -12,22 +12,28 @@ mod ground_compiled;
@@ -627,7 +651,7 @@ index f34ceb5..125b5e5 100644
  fn paint_eq(a:&Cell,b:&Cell)->bool{
   if a.cogworks!=b.cogworks || a.bottom_aligned!=b.bottom_aligned || a.waterfall!=b.waterfall
 diff --git a/docs/complexity-ledger.md b/docs/complexity-ledger.md
-index 82e2716..aa56732 100644
+index 82e2716..8506bf8 100644
 --- a/docs/complexity-ledger.md
 +++ b/docs/complexity-ledger.md
 @@ -3033,3 +3033,12 @@ its first write). Arrival and projectile impact perform one lookup at their
@@ -637,7 +661,7 @@ index 82e2716..aa56732 100644
 +
 +## Ground Arms
 +
-+One or four contiguous ordinary room tiles receive a Ground Arms marker, using
++A five- or thirteen-tile disk of ordinary room ground receives Ground Arms markers, using
 +the Rooms First cool-feature placement and no new runtime randomness. A moved
 +actor checks one tile in O(1) and uses the existing sticky-ground departure
 +receipt; flight and forced departure follow existing movement exemptions.

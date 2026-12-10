@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: "e095ad89d6f44484fa9ce4fb888496496a75b617"
+          ref: "0d5470f0d324725344c3fe2e51376389fbaa75aa"
           path: source
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -26,7 +26,7 @@ jobs:
         run: |
           git apply --index ../review/verification/ground-arms.patch
           git diff --cached --check
-          test "$(git write-tree)" = "067e9fe1b98bc732308744d7dc0243b711def2cc"
+          test "$(git write-tree)" = "426bd3213f844b9a16768b96a0d8be6704b5ce49"
       - name: Native layout and first-departure behavior
         working-directory: source
         run: cargo test --locked -p corpse-core --lib ground_arms
@@ -35,7 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: "e095ad89d6f44484fa9ce4fb888496496a75b617"
+          ref: "0d5470f0d324725344c3fe2e51376389fbaa75aa"
           path: source
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -47,7 +47,7 @@ jobs:
         run: |
           git apply --index ../review/verification/ground-arms.patch
           git diff --cached --check
-          test "$(git write-tree)" = "067e9fe1b98bc732308744d7dc0243b711def2cc"
+          test "$(git write-tree)" = "426bd3213f844b9a16768b96a0d8be6704b5ce49"
       - run: sudo apt-get install -y libsdl2-dev ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev ffmpeg)
       - name: Capture both native Ground Arms patch sizes
         working-directory: source
@@ -62,7 +62,7 @@ jobs:
           frames=sorted(pathlib.Path(".").glob("ground-arms-*.png"))
           assert len(frames)==24
           crop=f"crop={w}:{h}:{x}:{y},scale=iw*5:ih*5:flags=neighbor"
-          sp.run(["ffmpeg","-v","error","-framerate","20","-i","ground-arms-%03d.png",
+          sp.run(["ffmpeg","-v","error","-filter_threads","1","-filter_complex_threads","1","-framerate","20","-i","ground-arms-%03d.png",
                   "-vf",crop+",split[a][b];[a]palettegen=max_colors=112[p];[b][p]paletteuse=dither=none",
                   "-loop","0","../delivery/Ground-Arms.gif"],check=True)
           sp.run(["ffprobe","-v","error","-show_entries","stream=width,height,nb_frames","../delivery/Ground-Arms.gif"],check=True)
