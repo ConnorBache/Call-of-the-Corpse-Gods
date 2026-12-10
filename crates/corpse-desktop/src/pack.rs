@@ -993,7 +993,7 @@ impl PackView {
         match &self.request {
             Some(Request::Tinker { .. }) if self.stamp.revision >= 50. => "Tinker: choose an untinkered ring or amulet.".into(),
             Some(Request::Tinker { .. }) => "Tinker: click an unblessed weapon, armor, ring or amulet in your pack or equipped items.".into(),
-            Some(Request::Craft { heart, craft }) => format!("{}: click equipment to craft using {}.", ability_name(craft), self.stamp.inventory.iter().find(|i| i.id == *heart).map_or("your heart", |i| &i.name)),
+            Some(Request::Craft { heart, craft }) => format!("{}: click equipment to craft using {}.", ability_name(craft), self.stamp.inventory.iter().find(|i| i.id == *heart).map_or_else(|| "your heart".into(), |i| crate::display_names::present(&i.name).into_owned())),
             None => String::new(),
         }
     }
@@ -1834,7 +1834,7 @@ fn jewelry_label(name: String, kind: &str, floor: bool) -> String {
 
 pub(crate) fn ground_name(run: &Run, i: &Item) -> String {
     let Some(kind) = jewelry_kind(i) else {
-        return if corpse_core::revision50::enabled(run){displayed_name(run,i)}else{i.name.clone()};
+        return if corpse_core::revision50::enabled(run){displayed_name(run,i)}else if i.kind=="heart"{crate::display_names::present(&i.name).into_owned()}else{i.name.clone()};
     };
     if let Some(base)=amulet_base(i) {
         return format!("{base}{}",crate::display_names::amulet_suffix(floor_panel_amulet_tier(run,i)));
