@@ -1,0 +1,22 @@
+name: Verify native Man Eating Plant grove geometry
+on:
+  push:
+    branches: [qa/r52-grove-geometry]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      RUST_MIN_STACK: '16777216'
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        persist-credentials: false
+    - name: Verify safe grove density and historical floors
+      run: |
+        cargo test --locked -p corpse-core --lib plant_groves_root -- --nocapture
+        cargo test --locked -p corpse-core --lib waterfall_takes_the_regular_feature_slot
+        cargo test --locked -p corpse-core --lib matches_shipped_wire_fields
