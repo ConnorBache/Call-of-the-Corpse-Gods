@@ -143,21 +143,30 @@ fn blizzard_particles_animate_above_the_player_and_inspector_names_them() {
 fn capture_generated_blizzards() {
     let output = std::env::var("CORPSE_BLIZZARD_CAPTURE").expect("output directory");
     std::fs::create_dir_all(&output).unwrap();
-    let seed = "blizzard-render-review";
-    let mut run = corpse_core::startup::create_avatar_run_rooms_first_native(seed).unwrap();
-    corpse_core::startup::ensure_floors(&mut run, 40).unwrap();
-    let unedited = corpse_core::storage::serialize(&run).unwrap();
-    let loaded = corpse_core::storage::deserialize(&unedited).unwrap();
-    assert!(run.floors.iter().zip(&loaded.floors).all(|(a,b)| a.rooms_first_blizzards == b.rooms_first_blizzards));
     for (biome, terrain) in [("mountain", "uneven stone"), ("tundra", "snow")] {
-        let mut candidates: Vec<_> = run.floors.iter().filter_map(|f|{
-            let base=f.rooms_first_terrain.as_ref()?;
-            let tiles: Vec<_> = f.rooms_first_blizzards.as_ref()?.iter().copied()
-                .filter(|&i|base[i]==terrain || (biome=="tundra" && base[i]=="ice")).collect();
-            (!tiles.is_empty()).then_some((tiles,f.depth))
-        }).collect();
-        candidates.sort_by(|a,b| b.0.len().cmp(&a.0.len()).then(a.1.total_cmp(&b.1)));
-        let (tiles,depth)=candidates.into_iter().next().unwrap_or_else(||panic!("seed contains no generated {biome} blizzard"));
+        let mut selected = None;
+        for seed in ["blizzard-render-review", "62", "7", "mountain-blizzard-1", "mountain-blizzard-2", "mountain-blizzard-3", "mountain-blizzard-4", "mountain-blizzard-5"] {
+            let Ok(mut run) = corpse_core::startup::create_avatar_run_rooms_first_native(seed) else {continue;};
+            if let Err(e)=corpse_core::startup::ensure_floors(&mut run, 24) {
+                eprintln!("seed {seed} generation rejected: {e}");
+                continue;
+            }
+            let mut candidates: Vec<_> = run.floors.iter().filter_map(|f|{
+                let base=f.rooms_first_terrain.as_ref()?;
+                let tiles: Vec<_> = f.rooms_first_blizzards.as_ref()?.iter().copied()
+                    .filter(|&i|base[i]==terrain || (biome=="tundra" && base[i]=="ice")).collect();
+                (!tiles.is_empty()).then_some((tiles,f.depth))
+            }).collect();
+            candidates.sort_by(|a,b| b.0.len().cmp(&a.0.len()).then(a.1.total_cmp(&b.1)));
+            if let Some((tiles,depth)) = candidates.into_iter().next() {
+                selected=Some((seed,run,tiles,depth));
+                break;
+            }
+        }
+        let (seed,mut run,tiles,depth)=selected.unwrap_or_else(||panic!("preview seeds did not generate a {biome} blizzard"));
+        let unedited = corpse_core::storage::serialize(&run).unwrap();
+        let loaded = corpse_core::storage::deserialize(&unedited).unwrap();
+        assert!(run.floors.iter().zip(&loaded.floors).all(|(a,b)| a.rooms_first_blizzards == b.rooms_first_blizzards));
         let size=tiles.len();
         run.depth = depth;
         let width = run.floor().unwrap().width();

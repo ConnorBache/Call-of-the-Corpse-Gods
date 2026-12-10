@@ -17,3 +17,24 @@ Here V counts map tiles (2,291), E counts legal graph edges (at most 8V), P is b
 ## Verification
 
 Rust stage tests compare order-sensitive fingerprints to the released Python oracle: 8 complete room/route/claim layouts, 18 base terrain/habitat maps, 22 meaningful-terrain and lake stage maps, and 13 actual full terrain/loot plans. The latter verify doors, currents, materials, vents, lighting, loot, stair histories, and scripted objectives independently of ordinary horde choices. Additional tests exercise CPython and NumPy compatible random draws and the native solver's own budgets and habitats. The full-depth native regression covers four seeds from depth 1 through the floor-40 exit, and checks landmark placement and overlapping entities.
+
+## Blizzard and plant-grove feature slots
+
+A Mountain or Icy Tundra Blizzard is chosen from the ordinary room feature
+pool. It overlays only surviving uneven stone or snow/ice, respectively.
+It cannot fill a chasm, carve a wall, or replace a door approach. An
+independent seed/depth stream lazily generates the lake automaton masks
+once per floor (384 samples per pass, five passes per roll, up to 200
+rolls and ten retained masks). With `M` mask cells and `K` retained masks,
+generation uses O(200 M log M + K² M) worst-case time and O(K M) memory,
+including sorting accepted component cells and deduplication. Testing each
+candidate room adds O(V log C + 9 K M log M) worst-case work and O(V + M)
+temporary storage, where C is room area, including ordered set checks and the nine
+translations. It keeps only a connected open footprint of at least four
+tiles. `B` selected floor indices are stored sorted in O(B) space.
+
+Meadow and Forest groves use the existing five-pass Brush growth, then
+shuffle the `C` brush cells in O(C) time and memory and install floor(C/5)
+distinct rooted, heartless creatures. Ordinary horde counts are not used
+to allocate them. Both the Blizzard and Grove rolls are saved as separate
+birth policies so older native or Python runs keep their original layout.

@@ -33,3 +33,24 @@ Ally order control does one O(A) perfect/living actor lookup and then the same f
 First-sight bump grace adds constant work to the existing player sight check
 and each ordinary bump attempt, with at most one tick marker per actor and no
 extra visibility checks, scans, or random draws.
+
+### Blizzard speed and grove reactions
+
+A Blizzard is checked by binary search of its `B` marked tiles. Locating
+the physical floor scans at most the 40 generated floors; an unmarked
+floor has no membership scan. On a slowed actor, checking whether Fast or
+Haste offsets it uses existing haste sources. This is constant time for
+the common timed effect, plus existing swimming/floor lookup and the
+visibility queries for Step Through Shadows (at most one visibility
+query per relevant actor). Status composition stores no extra per-actor
+state. A player slowed without a speedup spends two ordinary world turns
+per action; NPCs skip every other ordinary action. A speedup and Slow
+negate both changes. Replay birth state preserves pre-blizzard timing.
+
+A committed movement tests `A` current-floor actors for grove plants in
+range of the arrival but not the departure. It considers up to eight
+occupied neighbor positions in total, uses O(A) scan time and O(min(8,A))
+stored candidates on legal occupancy, then runs the existing attack path
+per candidate until the mover dies, moves again, or changes floor. Its
+ordinary damage, death and movement callbacks are additional to the scan.
+No combat RNG is drawn if no attempt occurs.
