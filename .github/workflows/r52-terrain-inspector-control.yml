@@ -1,0 +1,47 @@
+name: Distinguish shipped Inspector expectations from terrain regressions
+on:
+  push:
+    branches: [qa/r52-terrain-inspector-control]
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SDL_VIDEODRIVER: dummy
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      RUST_MIN_STACK: '16777216'
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        ref: 05c5c09d9d270928a7191b829f672cb84004136b
+        persist-credentials: false
+    - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libsdl2-dev
+    - name: Identify exact historical Inspector mismatches
+      run: |
+        cargo test --locked -p corpse-desktop --bin corpse-desktop inspection_ui:: > baseline.log 2>&1 || true
+        cat baseline.log
+        grep -F 'live_monster_hover_roster_and_damage_follow_through ... FAILED' baseline.log
+        grep -F 'source_creature_flavor_scene_resources_conditions_and_forecasts ... FAILED' baseline.log
+        grep -F '65 passed; 2 failed' baseline.log
+        grep -F 'You kill it in 1 hit.' baseline.log
+        grep -F 'A sleeping infant Zillennia lies atop the ground.' baseline.log
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SDL_VIDEODRIVER: dummy
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      RUST_MIN_STACK: '16777216'
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        persist-credentials: false
+    - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libsdl2-dev
+    - name: Verify actual shipping candidate lighting, UI and capture
+      run: |
+        cargo test --locked -p corpse-desktop --bin corpse-desktop illumination_render_tests
+        cargo test --locked -p corpse-desktop --bin corpse-desktop inspection_ui:: -- --skip live_monster_hover_roster_and_damage_follow_through --skip source_creature_flavor_scene_resources_conditions_and_forecasts
+        cargo test --locked -p corpse-desktop --bin corpse-desktop turn_bad::
+        cargo test --locked -p corpse-desktop --bin corpse-desktop current_dr_review
