@@ -44,6 +44,7 @@ mod inspection_ui;
 mod manual;
 mod bestiary_progress;
 mod display_ui;
+mod contrast_filter;
 mod dream_ui;
 mod menu_ui;
 mod help_ui;
@@ -624,6 +625,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
 
     let mut last_frame = u32::MAX;
     let mut dirty = true;
+    let mut contrast_pixels = Vec::new();
     let mut cosmetic_dirty = false;
     let mut help = help_ui::Help::default();
     let mut inventory = false;
@@ -2913,7 +2915,9 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
         if screen == Screen::Settings && display_form.is_none() {
             let (desktop, modes) = display_choices(canvas.window(), &video);
             display_form = Some(display_ui::DisplaySettings::new(settings.display_mode,
-                settings.store.resolution, desktop, modes).with_action_animation_mode(settings.store.action_animation_mode));
+                settings.store.resolution, desktop, modes)
+                    .with_action_animation_mode(settings.store.action_animation_mode)
+                    .with_contrast(settings.store.contrast));
         } else if screen != Screen::Settings {
             display_form = None;
         }
@@ -3072,7 +3076,10 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
             painter.set_responsive_canvas(matches!(screen,Screen::Game|Screen::ReplayGame));
             let mut tile_frame=false;
             painter.tile_clip_enabled=false;
-            let gpu_frame=gpu_available && rejected_drawable.is_none() && matches!(screen,Screen::Game|Screen::ReplayGame);
+            let contrast=display_form.as_ref().map_or(settings.store.contrast, display_ui::DisplaySettings::contrast);
+            // Contrast is applied to final composited pixels, not separate GPU draw colors.
+            let filter=contrast_filter::Filter::new(contrast);
+            let gpu_frame=filter.is_none() && gpu_available && rejected_drawable.is_none() && matches!(screen,Screen::Game|Screen::ReplayGame);
             if gpu_frame{painter.gpu.get_or_insert_with(Default::default).begin();}else{painter.gpu=None;gpu_renderer.reset();}
 
             if screen!=Screen::Game{painter.firebolt_terrain=None;tile_plan.invalidate();tile_overlays.invalidate();tile_panels=None;}
@@ -3433,8 +3440,16 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
             let full_upload=upload.full;
             let upload_rects=&upload.rectangles;
             {let _upload_timing=corpse_core::timing::span("desktop.texture.upload");
-                if full_upload{texture.update(None,&painter.pixels,painter.width*4).map_err(|e|e.to_string())?;}
+                if full_upload{
+                    let bytes=if let Some(filter)=&filter { filter.copy_rgba(&painter.pixels, &mut contrast_pixels); contrast_pixels.as_slice() } else { painter.pixels.as_slice() };
+                    texture.update(None,bytes,painter.width*4).map_err(|e|e.to_string())?;
+                }
                 for rect in upload_rects{let(bytes,pitch)=tile_overlay::upload_source(&painter,*rect)?;
+                    let bytes=if let Some(filter)=&filter {
+                        filter.copy_rect_rgba(bytes, pitch, rect.w, rect.h, &mut contrast_pixels);
+                        contrast_pixels.as_slice()
+                    } else { bytes };
+                    let pitch=if filter.is_some(){rect.w*4}else{pitch};
                     texture.update(Some(sdl2::rect::Rect::new(rect.x as i32,rect.y as i32,rect.w as u32,rect.h as u32)),bytes,pitch).map_err(|e|e.to_string())?;
                 }
             }
@@ -3956,13 +3971,13 @@ fn apply_basic_display(action: display_ui::Action, form: &mut display_ui::Displa
     settings: &mut appearance_ui::SettingsView, canvas: &mut sdl2::render::Canvas<sdl2::video::Window>,
     video: &sdl2::VideoSubsystem) -> bool {
     use display_ui::Action;
-    let Action::Apply { mode, resolution, action_animation_mode } = action else { return matches!(action, Action::Back); };
+    let Action::Apply { mode, resolution, action_animation_mode, contrast } = action else { return matches!(action, Action::Back); };
     let old_mode = canvas.window().fullscreen_state();
     let old_size = canvas.window().size();
     let old_display = canvas.window().display_mode().ok();
     let result = change_window_display(canvas.window_mut(), video, mode, resolution)
-        .and_then(|_| settings.store.set_presentation_preferences(mode,
-            if mode == appearance_store::DisplayMode::Borderless { None } else { resolution }, action_animation_mode));
+        .and_then(|_| settings.store.set_display_settings(mode,
+            if mode == appearance_store::DisplayMode::Borderless { None } else { resolution }, action_animation_mode, contrast));
     match result {
         Ok(()) => form.notice = "Applied.".into(),
         Err(error) => {
