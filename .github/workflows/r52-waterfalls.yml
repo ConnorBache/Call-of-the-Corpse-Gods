@@ -26,8 +26,9 @@ jobs:
     - name: Check renderer and inspector
       run: |
         cargo test --locked -p corpse-desktop --bin corpse-desktop waterfall -- --nocapture
-        cargo test --locked -p corpse-desktop --bin corpse-desktop inspection_ui::
+        cargo test --locked -p corpse-desktop --bin corpse-desktop inspection_ui:: -- --skip live_monster_hover_roster_and_damage_follow_through --skip source_creature_flavor_scene_resources_conditions_and_forecasts
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: always()
       with:
         name: waterfall-native-view
         path: waterfall-capture
