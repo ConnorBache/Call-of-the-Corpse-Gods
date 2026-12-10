@@ -170,11 +170,16 @@ fn waterfall_borge_rejected_population_advances_the_layout_attempt()->Result<(),
 
 #[test]
 fn corn_outpost_uses_highest_eligible_even_corn_and_next_odd_corn(){
-    for depth in [25,28,32,39] {
-        let pair=hordes::corn_guard_pair(depth).expect("an eligible corn");
-        assert!(matches!(pair,["horn-2","horn-3"]|["horn-4","horn-5"]|["horn-6","horn-7"]));
+    for depth in 25..=40{
+        let expected=match depth{
+            25=>Some(["horn-2","horn-3"]),
+            30|32|33=>Some(["horn-4","horn-5"]),
+            34=>Some(["horn-6","horn-7"]),
+            _=>None,
+        };
+        assert_eq!(hordes::corn_guard_pair(depth),expected,"floor {depth}");
     }
-    let depth=29;
+    let depth=32; // Quadricorn is Medium and Hexacorn is High; Medium wins.
     let [even,odd]=hordes::corn_guard_pair(depth).unwrap();
     for i in 0..48{
         let seed=format!("corn-outpost-{i}");

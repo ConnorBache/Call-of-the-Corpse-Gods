@@ -255,18 +255,31 @@ impl Tier {
     }
 }
 
-/// Reuse the ordinary solver's biome/point/blessing eligibility, without
-/// requiring this particular floor to actually roll the solo or its pack.
+fn slot_count(depth:u32)->usize{6+depth as usize/5}
+
+fn average_slot_budget(b:Budget, slots:usize)->f64{(b.lo+b.hi)/(2.*slots as f64)}
+
+/// Rate each even corn as a solo threat; adding bodies to a pack can't make
+/// an otherwise weak individual eligible. Use the authored bands, not the
+/// solver's last-resort relaxed bands, whose Medium ceiling is unbounded.
 pub(super) fn corn_guard_pair(depth:u32)->Option<[&'static str;2]>{
     let b=budget(depth);
+    let average=average_slot_budget(b,slot_count(depth));
     let mask=biome_bit("corn-dimension");
-    [["horn-6","horn-7"],["horn-4","horn-5"],["horn-2","horn-3"]].into_iter().find(|[even,_]|
-        deck().packs.iter().any(|p|p.biomes&mask!=0 && p.points<=b.hi+EPS &&
-            p.blessings as usize<=b.bless_hi && p.members.iter().any(|(species,_)|species.as_str()==*even)))
+    let pairs=[["horn-6","horn-7"],["horn-4","horn-5"],["horn-2","horn-3"]];
+    for tier in [Tier::Average,Tier::Heavy]{
+        let (low,_,high)=tier.band(true);
+        if let Some(pair)=pairs.into_iter().find(|[even,_]|
+            deck().packs.iter().any(|p|p.id.strip_prefix("solo:")==Some(*even) &&
+                p.biomes&mask!=0 && p.points<=b.hi+EPS && p.blessings as usize<=b.bless_hi &&
+                p.points+EPS>=low*average && p.points<=high*average+EPS))
+        {return Some(pair);}
+    }
+    None
 }
 
 fn tiers(depth:u32,rng:&mut Random) -> Vec<Tier> {
-    let n = 6 + depth as usize / 5;
+    let n = slot_count(depth);
     let high = n/5 + usize::from(rng.below(5) < n%5);
     let low = n/5 + usize::from(rng.below(5) < n%5);
     (0..n).map(|i| if i < high { Tier::Heavy } else if i < n-low { Tier::Average }
@@ -562,7 +575,7 @@ struct SolveInput<'a> {
 
 fn solve(s:SolveInput<'_>,rng:&mut Random)->Solved {
     let d=deck();
-    let average=(s.budget.lo+s.budget.hi)/(2.*s.slots.len() as f64);
+    let average=average_slot_budget(s.budget,s.slots.len());
     let end=if s.expand {d.packs.len()} else {d.authored};
     let local:Vec<Vec<usize>>=s.pools.iter().enumerate().map(|(i,room)| {
         let mask=biome_bit(&s.board.input.rooms[i].biome);
