@@ -95,7 +95,7 @@ struct Plan {
 
 fn planner(r: &Run, depth: u32, history: Option<&History>) -> Result<Value, String> {
     if r.rooms_first_native_birth.value_or(false) {
-        return native::generate_with_everdark(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false));
+        return native::generate_with_terrain_options(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false), r.rooms_first_waterfall_slots_birth.value_or(false));
     }
 
     let location = std::env::current_exe().map_err(|e| e.to_string())?;

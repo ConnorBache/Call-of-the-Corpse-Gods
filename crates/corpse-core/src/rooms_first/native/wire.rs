@@ -149,7 +149,7 @@ fn mob(species:&str,at:Point,pack:Option<&str>,instance:Option<usize>,scripted:b
 }
 
 pub(super) struct Prepared{
-    waterfalls:Vec<(Point,u8)>,
+    pub(super) waterfalls:Vec<(Point,u8)>,
     pub stairs:Stairs,
     pub objective:Option<Objective>,
     pub sphinx:Option<Sphinx>,
@@ -162,9 +162,13 @@ pub(super) fn prepare(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>
     prepare_with_everdark(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,false)
 }
 
+#[cfg(test)]
 pub(super) fn prepare_with_everdark(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool)->Option<Prepared>{
+    prepare_with_terrain_options(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,false)
+}
+pub(super) fn prepare_with_terrain_options(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool)->Option<Prepared>{
     let mut primary=None;
-    let (stairs,_inner_attempt)=stairs::generate_with_everdark(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,everdark,|s|match objectives::primary(s){
+    let (stairs,_inner_attempt)=stairs::generate_with_everdark(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,everdark,waterfall_slots,|s|match objectives::primary(s){
         Ok(obj)=>{primary=obj;true}
         Err(())=>false,
     })?;
@@ -172,11 +176,11 @@ pub(super) fn prepare_with_everdark(seed:&str,terrain_seed:&str,depth:u32,anchor
     let mut occupied:Cells=objective.iter().flat_map(|o|[Some(o.at),o.effigy]).flatten().collect();
     let (sphinx,sphinx_first_depth)=objectives::sphinx(&stairs,seed,first,&occupied);
     if let Some(z)=&sphinx {occupied.extend([z.door,z.ring_at]);}
-    let g=objectives::graph_for(&stairs,&occupied);
+    let (waterfalls,waterfall_rooms)=if everdark{waterfalls::plan(&stairs,&occupied,waterfall_slots)}else{Default::default()};
+    let g=if waterfall_slots{objectives::graph_with_waterfalls(&stairs,&occupied,&waterfall_rooms)}else{objectives::graph_for(&stairs,&occupied)};
     let mut items=loot::deck(seed,depth);
     items.extend((0..extras.len()).map(|i|format!("{PREFIX}{i}")));
     let draws=g.place(seed,items).ok()?;
-    let waterfalls=if everdark{waterfalls::plan(&stairs,&occupied)}else{vec![]};
     Some(Prepared{waterfalls,stairs,objective,sphinx,sphinx_first_depth,occupied,draws})
 }
 
@@ -284,5 +288,4 @@ fn matches_shipped_wire_fields_except_versioned_ordinary_horde_selection(){
     }
 }
 
-#[path="waterfalls.rs"]
-mod waterfalls;
+use super::waterfalls;

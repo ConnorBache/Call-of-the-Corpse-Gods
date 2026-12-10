@@ -393,14 +393,16 @@ pub(super) fn install_current(m:Terrain,new_layout:bool)->Option<Lakes>{
 /// Preserve every traversable route. Land-only routes may gain an ordinary
 /// swimmable river crossing, as before, but not another liquid or a chasm.
 /// Rocks newly carved by fixtures then get a second diagonal-only check.
-pub(super) fn finish_features(mut z:Lakes,teeth_disks:bool)->Option<Lakes>{
+#[cfg(test)]
+pub(super) fn finish_features(z:Lakes,teeth_disks:bool)->Option<Lakes>{finish_features_current(z,teeth_disks,false)}
+pub(super) fn finish_features_current(mut z:Lakes,teeth_disks:bool,waterfall_slots:bool)->Option<Lakes>{
     let walk=|tiles:&BTreeMap<Point,&'static str>,dry:bool|{
         std::array::from_fn::<bool,N,_>(|i|tiles.get(&point(i)).is_some_and(|&t|
             !blocked(t)&&(!dry||t!="deep water")))
     };
     let before= [false,true].map(|dry|reach_pairs(&components(&walk(&z.tiles,dry),&z.terrain)));
     let m=super::features::decorate_on_lakes(z.terrain.floor,teeth_disks,
-        super::features::Shore{tiles:&z.tiles,waterline:&z.overlay,diagonal_repairs:&z.opened_diagonals})?;
+        super::features::Shore{tiles:&z.tiles,waterline:&z.overlay,diagonal_repairs:&z.opened_diagonals,trees:&z.trees},waterfall_slots)?;
     if m.paint.keys().chain(m.actors.keys()).any(|p|z.overlay.contains_key(p)||z.opened_diagonals.contains_key(p)){return None;}
     z.terrain=m;
     z.tiles.extend(z.terrain.paint.iter().map(|(&p,&t)|(p,t)));
@@ -408,7 +410,8 @@ pub(super) fn finish_features(mut z:Lakes,teeth_disks:bool)->Option<Lakes>{
     let opened=std::array::from_fn(|i|z.tiles.contains_key(&point(i))&&
         !matches!(z.tiles[&point(i)],"wall"|"tree"|"grate"|"wall vent"));
     let protected=z.terrain.paint.keys().chain(z.terrain.actors.keys())
-        .chain(z.overlay.keys()).chain(z.opened_diagonals.keys()).copied().collect();
+        .chain(z.overlay.keys()).chain(z.opened_diagonals.keys())
+        .chain(z.terrain.waterfalls.iter().flat_map(|(_,trace)|trace)).copied().collect();
     let frames=z.doors.iter().flat_map(|p|z.terrain.floor.routes.doors[p]).collect();
     let diagonals=open_diagonals(opened,&mut z.tiles,|p|corner_ground(&z.terrain,p),&protected,&frames)?;
     z.trees.retain(|p|!diagonals.contains_key(p));

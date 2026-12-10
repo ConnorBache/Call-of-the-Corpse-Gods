@@ -146,7 +146,7 @@ fn lighting(z:Lakes)->Lighting{
     let mut light=[0.;N];
     lava_glow(&z,&mut light);
     let mut fixtures=vec![];
-    let mut occupied=Cells::new();
+    let mut occupied:Cells=z.terrain.waterfalls.iter().filter_map(|(_,trace)|trace.first().copied()).collect();
     for subject in rolled{
         let options=walls(&z,&subject,&occupied);
         let Some(low)=options.keys().map(|&p|light[pos(p)]).min_by(f64::total_cmp)else{continue;};
@@ -225,8 +225,9 @@ fn place_stairs(lighting:Lighting,anchor:Option<Point>,reserved:&Cells)->Option<
     let z=&lighting.lakes;
     let f=&z.terrain.floor;
     let anchor=anchor.unwrap_or(f.rooms[0].center);
+    let waterfall:Cells=z.terrain.waterfalls.iter().flat_map(|(_,trace)|trace.iter().copied()).collect();
     let options:Vec<_>=candidates(z).into_iter().filter(|n|n.sides.iter().copied()
-        .chain([n.middle,n.approach]).all(|p|!reserved.contains(&p))).collect();
+        .chain([n.middle,n.approach]).all(|p|!reserved.contains(&p)&&!waterfall.contains(&p))).collect();
     let up=options.iter().min_by_key(|s|(l1(anchor,s.middle),s.middle.1,s.middle.0,s.approach))?.clone();
     let mut stairs_reserved:Cells=up.sides.into_iter().chain([up.middle]).collect();
     let down=if f.depth<40 {
@@ -265,11 +266,11 @@ pub(super) fn generate(
     seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,teeth_disks:bool,
     admit:impl FnMut(&mut Stairs)->bool,
 )->Option<(Stairs,usize)>{
-    generate_with_everdark(seed,depth,anchor,reserved,teeth_disks,false,admit)
+    generate_with_everdark(seed,depth,anchor,reserved,teeth_disks,false,false,admit)
 }
 
 pub(super) fn generate_with_everdark(
-    seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,teeth_disks:bool,everdark:bool,
+    seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,teeth_disks:bool,everdark:bool,waterfall_slots:bool,
     mut admit:impl FnMut(&mut Stairs)->bool,
 )->Option<(Stairs,usize)>{
     let mut roll=Random::from_str(&format!("{seed}:{depth}:stair-layout"));
@@ -279,7 +280,7 @@ pub(super) fn generate_with_everdark(
             // All new native starts use the new terrain pipeline; historical
             // seeds keep their exact room-feature-before-lake layout.
             features::bare(f).and_then(|t|lakes::install_current(t,true))
-                .and_then(|z|lakes::finish_features(z,teeth_disks))
+                .and_then(|z|lakes::finish_features_current(z,teeth_disks,waterfall_slots))
         } else {
             features::decorate_with_everdark(f,teeth_disks,false).and_then(|t|lakes::install_current(t,false))
         });

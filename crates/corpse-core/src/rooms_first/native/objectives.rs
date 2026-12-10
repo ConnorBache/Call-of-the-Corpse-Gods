@@ -28,10 +28,13 @@ pub(super) struct Sphinx{
 }
 
 pub(super) fn graph_for(stairs:&Stairs,extra:&Cells)->Graph{
+    graph_with_waterfalls(stairs,extra,&BTreeSet::new())
+}
+pub(super) fn graph_with_waterfalls(stairs:&Stairs,extra:&Cells,waterfall_rooms:&BTreeSet<usize>)->Graph{
     let m=stairs.terrain();
     let occupied:Cells=stairs.fixtures.iter().map(|t|t.at).chain(m.actors.keys().copied())
         .chain(stairs.reserved.iter().copied()).chain(extra.iter().copied()).collect();
-    let cool:BTreeSet<_>=m.blank.iter().copied().chain(m.features.iter().flat_map(|f|f.rooms.iter().copied())).collect();
+    let cool:BTreeSet<_>=m.blank.iter().copied().chain(m.features.iter().flat_map(|f|f.rooms.iter().copied())).chain(waterfall_rooms.iter().copied()).collect();
     let cells:[Cell;N]=std::array::from_fn(|i|{
         let p=point(i);
         Cell{tile:Tile::from_material(stairs.tile_at(p)),door:stairs.doors.contains(&p),occupied:occupied.contains(&p),
