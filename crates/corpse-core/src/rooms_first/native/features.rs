@@ -32,6 +32,10 @@ fn options(b:usize)->&'static [&'static str]{
         })
     })[b]
 }
+// Old seed worlds keep their original pool; modern Hell drops waterfalls.
+fn waterfall_option(biome:usize,modern:bool)->bool {
+    super::waterfalls::eligible(biome) && (!modern || biome!=10)
+}
 fn hazardous(t:&str)->bool {matches!(t,"chasm"|"mouth"|"hellfire river"|"acid river"|"acid")}
 fn safe(t:&str)->bool {
     matches!(t,"chiseled stone"|"rocky earth"|"flesh"|"grass"|"sand"|"uneven stone"|
@@ -230,7 +234,7 @@ impl Features<'_>{
         if everdark && matches!(biome,10|13) {
             list.extend(["everdark vent","torture pit"]);
         }
-        if self.waterfall_slots && super::waterfalls::eligible(biome){list.push("waterfall");}
+        if self.waterfall_slots && waterfall_option(biome,self.blizzards){list.push("waterfall");}
         if self.plant_groves && matches!(biome,3|4){list.push(PLANT_GROVE);}
         if self.blizzards && matches!(biome,6|9) {list.push("blizzard");}
         list
@@ -732,4 +736,27 @@ fn blizzard_is_a_native_mountain_and_tundra_feature_without_terrain_paint() {
         }
         assert!(seen>=2,"expected separate fixtures with blizzard masks for biome {biome}");
     }
+}
+
+#[test]
+fn current_hell_waterfall_exclusion_preserves_other_biomes() {
+    let prior:Vec<_>=(0..14).filter(|&b|waterfall_option(b,false)).collect();
+    assert!(prior.contains(&10) && prior.contains(&13));
+    assert_eq!((0..14).filter(|&b|waterfall_option(b,true)).collect::<Vec<_>>(),
+        prior.into_iter().filter(|&b|b!=10).collect::<Vec<_>>());
+}
+#[test]
+fn current_hell_has_no_waterfall_on_regular_or_milestone_floors() {
+    let mut generated=0;
+    for depth in [15,16] {
+        for seed in 1..=6 {
+            let Some(f)=biomes::build(seed,depth,Some(vec![10;3])) else {continue;};
+            let Some(z)=bare(f).and_then(|m|super::lakes::install_current(m,true))
+                .and_then(|z|super::lakes::finish_features_with_blizzard(z,true,true,true,true)) else{continue;};
+            generated+=1;
+            assert!(z.terrain.waterfalls.is_empty());
+            assert!(!z.terrain.features.iter().any(|f|f.kind=="waterfall"));
+        }
+    }
+    assert!(generated>0);
 }
