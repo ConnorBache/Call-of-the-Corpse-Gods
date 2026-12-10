@@ -91,6 +91,8 @@ struct Plan {
     blizzards: Vec<usize>,
     #[serde(default)]
     shifting_pits: Vec<(usize,Vec<usize>)>,
+    #[serde(default)]
+    cages: Vec<(Pos,Pos)>,
     portals: Vec<Portal>,
     wrongspace: Vec<Warp>,
     vents: Vec<Vent>,
@@ -99,7 +101,7 @@ struct Plan {
 
 fn planner(r: &Run, depth: u32, history: Option<&History>) -> Result<Value, String> {
     if r.rooms_first_native_birth.value_or(false) {
-        return native::generate_with_population_check_and_puddles(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false), r.rooms_first_waterfall_slots_birth.value_or(false), r.rooms_first_plant_groves_birth.value_or(false), r.rooms_first_blizzard_birth.value_or(false),r.rooms_first_shifting_pits_birth.value_or(false),r.rooms_first_puddles_birth.value_or(false),r.rooms_first_outposts_birth.value_or(false),r.rooms_first_corn_outposts_birth.value_or(false),r.rooms_first_pale_outposts_birth.value_or(false),r.rooms_first_bee_outposts_birth.value_or(false),|_|Ok(true));
+        return native::generate_with_population_check_and_puddles(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false), r.rooms_first_waterfall_slots_birth.value_or(false), r.rooms_first_plant_groves_birth.value_or(false), r.rooms_first_blizzard_birth.value_or(false),r.rooms_first_shifting_pits_birth.value_or(false),r.rooms_first_puddles_birth.value_or(false),r.rooms_first_outposts_birth.value_or(false),r.rooms_first_corn_outposts_birth.value_or(false),r.rooms_first_pale_outposts_birth.value_or(false),r.rooms_first_bee_outposts_birth.value_or(false),r.rooms_first_caged_monsters_birth.value_or(false),|_|Ok(true));
     }
 
     let location = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -334,6 +336,14 @@ fn floor_from_plan(p: Plan, depth: u32, cyclic_vents: bool) -> Result<Floor, Str
         ..Default::default()
     };
     crate::shifting_pit::install(&mut floor,&p.shifting_pits)?;
+    for (lever,grate) in p.cages {
+        let (lever,grate)=(index(lever)?,index(grate)?);
+        if floor.tiles[lever]!="wall" || floor.tiles[grate]!="grate"
+            || !crate::monster_cage::adjacent(lever,grate,WIDTH)
+            || floor.rooms_first_cages.get_or_insert_with(BTreeMap::new).insert(lever,grate).is_some(){
+            return Err("Invalid rooms-first cage lever or grate".into());
+        }
+    }
     Ok(floor)
 }
 
@@ -379,7 +389,7 @@ fn populate_borge(draft:&Run,depth:u32)->Result<(Run,Floor),String>{
     native::generate_with_population_check_and_puddles(&draft.seed,depth,
         draft.floors.last().and_then(|f|f.rooms_first_history.as_ref()),&crate::rooms_population::extras(draft,depth),
         crate::finale::landing_and_teeth_current(draft),draft.rooms_first_everdark_birth.value_or(false),
-        true,draft.rooms_first_plant_groves_birth.value_or(false),draft.rooms_first_blizzard_birth.value_or(false),draft.rooms_first_shifting_pits_birth.value_or(false),draft.rooms_first_puddles_birth.value_or(false),draft.rooms_first_outposts_birth.value_or(false),draft.rooms_first_corn_outposts_birth.value_or(false),draft.rooms_first_pale_outposts_birth.value_or(false),draft.rooms_first_bee_outposts_birth.value_or(false),|payload|{
+        true,draft.rooms_first_plant_groves_birth.value_or(false),draft.rooms_first_blizzard_birth.value_or(false),draft.rooms_first_shifting_pits_birth.value_or(false),draft.rooms_first_puddles_birth.value_or(false),draft.rooms_first_outposts_birth.value_or(false),draft.rooms_first_corn_outposts_birth.value_or(false),draft.rooms_first_pale_outposts_birth.value_or(false),draft.rooms_first_bee_outposts_birth.value_or(false),draft.rooms_first_caged_monsters_birth.value_or(false),|payload|{
             let mut floor=floor_from_payload(draft,depth,payload)?;
             let mut trial=draft.clone();
             match crate::rooms_population::install_classified(&mut trial,&mut floor,payload) {
@@ -511,7 +521,7 @@ pub(crate) fn valid_shifting_substrate(tile:&str)->bool {
 }
 
 pub(crate) fn validate(r:&Run) -> bool {
-    if r.rooms_first_birth.is_missing() { return r.floors.iter().all(|f| f.rooms_first_history.is_missing()&&f.rooms_first_waterfalls.is_missing()&&f.rooms_first_blizzards.is_missing()&&f.rooms_first_shifting_pits.is_missing()); }
+    if r.rooms_first_birth.is_missing() { return r.floors.iter().all(|f| f.rooms_first_history.is_missing()&&f.rooms_first_waterfalls.is_missing()&&f.rooms_first_blizzards.is_missing()&&f.rooms_first_shifting_pits.is_missing()&&f.rooms_first_cages.is_missing()); }
     if r.rooms_first_birth != Field::Value(true) || !crate::apollyon::current(r) || r.floors.is_empty() { return false; }
     r.floors.iter().enumerate().all(|(d,f)| {
         let depth=d as u32+1;
@@ -523,6 +533,7 @@ pub(crate) fn validate(r:&Run) -> bool {
         && f.rooms_first_materials.as_ref().is_some_and(|v| v.len()==len)
         && (f.rooms_first_blizzards.is_missing()||f.rooms_first_blizzards.as_ref().is_some_and(|v|
             !v.is_empty()&&valid_blizzard_tiles(v,f.rooms_first_terrain.as_ref().unwrap())))
+        && crate::monster_cage::validate(f,r.rooms_first_caged_monsters_birth.value_or(false))
         && crate::shifting_pit::validate(f,r.rooms_first_shifting_pits_birth.value_or(false))
         && validate_waterfalls(f,r.rooms_first_everdark_birth.value_or(false))
         && crate::terrain_runtime::validate_vent_clouds(f,r.rooms_first_cyclic_vents_birth.value_or(false))
@@ -689,4 +700,46 @@ fn bee_outpost_native_queen_and_guard_roster_survive_save() {
         return;
     }
     panic!("No completed native route through depth 34");
+}
+
+#[test]
+fn caged_monster_native_lever_bump_opens_one_grate_and_keeps_heart() {
+    use crate::{engine::dispatch, model::Command as GameCommand};
+    for i in 0..20 {
+        let seed=format!("caged-monster-native-{i}");
+        let Ok(mut r)=crate::startup::create_avatar_run_rooms_first_native(&seed) else {continue;};
+        let Some(f)=r.floor() else {continue;};
+        let Some((&lever,&grate))=f.rooms_first_cages.as_ref().and_then(|m|m.first_key_value()) else{continue;};
+        let w=f.width();
+        let captives:Vec<_>=r.actors_at(r.depth).iter().filter(|a|
+            crate::monster_cage::adjacent(a.y as usize*w+a.x as usize,grate,w)
+            && !pocket_room_has_access(f,a.y as usize*w+a.x as usize)).collect();
+        assert_eq!(captives.len(),1);
+        let a=captives[0];
+        assert!(!a.heartless.value_or(false));
+        assert!(native::is_cage_candidate(r.depth as u32,a.creature_kind.as_ref().unwrap()));
+        let (gx,gy)=((grate%w) as f64,(grate/w) as f64);
+        assert!(!crate::travel::can_traverse(&r,a,gx,gy));
+        let (x,y)=((lever%w) as f64,(lever/w) as f64);
+        let access=crate::generation::reachable_without_braziers(f,None);
+        let p=access.iter().copied().find(|&p|crate::monster_cage::adjacent(p,lever,w)&&f.tiles[p]=="floor").unwrap();
+        let (px,py)=((p%w) as f64,(p/w) as f64);
+        r.player.x=px;r.player.y=py;
+        let r2:crate::Run=serde_json::from_slice(&serde_json::to_vec(&r).unwrap()).unwrap();
+        assert!(crate::monster_cage::pending(r2.floor().unwrap(),x,y));
+        assert!(dispatch(&mut r,&GameCommand::Move{dx:x-px,dy:y-py}).unwrap().took_turn);
+        assert_eq!((r.player.x,r.player.y),(px,py));
+        let f=r.floor().unwrap();
+        assert_eq!(f.tiles[grate],"floor");
+        assert!(!f.grates.as_ref().unwrap().contains(&(grate as f64)));
+        assert!(r.log.iter().any(|s|s=="The grate rises into a slot in the ceiling."));
+        assert!(!crate::monster_cage::pull(&mut r,x,y));
+        return;
+    }
+    panic!("No Caged Monster observed on any of 20 native first floors");
+}
+
+#[cfg(test)]
+fn pocket_room_has_access(f:&Floor,at:usize)->bool {
+    crate::generation::reachable_without_braziers(f,None).contains(&at)
 }

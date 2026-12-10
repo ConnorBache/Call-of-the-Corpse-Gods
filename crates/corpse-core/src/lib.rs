@@ -182,6 +182,7 @@ pub mod phantasmii_blessing_rules;
 
 pub mod saidribee_queen;
 pub mod pocket_biomes;
+pub mod monster_cage;
 pub mod royal_honey;
 pub mod zillennia_ground;
 

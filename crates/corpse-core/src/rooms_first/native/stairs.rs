@@ -195,6 +195,8 @@ fn candidates(z:&Lakes)->Vec<Niche>{
     let f=&z.terrain.floor;
     let puddles:Cells=z.terrain.features.iter().filter(|f|f.kind=="puddle").flat_map(|f|f.tiles.keys().copied()).collect();
     let outposts:Cells=z.terrain.features.iter().filter(|f|features::is_outpost(f.kind)).map(|f|f.anchor).collect();
+    let cage_walls:Cells=z.terrain.features.iter().filter_map(|f|f.cage)
+        .flat_map(|(lever,grate)|std::iter::once(lever).chain(neighbors(grate))).collect();
     let walk:[bool;N]=std::array::from_fn(|i|z.tiles.get(&point(i)).is_some_and(|&v|!lakes::blocked(v)));
     let rooms=lakes::components(&walk,&z.terrain);
     let common:BTreeSet<_>=rooms.first().into_iter().flatten().copied()
@@ -203,14 +205,14 @@ fn candidates(z:&Lakes)->Vec<Niche>{
     let (labels,_)=lakes::labels(&walk,W as usize,H as usize);
     let mut out=vec![];
     for p@(x,y) in interior(){
-        if z.tile_at(p)!="wall"{continue;}
+        if z.tile_at(p)!="wall"||cage_walls.contains(&p){continue;}
         for q@(a,b) in neighbors(p){
             if !approach(z.tile_at(q))||!common.contains(&labels[pos(q)])||z.doors.contains(&q)||z.terrain.actors.contains_key(&q)||puddles.contains(&q)||outposts.contains(&q){
                 continue;
             }
             let (dx,dy)=(a-x,b-y);
             let mut sides=[(x+dy,y-dx),(x-dy,y+dx)];
-            if sides.iter().any(|&s|z.tile_at(s)!="wall"){continue;}
+            if sides.iter().any(|s|z.tile_at(*s)!="wall"||cage_walls.contains(s)){continue;}
             if !matches!(z.tile_at((x-dx,y-dy)),"wall"|"tree"){continue;}
             if sides.iter().any(|&(x,y)|!matches!(z.tile_at((x-dx,y-dy)),"wall"|"tree"|"wall vent"|"grate")){continue;}
             let part=z.terrain.control.partition[pos(q)];
@@ -325,10 +327,10 @@ pub(super) fn generate_with_shifting(
     seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,
     admit:impl FnMut(&mut Stairs)->bool,
 )->Option<(Stairs,usize)>{
-    generate_with_puddles(seed,depth,anchor,reserved,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,admit)
+    generate_with_puddles(seed,depth,anchor,reserved,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false,admit)
 }
 pub(super) fn generate_with_puddles(
-    seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,
+    seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,
     mut admit:impl FnMut(&mut Stairs)->bool,
 )->Option<(Stairs,usize)>{
     let mut roll=Random::from_str(&format!("{seed}:{depth}:stair-layout"));
@@ -338,7 +340,7 @@ pub(super) fn generate_with_puddles(
             // All new native starts use the new terrain pipeline; historical
             // seeds keep their exact room-feature-before-lake layout.
             features::bare(f).and_then(|t|lakes::install_before_doors(t,true,shifting_pits))
-                .and_then(|z|lakes::finish_features_with_puddles(z,teeth_disks,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts))
+                .and_then(|z|lakes::finish_features_with_puddles(z,teeth_disks,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters))
         } else {
             features::decorate_with_everdark(f,teeth_disks,false).and_then(|t|lakes::install_current(t,false))
         });
@@ -459,7 +461,7 @@ fn puddles_in_the_native_entry_use_shallows_and_scripted_eels() {
     for (depth,limit) in [(3,18),(9,14),(12,14),(16,14)] {
         for i in 0..limit {
             let seed=format!("puddle-entry-{depth}-{i}");
-            let Some((s,_))=generate_with_puddles(&seed,depth,None,&Cells::new(),true,true,true,true,true,true,true,false,false,false,false,|_|true) else {continue};
+            let Some((s,_))=generate_with_puddles(&seed,depth,None,&Cells::new(),true,true,true,true,true,true,true,false,false,false,false,false,|_|true) else {continue};
             let terrain=s.terrain();
             for f in terrain.features.iter().filter(|f|f.kind=="puddle") {
                 let biome=terrain.floor.biomes[terrain.floor.rooms[f.rooms[0]].part];

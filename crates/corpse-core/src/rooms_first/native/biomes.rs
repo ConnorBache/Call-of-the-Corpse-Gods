@@ -64,6 +64,14 @@ fn force_biomes(mut biomes:Vec<usize>,depth:u32)->Vec<usize> {
     else if depth==20||depth==30 { biomes[0]=APOLLYONIC; }
     biomes
 }
+pub(super) fn active_at(depth:u32, biome:usize)->bool {
+    match depth {
+        40=>biome==APOLLYONIC,
+        1..=39=>(biome!=CORN || depth>=25)
+            && (authored()[depth as usize-1][biome]>0. || biome==APOLLYONIC && matches!(depth,20|30)),
+        _=>false,
+    }
+}
 fn roll(seed:u64,depth:u32)->Vec<usize> {
     let k=2+Random::from_u64(seed).below(5);
     if depth==40 { return vec![APOLLYONIC;k]; }

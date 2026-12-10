@@ -46,6 +46,7 @@ fn observation(value: &Value) -> TerrainObservation {
             biome: None,
             flowers: false,
             grate: false,
+            cage_lever: false,
             bridge: false,
             entrance: false,
             chance: 100.,

@@ -895,7 +895,7 @@ fn dispatch_inner(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineErr
         Command::Interact { x, y } => {
             if crate::portals::point_chebyshev(r,&r.player,*x,*y) <= 1.0 {
                 if crate::apollyon::portal_at(r,*x,*y) {return Ok(crate::apollyon::enter(r));}
-                crate::borge::interact(r, *x, *y)?
+                crate::monster_cage::pull(r,*x,*y) || crate::borge::interact(r, *x, *y)?
                     || crate::godbeast_interactions::pull_lever(r, *x, *y).map_err(EngineError)?
             } else {
                 false
@@ -1340,6 +1340,14 @@ fn move_actor_step(
         && !crate::borge::walk_over_satisfied_altar(r, x, y) {
         if movement_only { return Ok(false); }
         return crate::borge::interact(r, x, y);
+    }
+    // A cage lever is set into solid wall; handle its bump before wall attacks and passability.
+    if id==r.player.id && condition(&a,"forcedMove")==0.0
+        && !crate::dreamwalking::active(r) && options.len()==1 && (x,y)==(entry_x,entry_y)
+        && crate::monster_cage::pending(f,x,y) {
+        if movement_only || !movement::diagonal_step_allowed(&f.tiles,f.width(),point(&a),
+            Point{x:x as i32,y:y as i32},false) {return Ok(false);}
+        return Ok(crate::monster_cage::pull(r,x,y));
     }
     if !movement_only && options.len()==1 && (x,y)==(entry_x,entry_y)
         && crate::river_on_stone::bump(r,&a,x,y) {

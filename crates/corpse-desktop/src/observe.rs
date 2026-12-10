@@ -19,6 +19,9 @@ pub(crate) const GROUND_ARMS_GLYPH: &str = "9";
 pub(crate) fn observed_floor_fixture(o: &corpse_core::vision::ObservedCell)
     -> Option<(&'static str, &'static str, &'static str, Rgb)>
 {
+    if o.cage_lever && o.current && o.direct && !o.dream_plane {
+        return Some(("¬", "Lever", "A lever is set into the wall.", [238, 174, 96]));
+    }
     if !o.current || !o.direct || o.dream_plane || o.tile.as_deref() != Some("floor")
         || o.door_open.is_some() || o.grate || o.bridge || o.entrance {
         return None;

@@ -171,11 +171,11 @@ pub(super) fn prepare_with_terrain_options(seed:&str,terrain_seed:&str,depth:u32
     prepare_with_shifting(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,false)
 }
 pub(super) fn prepare_with_shifting(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool)->Option<Prepared>{
-    prepare_with_puddles(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false)
+    prepare_with_puddles(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false)
 }
-pub(super) fn prepare_with_puddles(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool)->Option<Prepared>{
+pub(super) fn prepare_with_puddles(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool)->Option<Prepared>{
     let mut primary=None;
-    let (stairs,_inner_attempt)=stairs::generate_with_puddles(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,|s|match objectives::primary(s){
+    let (stairs,_inner_attempt)=stairs::generate_with_puddles(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,|s|match objectives::primary(s){
         Ok(obj)=>{primary=obj;true}
         Err(())=>false,
     })?;
@@ -183,6 +183,13 @@ pub(super) fn prepare_with_puddles(seed:&str,terrain_seed:&str,depth:u32,anchor:
     let mut occupied:Cells=objective.iter().flat_map(|o|[Some(o.at),o.effigy]).flatten().collect();
     if stairs.terrain().features.iter().filter(|f|super::features::is_outpost(f.kind)).any(|f| occupied.contains(&f.anchor)||f.garrison.iter().any(|(p,_)|occupied.contains(p))){return None;}
     occupied.extend(stairs.terrain().features.iter().filter(|f|super::features::is_outpost(f.kind)).map(|f|f.anchor));
+    for feature in stairs.terrain().features.iter().filter(|f|f.cage.is_some()){
+        let (lever,grate)=feature.cage.unwrap();
+        if occupied.contains(&feature.anchor)||occupied.contains(&lever)||occupied.contains(&grate)
+            || stairs.tile_at(feature.anchor)!="chiseled stone" || stairs.tile_at(grate)!="grate"
+            || stairs.tile_at(lever)!="wall"{return None;}
+        occupied.extend([feature.anchor,lever,grate]);
+    }
     let (sphinx,sphinx_first_depth)=objectives::sphinx(&stairs,seed,first,&occupied);
     if let Some(z)=&sphinx {occupied.extend([z.door,z.ring_at]);}
     let (waterfalls,waterfall_rooms)=if everdark{waterfalls::plan(&stairs,&occupied,waterfall_slots)}else{Default::default()};
@@ -240,9 +247,11 @@ pub(super) fn express(pre:&Prepared,outer_attempt:usize,extras:&[Value],mut mobs
     feature_actors.sort_by_key(|&(&p,_)|pos(p));
     let guard_rooms:BTreeMap<_,_>=m.features.iter().filter(|f|super::features::is_outpost(f.kind))
         .flat_map(|f|f.garrison.iter().map(move |&(at,_)|(at,f.rooms[0]))).collect();
+    let captives:Cells=m.features.iter().filter(|f|f.cage.is_some()).map(|f|f.anchor).collect();
     mobs.extend(feature_actors.into_iter().map(|(&at,species)|{
         let mut value=mob(species,at,None,None,true,if *species==super::features::PLANT_KIND{0}else{blessing(species)});
         if let Some(&room)=guard_rooms.get(&at) {value["guard_room"]=json!(room);}
+        if captives.contains(&at) {value["caged"]=json!(true);}
         value
     }));
     if let Some(o)=pre.objective.as_ref().filter(|o|o.kind=="flesh-administrator"){
@@ -282,6 +291,8 @@ pub(super) fn express(pre:&Prepared,outer_attempt:usize,extras:&[Value],mut mobs
         "history":{"next_up_anchor":stairs.down.as_ref().map(|n|n.middle),"sphinx_first_depth":pre.sphinx_first_depth},
         "horde":horde,"partitions":partitions,"rooms":rooms,"sphinx":pre.sphinx
     });
+    let cages:Vec<_>=m.features.iter().filter_map(|f|f.cage.map(|(lever,grate)|(lever,grate))).collect();
+    if !cages.is_empty(){output["cages"]=json!(cages);}
     if !pre.waterfalls.is_empty(){ output["waterfalls"]=json!(pre.waterfalls); }
     let blizzards: BTreeSet<_> = m.features.iter().flat_map(|f| f.blizzard.iter().copied())
         .filter(|p| !pre.occupied.contains(p) && !stairs.reserved.contains(p)

@@ -300,6 +300,32 @@ pub(super) fn outpost_member_allowed(depth:u32,species:&str)->bool{
         && p.points<=maximum+EPS && p.points<=b.hi+EPS && p.blessings as usize<=b.bless_hi)
 }
 
+/// Authored solos only, at the exact future floor's native threat and biome bands.
+pub(super) fn cage_candidates(depth:u32)->Vec<&'static str> {
+    let target=depth+5;
+    if target>40 {return Vec::new();}
+    let d=deck();
+    let b=budget(target);
+    let average=average_slot_budget(b,slot_count(target));
+    let active=BIOMES.iter().enumerate().filter(|(i,_)|super::biomes::active_at(target,*i))
+        .fold(0,|mask,(_,id)|mask|biome_bit(id));
+    d.packs[..d.authored].iter().filter_map(|p|{
+        let kind=p.id.strip_prefix("solo:")?;
+        // Aquatics and rooted or scripted bodies aren't appropriate for a walk-in stone cell.
+        if d.aquatic.contains(kind) || matches!(kind,"dryad"|"bastidion"|"vent-fungus"|"man-eating-plant"|"hemogoblin-mech"|"hemogoblin-inventor"|"devils-samara-tree") {
+            return None;
+        }
+        let admitted=if target==40 {kind=="dragon"} else {
+            p.biomes&active!=0 && p.blessings as usize<=b.bless_hi &&
+                [Tier::Light,Tier::Average,Tier::Heavy].into_iter().any(|tier|{
+                    let (lo,_,hi)=tier.band(true);
+                    p.points>=lo*average && p.points<=hi*average
+                })
+        };
+        admitted.then_some(kind)
+    }).collect()
+}
+
 fn tiers(depth:u32,rng:&mut Random) -> Vec<Tier> {
     let n = slot_count(depth);
     let high = n/5 + usize::from(rng.below(5) < n%5);

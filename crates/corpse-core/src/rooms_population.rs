@@ -31,6 +31,8 @@ struct Mob {
     #[serde(default)]
     guard_room: Option<usize>,
     scripted: bool,
+    #[serde(default)]
+    caged: bool,
     blessings: u32,
 }
 #[derive(Deserialize)]
@@ -309,6 +311,7 @@ pub(crate) fn install_classified(r: &mut Run, f: &mut Floor, payload: &Value) ->
         } else {
             crate::population::create_population_actor_revision(&mut r.next_id,f,&m.species,at,false,&mut rng,revision)?
         };
+        if m.caged {a.heartless = false.into();}
         if let Some(room) = m.guard_room {
             if !outpost_rooms.contains_key(&room) {
                 let room_cells=rooms.get(room).ok_or("Invalid outpost room index")?.cells.iter()
