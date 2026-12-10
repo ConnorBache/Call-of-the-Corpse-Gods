@@ -1,0 +1,58 @@
+name: Plant art QA
+on:
+  push:
+    branches: [qa/man-eating-plant-art]
+jobs:
+  plant:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m pip install Pillow
+      - run: |
+          python - <<'PY'
+          import hashlib,json,math,pathlib
+          from PIL import Image
+          assets=pathlib.Path('crates/corpse-desktop/assets')
+          raw=assets/'creatures-rgba/man-eating-plant.png'
+          enc=assets/'creatures-runtime/man-eating-plant.webp'
+          im=Image.open(raw)
+          assert im.mode=='RGBA'
+          im.save(enc, format='WEBP', quality=90, alpha_quality=100, method=6, exact=True)
+          out=Image.open(enc).convert('RGBA')
+          assert out.size==im.size
+          assert out.getchannel('A').tobytes()==im.getchannel('A').tobytes()
+          hist=im.getchannel('A').histogram()
+          assert hist[0]>0 and hist[-1]>0
+          hashbytes=lambda b:hashlib.sha256(b).hexdigest()
+          w,h=im.size
+          raw_hash,enc_hash=map(lambda p:hashbytes(p.read_bytes()),[raw,enc])
+          alpha=hashbytes(im.getchannel('A').tobytes())
+          src,dec=im.tobytes(),out.tobytes()
+          diffs=[abs(src[i+j]-dec[i+j]) for i in range(0,len(src),4) if src[i+3] for j in range(3)]
+          n=len(diffs); sq=sum(v*v for v in diffs)
+          args=dict(
+              id='man-eating-plant',width=w,height=h,source_file=raw.name,source_sha256=raw_hash,
+              source_rgba_sha256=hashbytes(src),encoded_file=enc.name,encoded_sha256=enc_hash,
+              encoded_rgba_sha256=hashbytes(dec),alpha_sha256=alpha,decoded_alpha_sha256=alpha,
+              source_bytes=raw.stat().st_size,encoded_bytes=enc.stat().st_size,alpha_exact=True,dimensions_exact=True,
+              visible_rgb_channels=n,visible_rgb_absolute_error_sum=sum(diffs),visible_rgb_squared_error_sum=sq,
+              visible_rgb_mae=sum(diffs)/n,visible_rgb_rmse=math.sqrt(sq/n),
+              visible_rgb_max_error=max(diffs),visible_rgb_psnr_db=20*math.log10(255/math.sqrt(sq/n)))
+          alpha_args=dict(
+              candidate_review_status='accepted',candidate_sha256=None,height=h,id='man-eating-plant',
+              legacy_rgba_sha256=None,legacy_webp_sha256=None,manual_queue_reasons=[],
+              original_path=str(assets/'creatures'/raw.name),
+              reason='Bestiary pixel-art illustration with original transparent background.',
+              runtime_path=str(raw),runtime_sha256=raw_hash,source_sha256=raw_hash,status='authored-alpha-preserved',width=w)
+          pathlib.Path('plant-manifest-rows.json').write_text(json.dumps(dict(runtime=args,alpha=alpha_args),indent=2)+'\n')
+          print(w,h,raw_hash,enc_hash,alpha,raw.stat().st_size,enc.stat().st_size)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compiled-plant-art
+          path: |
+            crates/corpse-desktop/assets/creatures-runtime/man-eating-plant.webp
+            plant-manifest-rows.json
+      - run: cargo test -p corpse-desktop grove_plant --locked
+      - run: cargo test -p corpse-desktop every_entry_fits_without_discarding_authored_text --locked
+      - run: cargo test -p corpse-desktop roster_is_unique_and_sorted_by_first_appearance --locked
