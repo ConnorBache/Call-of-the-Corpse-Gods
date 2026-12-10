@@ -396,17 +396,25 @@ fn audit_floor_one_vent_coverage(){
             for (k,t) in closed.tiles.iter_mut().enumerate() {
                 if k!=at && Some(k)!=grate && !room.contains(&k) {*t="wall".into();}
             }
-            let candidates=[("stock",2,0.,0.,false),("shot",2,120.,200.,false),
-                ("6x48",6,48.,80.,false),("6x96",6,96.,160.,false),("8x72",8,72.,112.,false),
-                ("10x48",10,48.,80.,false),("8x112",8,112.,176.,false),
-                ("grate6x64",6,64.,64.,true),("grate8x96",8,96.,96.,true),("grate8x144",8,144.,144.,true),
-                ("grate12x80",12,80.,80.,true)];
+            let candidates=[
+                ("face6x96",6,96.,96.,true),
+                ("face8x72",8,72.,72.,true),
+                ("face8x96",8,96.,96.,true),
+                ("face8x112",8,112.,112.,true),
+                ("face8x144",8,144.,144.,true),
+                ("face10x80",10,80.,80.,true),
+                ("face10x96",10,96.,96.,true),
+                ("face-gas-split",8,72.,112.,true),
+                ("face-gas-split-10",10,64.,96.,true)];
             let gas=live.vents.as_ref().unwrap().iter().find(|n|n.at==at as f64).unwrap().gas.as_str();
             // Both natural gases are represented in the real generated vents.
             for (label,t,g,w,o) in candidates{
                 let rng=8451u32 + i as u32*3581+j as u32*34019;
-                let results=crate::environment::vent_calibration(live,room,at,grate,gas,e["radius"].as_u64().unwrap() as u32,rng,(t,g,w,o));
-                let ctrl=if i<8 {Some(crate::environment::vent_calibration(&closed,room,at,grate,gas,e["radius"].as_u64().unwrap() as u32,rng,(t,g,w,o)))}else{None};
+                let source=grate.map(|_|face);
+                let w=if label.starts_with("face-gas-split") {if gas=="paralysis"{w}else{g}}else{w};
+                let g=if label.starts_with("face-gas-split") && gas=="paralysis" {w}else{g};
+                let results=crate::environment::vent_calibration(live,room,at,source,gas,e["radius"].as_u64().unwrap() as u32,rng,(t,g,w,o));
+                let ctrl=if i<8 {Some(crate::environment::vent_calibration(&closed,room,at,source,gas,e["radius"].as_u64().unwrap() as u32,rng,(t,g,w,o)))}else{None};
                 println!("VENT {}",json!({"i":i,"j":j,"kind":e["kind"],"gas":gas,"area":room.len(),
                     "recipe":label,"result":results,"sealed":ctrl}));
             }
