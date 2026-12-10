@@ -2926,3 +2926,42 @@ mod dispersing_vent_tests {
     }
 
 }
+
+#[cfg(test)]
+pub(crate) fn vent_calibration(f:&Floor, room:&[usize], at:usize, grate:Option<usize>, gas:&str, rad:u32, seed:u32, mode:(usize,f64,f64,bool)) -> (usize,usize,usize,usize,f64,usize) {
+    let (feed,ground,wall,outlet)=mode;
+    let mut f=f.clone();
+    f.environment=Field::Missing;
+    let s=if outlet {grate.unwrap_or(at)} else {at};
+    let mut rng=seed.max(1);
+    let mut peak=0; let mut peak_dense=0; let mut peak_at=0; let mut gas_turns=0;
+    let mut total=0.;
+    let mut room_wet=0;
+    for turn in 0..800 {
+        if turn<feed {
+            let before=gas_volume_at(&f,s);
+            if ground==0. {
+                let mut ready=f.environment.as_ref().is_some();
+                emit_cyclic_vent_gas(&mut f,s,gas,rad,0.65,&mut ready).unwrap();
+            } else {
+                let target=if grate.is_some(){wall}else{ground};
+                let existing=if gas_kind_at_tile(&f,s)==Some(gas) {before}else{0.};
+                if existing<target {
+                    if existing==0. && before>0. { f.environment.as_mut().unwrap().gas_volume.as_mut().unwrap()[s]=0.; }
+                    add_gas(&mut f,s,gas,target-existing,-1.).unwrap();
+                }
+            }
+            total+=(gas_volume_at(&f,s)-before).max(0.);
+        }
+        propagate_gas(&mut f,&mut rng,&[]).unwrap();
+        let e=f.environment.as_ref().unwrap();
+        let n=room.iter().filter(|&&i|gas_kind_at(e,i)==Some(gas)).count();
+        let dense=room.iter().filter(|&&i|gas_kind_at(e,i)==Some(gas)&&gas_volume_at(&f,i)>=4.).count();
+        if n>peak {peak=n;peak_at=turn+1;}
+        peak_dense=peak_dense.max(dense);
+        gas_turns+=usize::from(early_vent_air_has_gas(&f));
+        room_wet+=usize::from(n>0);
+        if turn+1>=feed && !early_vent_air_has_gas(&f) {return (peak,peak_dense,peak_at,gas_turns,total,room_wet);}
+    }
+    (peak,peak_dense,peak_at,gas_turns,total,room_wet)
+}

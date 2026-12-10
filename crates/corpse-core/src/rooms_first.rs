@@ -370,3 +370,46 @@ pub(crate) fn source_active(f: &Floor, source: &FloorLightSourcesEntry) -> bool 
     source.kind.as_ref().is_none_or(|kind|kind!="lava")
         || crate::portals::cell(f,source.x,source.y).is_some_and(|i|f.tiles[i]=="lava")
 }
+
+#[test]
+fn audit_floor_one_vent_coverage(){
+    use serde_json::json;
+    fn ix(v:&Value)->usize{index(serde_json::from_value::<Pos>(v.clone()).unwrap()).unwrap()}
+    let group:usize=std::env::var("VENT_CALIBRATION_GROUP").unwrap().parse().unwrap();
+    for i in group*12..group*12+12{
+        let r=crate::startup::create_avatar_run_rooms_first_native(&format!("vent-coverage-r52-{i:03}")).unwrap();
+        let v=planner(&r,1,None).unwrap();
+        let live=r.floor().unwrap();
+        let rooms:Vec<Vec<usize>>=v["rooms"].as_array().unwrap().iter().map(|r|
+            r["cells"].as_array().unwrap().iter().map(ix).filter(|&at|crate::environment::gas_passable(live,at)).collect()
+        ).collect();
+        println!("AREA {}",json!({"i":i,"areas":rooms.iter().map(Vec::len).collect::<Vec<_>>()}));
+        for (j,e) in v["vents"].as_array().unwrap().iter().enumerate() {
+            let at=ix(&e["at"]);
+            let grate=(!e["grate"].is_null()).then(||ix(&e["grate"]));
+            let face=if e["face"].is_null(){at}else{ix(&e["face"])};
+            let room=rooms.iter().find(|a|a.contains(&face)).expect("vent should have a room");
+            if room.len()<25 || room.len()>78 {continue;}
+            // Traces with real floor geometry and doors are paired with a sealed
+            // control. Full floors by default, with no other gas-producing actors.
+            let mut closed=live.clone();
+            for (k,t) in closed.tiles.iter_mut().enumerate() {
+                if k!=at && Some(k)!=grate && !room.contains(&k) {*t="wall".into();}
+            }
+            let candidates=[("stock",2,0.,0.,false),("shot",2,120.,200.,false),
+                ("6x48",6,48.,80.,false),("6x96",6,96.,160.,false),("8x72",8,72.,112.,false),
+                ("10x48",10,48.,80.,false),("8x112",8,112.,176.,false),
+                ("grate6x64",6,64.,64.,true),("grate8x96",8,96.,96.,true),("grate8x144",8,144.,144.,true),
+                ("grate12x80",12,80.,80.,true)];
+            let gas=live.vents.as_ref().unwrap().iter().find(|n|n.at==at as f64).unwrap().gas.as_str();
+            // Both natural gases are represented in the real generated vents.
+            for (label,t,g,w,o) in candidates{
+                let rng=8451u32 + i as u32*3581+j as u32*34019;
+                let results=crate::environment::vent_calibration(live,room,at,grate,gas,e["radius"].as_u64().unwrap() as u32,rng,(t,g,w,o));
+                let ctrl=if i<8 {Some(crate::environment::vent_calibration(&closed,room,at,grate,gas,e["radius"].as_u64().unwrap() as u32,rng,(t,g,w,o)))}else{None};
+                println!("VENT {}",json!({"i":i,"j":j,"kind":e["kind"],"gas":gas,"area":room.len(),
+                    "recipe":label,"result":results,"sealed":ctrl}));
+            }
+        }
+    }
+}
