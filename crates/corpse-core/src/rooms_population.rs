@@ -372,7 +372,7 @@ pub(crate) fn install(r: &mut Run, f: &mut Floor, payload: &Value) -> Result<(),
             if let Some(reward) = species_blessings(&kind) {
                 a.conditions.insert(REWARD.into(),f64::from(reward));
             }
-            tune(a,&kind);
+            tune(a,if crate::man_eating_plant::is(a) {"pale:Biter"} else {&kind});
         }
     }
     if r.rooms_first_fungus_feasts_birth.value_or(false) {

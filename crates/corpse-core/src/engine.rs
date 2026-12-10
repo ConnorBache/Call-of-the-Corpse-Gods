@@ -1182,6 +1182,7 @@ fn move_actor_inner(
             || crate::half_here::position_locked(r,id))) {
         return Ok(false);
     }
+    if crate::man_eating_plant::is(&a) && condition(&a,"forcedMove")==0. { return Ok(false); }
     let mut confused = false;
     if condition(&a, "confused") > 0.0 && condition(&a, "forcedMove") == 0.0 {
         let intentional = id == r.player.id
@@ -1364,6 +1365,7 @@ fn move_actor_step(
             }
         } else {
             if !movement_only
+                && !crate::man_eating_plant::ignores_target(r, &a, other)
                 && condition(&a, "forcedMove") == 0.0
                 && (crate::revision50_control_amulets::discord_hostility(r,&a,other)
                     || (a.state == "ally" && other.state != "ally" && other.state != "neutral")
@@ -1868,6 +1870,7 @@ fn actor_action_inner(r: &mut Run, id: f64, bonus: bool, paralyzed: &[f64], cach
             *actor_mut_trusted(r, id).unwrap() = a;
             return Ok(());
         }
+        if crate::man_eating_plant::is(&a) { return Ok(()); }
         if crate::ichor::squirm_if_stranded(r, id) {
             if !bonus { ai::advance_rest(r, &mut a, false); }
             *actor_mut_trusted(r, id).unwrap() = a;
@@ -1913,7 +1916,8 @@ fn actor_action_inner(r: &mut Run, id: f64, bonus: bool, paralyzed: &[f64], cach
             .chain(
                 r.actors_at(r.depth)
                     .iter()
-                    .filter(|b| !b.dead.value_or(false) && b.state == "ally"),
+                    .filter(|b| !b.dead.value_or(false) && b.state == "ally"
+                        && !crate::man_eating_plant::ignores_target(r, &a, b)),
             )
             .filter(|b| b.x >= 0. && b.y >= 0. && crate::dreamwalking::same_plane(r,&a,b))
             .cloned()
@@ -2646,6 +2650,7 @@ pub fn attack_blocker(
 ) -> Option<&'static str> { attack_blocker_impl(r,a,b,range,secondary,false,false) }
 fn attack_blocker_impl(r:&Run,a:&Actor,b:&Actor,range:f64,secondary:bool,projectile_resolved:bool,charge_bump:bool)->Option<&'static str>{
     if !charge_bump && crate::minotaur_rules::only_bump(r,a) {return Some("minotaur-only-bumps");}
+    if crate::man_eating_plant::ignores_target(r,a,b) { return Some("monster-ignores-plant"); }
     if crate::revision50_terrain::is_soldier(b) {return Some("unbreakable-clay-soldier");}
     if crate::revision50::duel_blocks(r,a,b) { return Some("fated-duel"); }
     if crate::revision50_combat::oblivious_blocks(r,b,Some(a)) { return Some("oblivious"); }
@@ -2679,7 +2684,7 @@ fn attack_blocker_impl(r:&Run,a:&Actor,b:&Actor,range:f64,secondary:bool,project
     if a.abilities.iter().any(|id| id == "enemy:beast:hold-only") {
         return Some("harmless");
     }
-    if a.abilities.iter().any(|id| id == "enemy:beast:rooted") {
+    if !crate::man_eating_plant::is(a) && a.abilities.iter().any(|id| id == "enemy:beast:rooted") {
         return Some("rooted");
     }
     let hostile = crate::revision50_control_amulets::hostile(r,a,b);
@@ -4322,7 +4327,7 @@ pub fn movement_held(r: &mut Run, id: f64) -> bool {
     if condition(&a, "forcedMove") != 0.0 {
         return false;
     }
-    if crate::revision50_control_amulets::rooted(r,&a) {return true;}
+    if crate::man_eating_plant::is(&a) || crate::revision50_control_amulets::rooted(r,&a) {return true;}
     if crate::monster_grab::movement_held(r, id) {
         return true;
     }
@@ -4538,6 +4543,7 @@ fn monster_ai_turn_target_inner(
 ) -> Result<bool, EngineError> {
     let a = actor(r, id).unwrap().clone();
     if target.and_then(|id|actor(r,id)).is_some_and(|b|!crate::dreamwalking::same_plane(r,&a,b)) {return Ok(false);}
+    if crate::man_eating_plant::is(&a) { return Ok(true); }
     if crate::ahvamitt::is_actor(&a) || a.dead.value_or(false) || a.hp <= 0.0 || id == r.player.id {
         return Ok(false);
     }
@@ -4598,6 +4604,7 @@ fn monster_ai_turn_target_inner(
         .chain(r.actors_at(r.depth))
         .find(|b| {
             can_bump && b.id != id
+                && !crate::man_eating_plant::ignores_target(r, &a, b)
                 && !b.dead.value_or(false)
                 && b.hp > 0.0
                 && crate::dreamwalking::same_plane(r,&a,b)

@@ -60,6 +60,7 @@ fn definition_name(name: &str) -> Option<&'static Definition> {
         .find(|d| d.id == name || d.name == name)
 }
 pub fn definition(a: &Actor) -> Option<&'static Definition> {
+    if crate::man_eating_plant::is(a) { return Some(crate::man_eating_plant::definition()); }
     crate::new_creatures::definition(a).or_else(|| definition_name(
         a.creature_kind
             .as_ref()
