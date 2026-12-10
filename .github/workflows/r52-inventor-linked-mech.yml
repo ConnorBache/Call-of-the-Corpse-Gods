@@ -17,5 +17,6 @@ jobs:
         persist-credentials: false
     - run: cargo test --locked -p corpse-core --lib linked_mechs -- --nocapture
     - run: cargo test --locked -p corpse-core --lib rooms_population::tests
-    - run: cargo test --locked -p corpse-core --lib monster_inventor::
+    - run: |
+        cargo test --locked -p corpse-core --lib monster_inventor::
     - run: cargo run --locked -p corpse-core --example rooms_first_release_check -- 62 --full-depth
