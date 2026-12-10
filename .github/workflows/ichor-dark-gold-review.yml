@@ -1,0 +1,43 @@
+name: Review native dark-gold Ichor
+on:
+  push:
+    branches: ["qa/ichor-dark-gold-20261210"]
+permissions:
+  contents: read
+jobs:
+  compare:
+    name: Native renderer (${{ matrix.name }})
+    strategy:
+      matrix:
+        include:
+          - name: before
+            sha: b721935381dfdcf738aeeb0d5d80f4fbf644d14b
+          - name: after
+            sha: 068b75f53a42cd6d9ee74efb2a2309bee5fce9e8
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SDL_VIDEODRIVER: dummy
+      RUST_MIN_STACK: "67108864"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libsdl2-dev
+      - name: Verify painted material, isolation, and appearance compatibility
+        run: |
+          cargo test --locked -p corpse-desktop --bin corpse-desktop ichor -- --nocapture
+          cargo test --locked -p corpse-desktop --test appearance_entities
+          cargo test --locked -p corpse-desktop --bin corpse-desktop appearance_ground_tests
+      - name: Capture matched native material sheet
+        run: |
+          CORPSE_FLESH_REVIEW="$PWD/ichor-review" cargo test --locked -p corpse-desktop --bin corpse-desktop export_flesh_visual_review -- --nocapture
+          ls -l ichor-review/flesh-materials.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ichor-native-${{ matrix.name }}
+          path: ichor-review/flesh-materials.png
+          if-no-files-found: error
