@@ -3629,6 +3629,17 @@ mod waterfall_integration_tests{
         let at=*f.rooms_first_waterfalls.as_ref().unwrap().iter()
             .find(|(_,mark)|**mark&corpse_core::rooms_first::WATERFALL_DROP!=0).unwrap().0;
         assert_eq!(f.tiles[at],"chasm");
+        let expected=f.rooms_first_waterfalls.clone();
+        let mut malformed=run.clone();
+        malformed.floor_mut().unwrap().rooms_first_waterfalls=indexmap::IndexMap::from([(usize::MAX,129u8)]).into();
+        assert!(corpse_core::storage::deserialize(&corpse_core::storage::serialize(&malformed).unwrap()).is_err());
+        if !run.player.abilities.iter().any(|s|s==corpse_core::future_floor::ID){
+            run.player.abilities.push(corpse_core::future_floor::ID.into());
+        }
+        corpse_core::future_floor::capture_entry(&mut run).unwrap();
+        run.floor_mut().unwrap().rooms_first_waterfalls=corpse_core::Field::Missing;
+        assert!(corpse_core::future_floor::restore(&mut run).unwrap());
+        assert_eq!(run.floor().unwrap().rooms_first_waterfalls,expected);
         let unseen=observe(&run);
         for c in unseen.terrain_snapshot.as_ref().unwrap().cells.iter().filter(|c|!c.current&&!c.remembered){
             assert_eq!(c.rooms_waterfall,0,"unseen waterfall metadata must not leak");
