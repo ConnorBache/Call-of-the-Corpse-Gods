@@ -18,7 +18,7 @@ jobs:
       - name: Verify exact trap-only source
         run: |
           git rm --cached .github/workflows/impact-traps.yml
-          test "$(git write-tree)" = "509ddf7fbcf4924a01186a19cdc74e34945cc588"
+          test "$(git write-tree)" = "3a59fcd99754899ed0a6c2c5d81a76294ae90c93"
       - name: Verify trap behavior and biome generation
         run: |
           cargo test --locked -p corpse-core --lib impact_traps::tests
@@ -32,7 +32,7 @@ jobs:
       - name: Verify exact trap-only source
         run: |
           git rm --cached .github/workflows/impact-traps.yml
-          test "$(git write-tree)" = "509ddf7fbcf4924a01186a19cdc74e34945cc588"
+          test "$(git write-tree)" = "3a59fcd99754899ed0a6c2c5d81a76294ae90c93"
       - run: sudo apt-get install -y libsdl2-dev || (sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev)
       - name: Verify native trap pixels and inspector text
         run: |
