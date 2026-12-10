@@ -10,6 +10,8 @@ jobs:
     timeout-minutes: 22
     env:
       SDL_VIDEODRIVER: dummy
+      CORPSE_ROOMS_FIRST_SCRIPT: ${{ github.workspace }}/rooms-first/game_bridge/generate.py
+      CORPSE_ROOMS_FIRST_PYTHON: /usr/bin/python3
       CARGO_PROFILE_TEST_DEBUG: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
       RUST_MIN_STACK: '16777216'
