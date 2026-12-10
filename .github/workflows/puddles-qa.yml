@@ -1,0 +1,13 @@
+name: Native puddle regression
+on:
+  push:
+    branches: [qa/r52-room-puddles-20261210]
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    env:
+      RUST_MIN_STACK: "16777216"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked -p corpse-core --lib puddle -- --nocapture
