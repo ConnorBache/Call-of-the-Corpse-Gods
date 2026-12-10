@@ -73,7 +73,10 @@ pub(super) fn generate_with_population_check(seed:&str,depth:u32,history:Option<
             "tier_match":plan.tier_match,"lair_match":plan.lair_match});
         let payload=wire::express(&pre,attempt,extras,mobs,horde,hordes::species_blessings)
             .ok_or_else(||format!("Invalid loot or objective for native floor {depth}"))?;
-        if accept(&payload)? {return Ok(payload);}
+        if accept(&payload)? {
+            if std::env::var_os("CORPSE_TERRAIN_CENSUS").is_some(){wire::survey(seed,&pre,&payload);}
+            return Ok(payload);
+        }
         failures.push("No safe rooms-first cell for Borge".to_owned());
     }
     failures.sort_unstable();
