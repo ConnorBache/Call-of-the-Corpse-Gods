@@ -251,6 +251,7 @@ fn place_linked_mechs(r: &mut Run, f: &Floor, actors: &mut Vec<Actor>, ground: &
         blocked.extend(portals::aliases(f, at));
         let (x, y) = xy(f, at);
         let mut mech = crate::population::create_actor_revision("hemogoblin-mech", assign_id(r), x, y, false, revision)?;
+        crate::balance52::apply_new_actor_kind(&mut mech, "hemogoblin-mech", f.depth, revision);
         crate::enemy_traits::apply_enemy_birth_rules(r, &mut mech);
         crate::enemy_energy::initialize(r, &mut mech);
         if let Some(reward) = species_blessings("hemogoblin-mech") {
@@ -595,6 +596,7 @@ mod tests {
         let mech=actors.iter().find(|a|crate::monster_inventor::is_mech(a)).unwrap();
         assert_eq!((mech.x,mech.y),(5.,5.));
         assert_eq!(mech.state,"neutral");
+        assert_eq!((mech.max_hp, mech.stats.offense, mech.stats.dr), (268., 79., 33.));
         assert_eq!(inventor.conditions.get(crate::monster_inventor::LINKED_MECH),Some(&mech.id));
         assert_eq!(mech.conditions.get(crate::monster_inventor::LINKED_INVENTOR),Some(&inventor.id));
         let dist=inventor_walking_distances(&r,&f,inventor);
