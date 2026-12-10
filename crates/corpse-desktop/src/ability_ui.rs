@@ -52,6 +52,7 @@ pub enum CustomIndicator {
     FutureFloors { used: u64, maximum: u32, current: u32 },
     Blood { count: u64, progress: u64 },
     OverflowingSaves(u64),
+    NumberOfBlood(u8),
     SurrenderShield { amount: u64, active: bool },
     HardenedBloodDr(u64),
 }
@@ -459,6 +460,7 @@ fn observe_with_forecast(r:&Run,id:&str,forecast:&corpse_core::abilities::Upkeep
         }),
         "pelian-you-shall-never-be-rid-of-me" => Some(CustomIndicator::Rescue(
             r.player.conditions.get("pelianUsed").copied().unwrap_or(0.)==0.)),
+        "lichor-the-number-of-blood" => corpse_core::engine::number_of_blood_phase(r,&r.player).map(CustomIndicator::NumberOfBlood),
         "lichor-overflowing" if corpse_core::balance_rules::current(r) =>
             Some(CustomIndicator::OverflowingSaves(corpse_core::divine_rescues::saves(&r.player) as u64)),
         "lichor-overflowing" => Some(CustomIndicator::Blood {
