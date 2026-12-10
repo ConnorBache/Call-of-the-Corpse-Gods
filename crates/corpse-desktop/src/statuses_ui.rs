@@ -449,7 +449,7 @@ pub fn observe(run: &Run, actor: &Actor) -> Vec<Status> {
     if !speed_cancelled && run.simulation_revision.value_or(29.) >= 52. && corpse_core::ai::is_fast(actor) {
         push("Fast", None);
     }
-    if is_hasted(run, actor) {
+    if !speed_cancelled && is_hasted(run, actor) {
         push(
             "Haste",
             if has_ongoing_haste(run, actor) {
