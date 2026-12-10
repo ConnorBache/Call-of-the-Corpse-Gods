@@ -628,19 +628,17 @@ fn pale_outpost_real_pickup_and_heart_rules(){
         if ensure_floors(&mut r,10).is_err(){continue;}
         r.depth=10.;
         let Some(a)=r.actors_at(r.depth).iter().find(|a|crate::outpost::guards(&r,a)
-            && a.creature_kind.as_ref().is_some_and(|s|s.starts_with("pale:")))else{continue};
+            && a.abilities.iter().any(|id|id=="enemy:pale:gas-immunity"))else{continue};
         let site=crate::engine::condition(a,crate::outpost::ROOM);
         let room_id=site as usize%10000-1;
         let mut roster=vec![];
         for a in r.actors_at(r.depth).iter().filter(|a|crate::engine::condition(a,crate::outpost::ROOM)==site){
-            let species=a.creature_kind.as_ref().unwrap().as_str();
-            roster.push(species);
-            assert_eq!(a.heartless.value_or(false),!matches!(species,"pale:Breather"|"pale:Screamer"));
+            let species=crate::revision50_creature_identity::display_name(&a.name);
+            assert_eq!(a.heartless.value_or(false),!matches!(species.as_ref(),"Pale Gasser"|"Pale Screamer"));
+            roster.push(species.into_owned());
         }
         roster.sort_unstable();
-        let mut expected=crate::outpost::PALES;
-        expected.sort_unstable();
-        assert_eq!(roster,expected);
+        assert_eq!(roster,["Pale Chomper","Pale Chomper","Pale Gasser","Pale Screamer","Pale Spitter","Pale Spitter"]);
         let id=r.floor().unwrap().outpost_rooms.as_ref().unwrap()[&room_id].crystal_id.unwrap();
         let g=r.ground[&r.depth.to_string()].iter().find(|g|g.item.id==id).unwrap();
         assert_eq!(g.item.effect.as_ref().map(String::as_str),Some(crate::outpost::CRYSTAL));
