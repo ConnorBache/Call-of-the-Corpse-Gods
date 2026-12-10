@@ -321,6 +321,7 @@ const FLESH_ENTRANCE_SCENE: &str = "The Flesh Entrance leads to the surface.";
 impl TerrainCopy {
     fn lone_is_enduring(&self) -> bool {
         matches!(self.name.as_str(),"Ice"|"Puddle"|"Hellfire"|"Bottomless pit"|crate::observe::FLESH_ENTRANCE)
+            || matches!(self.name.as_str(), "Incineration trap" | "Everdark trap" | "Death gas trap")
     }
     fn caption(&self, occupied: Option<&str>) -> String {
         let lone = if occupied.is_none() || self.lone_is_enduring() {Some(self.lone.as_str())}else{None};
@@ -449,7 +450,9 @@ fn terrain_copy_parts(f: &Floor, o: &vision::ObservedCell) -> TerrainCopy {
         else if enduring_feature { key }
         else if o.hellfire { "hellfire" } else if o.ice { "ice" } else if o.puddles { "puddle" } else { key };
     let tile_finish = if o.door_open.is_none() && !o.grate && !bridge && !o.ice && !o.puddles && !o.hellfire { rooms_surface(o) } else { None };
-    let (name, scene, memory) = if let Some((name, words)) = tile_finish { (name, words, words) } else { match key {
+    let trap = crate::observe::observed_trap(o);
+    let (name, scene, memory) = if let Some((name, words, _)) = trap { (name, words, "") }
+    else if let Some((name, words)) = tile_finish { (name, words, words) } else { match key {
         "ice" => ("Ice", "Ice covers the ground.", "ice"),
         "puddle" => ("Puddle", "a puddle sits on the ground.", "a puddle"),
         "hellfire" => ("Hellfire", "Hellfire is fire that never stops burning.", "Hellfire"),
@@ -552,7 +555,7 @@ fn terrain_copy_parts(f: &Floor, o: &vision::ObservedCell) -> TerrainCopy {
         _ => ("Unclear memory", "", ""),
     }};
     let scene = if o.current {
-        if tile_finish.is_some() { format!("{}.", upper_first(scene)) } else { scene.to_string() }
+        if tile_finish.is_some() && trap.is_none() { format!("{}.", upper_first(scene)) } else { scene.to_string() }
     } else if memory.is_empty() {
         "You have been here before, but cannot recall the ground.".into()
     } else {
@@ -2747,6 +2750,85 @@ mod tests {
     use super::*;
     fn base() -> Run {
         serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap()
+    }
+    #[test]
+    fn authored_traps_use_native_squares_and_exact_inspector_copy() {
+        let mut r=base();
+        let depth=r.depth;
+        r.player.x=12.;r.player.y=14.;
+        r.player.conditions.insert("allSeeingReveal".into(),1.);
+        r.player.conditions.insert("allSeeingDepth".into(),depth);
+        r.actors_at_mut(depth).clear();
+        r.ground_at_mut(depth).clear();
+        let f=r.floor_mut().unwrap();
+        let width=f.width();
+        f.environment=Field::Missing;f.doors=Field::Missing;f.vents=Field::Missing;
+        let mut markers=vec![String::new();f.tiles.len()];
+        let cases=[
+            (13,"incineration trap","Incineration trap","An incineration trap is here."),
+            (14,"everdark trap","Everdark trap","An everdark trap is here."),
+            (15,"death gas trap","Death gas trap","A death gas trap is here."),
+        ];
+        for (x,key,_,_) in cases {
+            assert_eq!(f.tiles[14*width+x],"floor");
+            markers[14*width+x]=key.into();
+        }
+        f.rooms_first_terrain=markers.into();
+        let view=crate::observe::observe(&r);
+        let mut without=view.clone();
+        let mut colors=std::collections::HashSet::new();
+        for (x,_,title,scene) in cases {
+            let layer=without.cells.iter_mut().take(without.terrain_count).find(|c| c.x==x&&c.y==14).unwrap();
+            assert_eq!(layer.glyph,crate::observe::TRAP_GLYPH);
+            assert_eq!(layer.label,title);
+            colors.insert(layer.fg);
+            layer.glyph.clear();
+            let report=observe_tile(&r,x,14);
+            assert_eq!(report.title,title);
+            assert_eq!(report.scene,scene);
+        }
+        assert_eq!(colors.len(),3);
+        let mut native=Painter::new();
+        native.game_at(&view,"",false,0.);
+        let pixels=native.pixels.clone();
+        native.game_at(&without,"",false,0.);
+        let (cw,ch,ox,oy)=native.map_layout(view.width,view.height);
+        let side=(cw.min(ch)/3).max(1);
+        for x in 13..=15 {
+            let x=ox+x*cw;let y=oy+14*ch;
+            let tile=native.logical_damage_rect(x,y,cw,ch).unwrap();
+            let square=native.logical_damage_rect(x+(cw-side)/2,y+(ch-side)/2,side,side).unwrap();
+            let mut changed=0;
+            for py in tile.y as usize..tile.bottom() as usize {
+                for px in tile.x as usize..tile.right() as usize {
+                    let i=4*(py*native.width+px);
+                    if pixels[i..i+4]!=native.pixels[i..i+4] {
+                        assert!(square.contains(px,py));
+                        changed+=1;
+                    }
+                }
+            }
+            assert_eq!(changed,square.w*square.h);
+        }
+        // An item can cover a square, but does not erase the inspector line.
+        r.ground_at_mut(depth).push(corpse_core::GroundItem{x:13.,y:14.,
+            item:corpse_core::equipment::make_equipment("Ring",900.).unwrap(),
+            ..Default::default()});
+        assert!(observe_tile(&r,13,14).scene.ends_with(cases[0].3));
+    }
+
+    #[test]
+    fn remembered_tile_does_not_reveal_a_live_trap_marker() {
+        let (mut r,x,y)=hidden_scene();
+        let before=observe_tile(&r,x,y);
+        let f=r.floor_mut().unwrap();
+        let index=y*f.width()+x;
+        let mut markers=vec![String::new();f.tiles.len()];
+        markers[index]="everdark trap".into();
+        f.rooms_first_terrain=markers.into();
+        assert_eq!(observe_tile(&r,x,y),before);
+        let view=crate::observe::observe(&r);
+        assert!(!view.cells.iter().any(|c| c.x==x&&c.y==y&&c.glyph==crate::observe::TRAP_GLYPH));
     }
     #[test]
     fn danger_heart_preview_matches_live_drop() {

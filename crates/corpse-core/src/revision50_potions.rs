@@ -66,9 +66,16 @@ pub fn validate(r:&Run)->Result<(),String> {
     }Ok(())
 }
 fn mutable_target(r:&Run,id:f64)->bool {
+    mutable_target_in(r,id,false)
+}
+fn mutable_target_in(r:&Run,id:f64,physical_context:bool)->bool {
     engine::actor(r,id).is_some_and(|a|a.hp>0.&&!a.dead.value_or(false)
         && !crate::dreamwalking::inert(r,a)&&!crate::revision50_nightmares::is_decoy(a)
-        && !crate::revision50_terrain::is_soldier(a)&&crate::dreamwalking::same_plane(r,&r.player,a))
+        && !crate::revision50_terrain::is_soldier(a) && if physical_context {
+            crate::dreamwalking::contact_plane(r,a)
+        } else {
+            crate::dreamwalking::same_plane(r,&r.player,a)
+        })
 }
 fn harmful_target(r:&Run,id:f64)->bool {
     mutable_target(r,id)&&engine::actor(r,id).is_some_and(|a|
@@ -227,20 +234,28 @@ fn shatter(r:&mut Run,x:f64,y:f64) {
 /// A five-cell-diameter circle. O(25 + A) world queries and O(A) target IDs;
 /// fire admission retains water, walls, immunity and source ownership rules.
 pub fn incinerate(r:&mut Run,x:f64,y:f64,strength:f64)->Result<(),EngineError> {
+    let player=r.player.id;
+    incinerate_from(r,x,y,strength,Some(player))
+}
+/// Use the same impact for floor traps without crediting ambient triggers to
+/// the player. Positive IDs retain ordinary environmental provenance.
+pub(crate) fn incinerate_from(r:&mut Run,x:f64,y:f64,strength:f64,source:Option<f64>)->Result<(),EngineError> {
+    let owner=crate::environment::source_id(r,source);
+    let player=f64::from(u8::from(owner == -2.));
     let cells:Vec<_>=square(r.floor().unwrap(),x,y,2).into_iter().filter(|&at| {
         let w=r.floor().unwrap().width();
         ((at%w) as f64-x).hypot((at/w) as f64-y)<=2.
     }).collect();
     let w=r.floor().unwrap().width();
     let targets:Vec<_>=std::iter::once(&r.player).chain(r.actors_at(r.depth))
-        .filter(|a|mutable_target(r,a.id)&&cells.contains(&(a.y as usize*w+a.x as usize)))
+        .filter(|a|mutable_target_in(r,a.id,source.is_none())&&cells.contains(&(a.y as usize*w+a.x as usize)))
         .map(|a|a.id).collect();
     for at in cells {
-        crate::environment::ignite(r,(at%w) as f64,(at/w) as f64,Some((8.*strength).ceil()),Some(r.player.id)).map_err(EngineError)?;
+        crate::environment::ignite(r,(at%w) as f64,(at/w) as f64,Some((8.*strength).ceil()),source).map_err(EngineError)?;
     }
     for id in targets {
         let random=crate::rng::random(r);let revision=r.simulation_revision.value_or(29.);
-        crate::corpses::apply_burning_run(r,id,revision,random,Some(-2.),Some(1.),Some(strength));
+        crate::corpses::apply_burning_run(r,id,revision,random,Some(owner),Some(player),Some(strength));
     }
     Ok(())
 }

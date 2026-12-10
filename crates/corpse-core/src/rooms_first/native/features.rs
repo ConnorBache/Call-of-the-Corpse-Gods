@@ -36,6 +36,19 @@ fn options(b:usize)->&'static [&'static str]{
 fn waterfall_option(biome:usize,modern:bool)->bool {
     super::waterfalls::eligible(biome) && (!modern || biome!=10)
 }
+static TRAPS:[&str;3]=["incineration trap","everdark trap","death gas trap"];
+
+pub(super) fn is_trap(tile:&str)->bool { TRAPS.contains(&tile) }
+
+fn traps_for(biome:usize,modern:bool)->&'static [&'static str] {
+    if !modern{return &[];}
+    match biome {
+        10|12 => &TRAPS,
+        13 => &TRAPS[1..],
+        _ => &[],
+    }
+}
+
 fn hazardous(t:&str)->bool {matches!(t,"chasm"|"mouth"|"hellfire river"|"acid river"|"acid")}
 fn safe(t:&str)->bool {
     matches!(t,"chiseled stone"|"rocky earth"|"flesh"|"grass"|"sand"|"uneven stone"|
@@ -246,6 +259,7 @@ impl Features<'_>{
         if self.waterfall_slots && waterfall_option(biome,self.blizzards){list.push("waterfall");}
         if self.plant_groves && matches!(biome,3|4){list.push(PLANT_GROVE);}
         if self.shifting_pits && matches!(biome,10|12|13) {list.push("shifting pit");}
+        list.extend(traps_for(biome,self.shifting_pits));
         if self.blizzards && matches!(biome,6|9) {list.push("blizzard");}
         list
     }
@@ -326,6 +340,10 @@ impl Features<'_>{
         let pick=|xs:&Cells,r:&mut Random|xs.iter().nth(r.below(xs.len())).copied().unwrap();
         let gas_roll=|r:&mut Random|{ let gas=["caustic","paralysis","flammable"][r.below(3)];r.below(12);gas };
         match kind {
+            kind if is_trap(kind) => {
+                let p=pick(&free,rng);
+                Some(new(BTreeMap::from([(p,kind)]),p))
+            },
             "shifting pit"=>{
                 let candidates:Cells=free.iter().copied().filter(|&p|{
                     let footprint:Cells=std::iter::once(p).chain(neighbors(p)).collect();
@@ -838,4 +856,41 @@ fn water_rivers_have_wall_to_wall_currents_and_only_side_banks() {
         }
     }
     assert!(seen>=4&&with_banks>0,"expected water rivers with side banks, saw {seen}/{with_banks}");
+}
+
+#[test]
+fn thrown_landing_traps_use_only_the_authored_biomes_and_modern_rules(){
+    for biome in 0..14{
+        assert!(traps_for(biome,false).is_empty());
+        assert_eq!(traps_for(biome,true),match biome{
+            10|12=>&TRAPS[..],
+            13=>&TRAPS[1..],
+            _=>&[],
+        });
+    }
+}
+
+#[test]
+fn thrown_landing_traps_generate_intact_after_lakes_and_before_stairs(){
+    for biome in [10,12,13]{
+        let mut observed=BTreeSet::new();
+        for seed in 220..260{
+            let Some(f)=biomes::build(seed,26,Some(vec![biome;3]))else{continue;};
+            let Some(base)=bare(f).and_then(|t|super::lakes::install_before_doors(t,true,true))else{continue;};
+            let Some(z)=super::lakes::finish_features_with_shifting(base,true,true,true,true,true)else{continue;};
+            for trap in z.terrain.features.iter().filter(|f|is_trap(f.kind)){
+                assert!(traps_for(biome,true).contains(&trap.kind));
+                assert_eq!(trap.tiles,BTreeMap::from([(trap.anchor,trap.kind)]));
+                assert_eq!(z.tile_at(trap.anchor),trap.kind);
+                assert!(z.terrain.floor.rooms[trap.rooms[0]].tiles.contains(&trap.anchor));
+                assert!(!z.overlay.contains_key(&trap.anchor));
+                assert!(!z.doors.contains(&trap.anchor));
+                assert!(!super::lakes::blocked(trap.kind));
+                assert!(super::loot::Tile::from_material(trap.kind)!=super::loot::Tile::Ground);
+                observed.insert(trap.kind);
+            }
+            if observed.len()==traps_for(biome,true).len(){break;}
+        }
+        assert_eq!(observed,traps_for(biome,true).iter().copied().collect(),"biome {biome}");
+    }
 }

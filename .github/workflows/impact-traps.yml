@@ -1,4 +1,4 @@
-name: Verify generated traps, triggering and enemy pathing
+name: Verify generated traps, player and enemy triggers, and routing
 on:
   push:
     branches: [qa/r52-impact-traps-20261210]
@@ -14,21 +14,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: "8b158260da64f017fb360c9fd5179a300dd3ba2b"
-          path: source
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          path: review
-          persist-credentials: false
-      - name: Verify exact trap-only source tree
-        working-directory: source
+      - name: Verify exact trap-only source
         run: |
-          git apply --index ../review/verification/impact-traps.patch
-          git diff --cached --check
-          test "$(git write-tree)" = "33259684c23670a5b3d1d83db85ae78f01900529"
-      - name: Native trigger, thrown potion equivalence and routing
-        working-directory: source
+          git rm --cached .github/workflows/impact-traps.yml
+          test "$(git write-tree)" = "509ddf7fbcf4924a01186a19cdc74e34945cc588"
+      - name: Verify trap behavior and biome generation
         run: |
           cargo test --locked -p corpse-core --lib impact_traps::tests
           cargo test --locked -p corpse-core --lib thrown_landing_traps
@@ -37,22 +28,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: "8b158260da64f017fb360c9fd5179a300dd3ba2b"
-          path: source
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          path: review
-          persist-credentials: false
-      - name: Verify exact trap-only source tree
-        working-directory: source
+      - name: Verify exact trap-only source
         run: |
-          git apply --index ../review/verification/impact-traps.patch
-          git diff --cached --check
-          test "$(git write-tree)" = "33259684c23670a5b3d1d83db85ae78f01900529"
+          git rm --cached .github/workflows/impact-traps.yml
+          test "$(git write-tree)" = "509ddf7fbcf4924a01186a19cdc74e34945cc588"
       - run: sudo apt-get install -y libsdl2-dev || (sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev)
-      - name: Native trap pixels and inspector text
-        working-directory: source
+      - name: Verify native trap pixels and inspector text
         run: |
           cargo test --locked -p corpse-desktop --bin corpse-desktop authored_traps_use_native_squares_and_exact_inspector_copy
           cargo test --locked -p corpse-desktop --bin corpse-desktop remembered_tile_does_not_reveal_a_live_trap_marker

@@ -92,6 +92,7 @@ pub mod startup;
 pub mod fast_mode;
 
 pub mod projectiles;
+pub mod impact_traps;
 
 pub mod travel;
 
