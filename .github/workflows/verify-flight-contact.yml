@@ -27,6 +27,7 @@ jobs:
       - run: |
           cargo test --locked -p corpse-desktop --bin corpse-desktop hazards_ui::
       - run: |
-          cargo test --locked -p corpse-desktop --bin corpse-desktop ichor
+          cargo test --locked -p corpse-desktop --bin corpse-desktop observe::tests::ichor
+          cargo test --locked -p corpse-desktop --bin corpse-desktop native_blood_river_remains_water_and_ichor_stays_distinct
           cargo test --locked -p corpse-desktop --bin corpse-desktop compiled_ground_oracles
           cargo test --locked -p corpse-desktop --bin corpse-desktop travel_ui::
