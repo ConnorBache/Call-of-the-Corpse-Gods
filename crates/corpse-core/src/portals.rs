@@ -4,7 +4,10 @@ use crate::movement::Point;
 use crate::portals_generation::PortalPair;
 pub fn enabled(r:&Run)->bool {r.simulation_revision.value_or(29.)>=35.}
 pub fn pair_at(f:&Floor,cell:usize)->Option<&PortalPair> {f.portals.as_ref()?.iter().find(|p|p.a==cell||p.b==cell)}
-pub fn mate(f:&Floor,cell:usize)->Option<usize> {let p=pair_at(f,cell)?;Some(if p.a==cell {p.b}else{p.a})}
+fn pair_active(f:&Floor,p:&PortalPair)->bool {
+    crate::shifting_pit::covering(f,p.a).is_none() && crate::shifting_pit::covering(f,p.b).is_none()
+}
+pub fn mate(f:&Floor,cell:usize)->Option<usize> {let p=pair_at(f,cell)?;pair_active(f,p).then_some(if p.a==cell {p.b}else{p.a})}
 pub fn cell(f:&Floor,x:f64,y:f64)->Option<usize> {(x.is_finite()&&y.is_finite()&&x.fract()==0.&&y.fract()==0.&&x>=0.&&y>=0.&&x<f.width()as f64&&y<f.height()as f64).then(||y as usize*f.width()+x as usize)}
 pub fn point(f:&Floor,at:usize)->Point {Point{x:(at%f.width())as i32,y:(at/f.width())as i32}}
 /// Logical occupancy is shared by every representation, including both sources
@@ -25,7 +28,7 @@ pub fn occupied_at<'a>(r:&'a Run,origin:&Actor,x:f64,y:f64,exclude_id:Option<f64
 /// O(G*S), G<=384 and S<=2; terrain-sensitive Speed-up links are rebuilt
 /// from current floor state, with no stale topology cache to invalidate.
 pub fn links(f:&Floor)->Vec<(usize,usize)> {
- let mut out:Vec<_>=f.portals.as_ref().map_or_else(Vec::new,|p|p.iter().map(|p|(p.a,p.b)).collect());
+ let mut out:Vec<_>=f.portals.as_ref().map_or_else(Vec::new,|p|p.iter().filter(|p|pair_active(f,p)).map(|p|(p.a,p.b)).collect());
  out.extend(f.rooms_first_links.as_ref().into_iter().flatten().filter_map(|link| {
    let to=link.to?; (crate::rooms_first::active_link(f,link.at).is_some() && crate::rooms_first::active_link(f,to).is_some()).then_some((link.at,to))
  }));
@@ -77,7 +80,7 @@ pub fn route(f:&Floor,from:Point,to:Point,chebyshev:bool,clear:impl Fn(Point,Poi
  },&links(f))
 }
 pub fn route_filtered(f:&Floor,from:Point,to:Point,chebyshev:bool,clear:impl Fn(Point,Point)->bool,transfer:impl Fn(Point,Point)->bool)->Option<Route> {
- let links:Vec<_>=f.portals.as_ref().into_iter().flatten().map(|p|(p.a,p.b)).collect();
+ let links:Vec<_>=f.portals.as_ref().into_iter().flatten().filter(|p|pair_active(f,p)).map(|p|(p.a,p.b)).collect();
  route_links(f,from,to,chebyshev,clear,transfer,&links)
 }
 fn route_links(f:&Floor,from:Point,to:Point,chebyshev:bool,clear:impl Fn(Point,Point)->bool,transfer:impl Fn(Point,Point)->bool,links:&[(usize,usize)])->Option<Route> {
