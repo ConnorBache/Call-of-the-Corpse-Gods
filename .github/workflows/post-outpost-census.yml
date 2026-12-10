@@ -1,0 +1,31 @@
+name: Measure dungeon feature variety after outposts
+on:
+  push:
+    branches: [qa/r52-terrain-census-after-outposts-20261210]
+permissions:
+  contents: read
+jobs:
+  census:
+    name: census (${{ matrix.offset }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        offset: [0, 40, 80, 120]
+    env:
+      CORPSE_TERRAIN_CENSUS: "1"
+      RUST_MIN_STACK: "33554432"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Measure 40 complete generated worlds
+        run: |
+          cargo run --locked --release -p corpse-core --example terrain_census -- ${{ matrix.offset }} 40 > terrain-census.jsonl
+          node tools/terrain-census-summary.cjs terrain-census.jsonl
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: terrain-census-${{ matrix.offset }}
+          path: terrain-census.jsonl
+          retention-days: 7
