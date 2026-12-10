@@ -83,6 +83,9 @@ pub fn paint_bar(p:&mut Painter,label:&str,value:&str,x:i32,y:i32,w:i32,h:i32,co
     paint_bar_pending(p,label,value,x,y,w,h,color,fraction,size,0.);
 }
 pub fn paint_bar_pending(p:&mut Painter,label:&str,value:&str,x:i32,y:i32,w:i32,h:i32,color:super::Rgb,fraction:f64,size:u16,pending:f64) {
+    paint_bar_pending_inset(p,label,value,x,y,w,h,color,fraction,size,pending,6);
+}
+pub fn paint_bar_pending_inset(p:&mut Painter,label:&str,value:&str,x:i32,y:i32,w:i32,h:i32,color:super::Rgb,fraction:f64,size:u16,pending:f64,value_inset:i32) {
     let fill=(w as f64*fraction.clamp(0.,1.)).round() as i32;
     p.rect(x,y,w,h,[36,41,53]);p.rect(x,y,fill,h,color);
     let reserved=if pending>0. {(w as f64*pending).round().max(1.) as i32}else{0}.min(fill).max(0);
@@ -100,8 +103,8 @@ pub fn paint_bar_pending(p:&mut Painter,label:&str,value:&str,x:i32,y:i32,w:i32,
     let multiline=label.contains('\n');
     let label_width=|size| if multiline||label.is_empty(){0}else{text_width(p,label,size)+8};
     let size=if p.compact_game_text {crate::game_hud::DENSE_LABEL_SIZE}else{size};
-    let start=x+6+label_width(size);
-    let(value,value_size,value_x)=fit_value(p,value,start,x+w-6);
+    let start=x+value_inset+label_width(size);
+    let(value,value_size,value_x)=fit_value(p,value,start,x+w-value_inset);
     let previous=p.clip;
     let fill_ink=if crate::color::contrast([8,8,12],color)>=crate::color::contrast([250,247,255],color){[8,8,12]}else{[250,247,255]};
     for (left,width,ink) in [(x,fill-reserved,fill_ink),(pending_left,reserved,fill_ink),(x+fill,w-fill,[250,247,255])] {

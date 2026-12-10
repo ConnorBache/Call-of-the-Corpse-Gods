@@ -3017,7 +3017,8 @@ impl Painter {
             let passive=ragelight||(a.mode.eq_ignore_ascii_case("passive")&&!selecting);
             let reserve=crate::game_hud::divine_reserve(a,passive);
             let mut slot=crate::game_hud::right_slot(bounds);
-            if reserve.is_some() && matches!(a.indicator,Some(crate::ability_ui::CustomIndicator::SurrenderShield{..})) {
+            let has_shield=reserve.is_some() && matches!(a.indicator,Some(crate::ability_ui::CustomIndicator::SurrenderShield{..}));
+            if has_shield {
                 slot.0+=crate::game_hud::DR_SHIELD_METER_INSET;
                 slot.2-=crate::game_hud::DR_SHIELD_METER_INSET;
             }
@@ -3025,6 +3026,7 @@ impl Painter {
             slot.0-=extra;slot.2+=extra;
             let has_metadata=reserve.is_some()||a.indicator.is_some()||a.fortunes.is_some()||!passive;
             let badges=if cogworks&&reserve.is_some(){crate::game_hud::COGWORKS_RESERVE_OFFSET}
+                else if has_shield{crate::game_hud::DR_SHIELD_BADGE_SPACE}
                 else if a.indicator.is_some()&&reserve.is_some(){28}else{0};
             let meter=if cogworks&&reserve.is_some(){crate::modal_ui::Rect(slot.0-badges,slot.1,crate::game_hud::COGWORKS_RESERVE_WIDTH,slot.3)}else{slot};
             let right=if has_metadata{slot.0-badges-4}else{r.0+r.2-9};
@@ -3034,7 +3036,8 @@ impl Painter {
             self.text(&name,r.0+8,y+(row-size as i32)/2,size,a.color);
             self.rect(r.0+8,y+row-1,r.2-16,1,[43,37,55]);
             if let Some(value)=a.indicator {
-                ability_indicator_ui::paint_compact(self,value,if badges>0{crate::modal_ui::Rect(slot.0-28,slot.1,26,slot.3)}else{slot});
+                ability_indicator_ui::paint_compact(self,value,if has_shield{crate::modal_ui::Rect(slot.0-badges-2,slot.1,badges,slot.3)}
+                    else if badges>0{crate::modal_ui::Rect(slot.0-28,slot.1,26,slot.3)}else{slot});
             } else if let Some((count,until))=a.fortunes {
                 for idx in 0..3 {
                     let x=slot.0+idx*16;
@@ -3044,8 +3047,9 @@ impl Painter {
                 }
             }
             if let Some((current,max))=reserve {
-                resource_ui::paint_bar_pending(self,"",&format!("{current:.0}/{max:.0}"),meter.0,meter.1,meter.2,meter.3,
-                    game_color(&self.profile,"ui.colors.energy"),current/max.max(1.),if cogworks{8}else{9},a.pending_reserve_loss/max.max(1.));
+                resource_ui::paint_bar_pending_inset(self,"",&format!("{current:.0}/{max:.0}"),meter.0,meter.1,meter.2,meter.3,
+                    game_color(&self.profile,"ui.colors.energy"),current/max.max(1.),if cogworks{8}else{9},a.pending_reserve_loss/max.max(1.),
+                    if has_shield{crate::game_hud::DR_SHIELD_VALUE_INSET}else{6});
             }
             if !passive && (cogworks || a.indicator.is_none() && a.fortunes.is_none()) {
                 for orb in 0..if cogworks{3}else{1} {
