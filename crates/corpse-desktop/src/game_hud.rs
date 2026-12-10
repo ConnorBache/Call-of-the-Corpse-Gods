@@ -527,6 +527,7 @@ pub fn nightmare_extra_width(indicator: Option<crate::ability_ui::CustomIndicato
     }else{0}
 }
 pub const FUTURE_TRACKER_WIDTH:i32=86;
+pub const BLOOD_PHASE_BADGE_WIDTH:i32=22;
 pub const DR_SHIELD_METER_INSET:i32=6;
 pub const DR_SHIELD_BADGE_SPACE:i32=22;
 pub const DR_SHIELD_VALUE_INSET:i32=4;
@@ -539,6 +540,7 @@ pub fn divine_reserve(a:&crate::ability_ui::AbilityView,passive:bool)->Option<(f
 
 pub fn divine_name_width(a:&crate::ability_ui::AbilityView,rail:i32)->i32 {
     if matches!(a.indicator,Some(crate::ability_ui::CustomIndicator::FutureFloors{..})) {return rail-FUTURE_TRACKER_WIDTH-17;}
+    if matches!(a.indicator,Some(crate::ability_ui::CustomIndicator::NumberOfBlood(_))) {return rail-BLOOD_PHASE_BADGE_WIDTH-17;}
     let passive=a.mode.eq_ignore_ascii_case("passive");
     let ragelight=matches!(a.indicator,Some(crate::ability_ui::CustomIndicator::RagelightCost(_)));
     let reserve=divine_reserve(a,passive).is_some();
