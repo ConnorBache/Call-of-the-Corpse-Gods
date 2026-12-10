@@ -257,6 +257,10 @@ pub fn validate(run: &Run) -> Result<()> {
         && run.rooms_first_everdark_birth == crate::Field::Value(true)) {
         return Err(StorageError("Invalid Man Eating Plant grove generation policy".into()));
     }
+    if !run.rooms_first_shifting_pits_birth.is_missing() && !(run.rooms_first_shifting_pits_birth == crate::Field::Value(true)
+        && run.rooms_first_native_birth.value_or(false) && run.rooms_first_everdark_birth.value_or(false)) {
+        return Err(StorageError("Invalid Shifting Pit generation policy".into()));
+    }
     if !run.rooms_first_blizzard_birth.is_missing() && !(run.rooms_first_blizzard_birth == crate::Field::Value(true)
         && run.rooms_first_everdark_birth == crate::Field::Value(true)) {
         return Err(StorageError("Invalid blizzard generation policy".into()));

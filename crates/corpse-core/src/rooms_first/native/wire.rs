@@ -150,6 +150,7 @@ fn mob(species:&str,at:Point,pack:Option<&str>,instance:Option<usize>,scripted:b
 
 pub(super) struct Prepared{
     pub(super) waterfalls:Vec<(Point,u8)>,
+    pub(super) shifting_pits:Vec<(usize,Vec<usize>)>,
     pub stairs:Stairs,
     pub objective:Option<Objective>,
     pub sphinx:Option<Sphinx>,
@@ -167,8 +168,11 @@ pub(super) fn prepare_with_everdark(seed:&str,terrain_seed:&str,depth:u32,anchor
     prepare_with_terrain_options(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,false,false,false)
 }
 pub(super) fn prepare_with_terrain_options(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool)->Option<Prepared>{
+    prepare_with_shifting(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,false)
+}
+pub(super) fn prepare_with_shifting(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool)->Option<Prepared>{
     let mut primary=None;
-    let (stairs,_inner_attempt)=stairs::generate_with_everdark(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,|s|match objectives::primary(s){
+    let (stairs,_inner_attempt)=stairs::generate_with_shifting(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,|s|match objectives::primary(s){
         Ok(obj)=>{primary=obj;true}
         Err(())=>false,
     })?;
@@ -177,11 +181,28 @@ pub(super) fn prepare_with_terrain_options(seed:&str,terrain_seed:&str,depth:u32
     let (sphinx,sphinx_first_depth)=objectives::sphinx(&stairs,seed,first,&occupied);
     if let Some(z)=&sphinx {occupied.extend([z.door,z.ring_at]);}
     let (waterfalls,waterfall_rooms)=if everdark{waterfalls::plan(&stairs,&occupied,waterfall_slots)}else{Default::default()};
+    let mut protected=occupied.clone();
+    protected.extend(stairs.reserved.iter().copied());
+    protected.extend(stairs.doors.iter().flat_map(|&p|std::iter::once(p).chain(neighbors(p))));
+    protected.extend(std::iter::once(stairs.up.approach));
+    protected.extend(stairs.down.iter().map(|s|s.approach));
+    protected.extend(stairs.terrain().actors.keys().copied());
+    protected.extend(waterfalls.iter().map(|&(p,_)|p));
+    let mut pit_sites=Vec::new();
+    for f in stairs.terrain().features.iter().filter(|f|f.kind=="shifting pit") {
+        if protected.contains(&f.anchor){continue;}
+        let mut guards:Vec<_>=protected.iter().copied().filter(|&p|{
+            let (dx,dy)=sub(p,f.anchor); dx*dx+dy*dy<=9
+        }).map(pos).collect();
+        guards.sort_unstable();
+        occupied.extend(std::iter::once(f.anchor).chain(neighbors(f.anchor)).filter(|p|!protected.contains(p)));
+        pit_sites.push((pos(f.anchor),guards));
+    }
     let g=if waterfall_slots{objectives::graph_with_waterfalls(&stairs,&occupied,&waterfall_rooms)}else{objectives::graph_for(&stairs,&occupied)};
     let mut items=loot::deck(seed,depth);
     items.extend((0..extras.len()).map(|i|format!("{PREFIX}{i}")));
     let draws=g.place(seed,items).ok()?;
-    Some(Prepared{waterfalls,stairs,objective,sphinx,sphinx_first_depth,occupied,draws})
+    Some(Prepared{waterfalls,shifting_pits:pit_sites,stairs,objective,sphinx,sphinx_first_depth,occupied,draws})
 }
 
 pub(super) fn express(pre:&Prepared,outer_attempt:usize,extras:&[Value],mut mobs:Vec<Value>,horde:Value,
@@ -251,6 +272,7 @@ pub(super) fn express(pre:&Prepared,outer_attempt:usize,extras:&[Value],mut mobs
             && *p!=stairs.up.approach && stairs.down.as_ref().is_none_or(|s|*p!=s.approach)
             && crate::rooms_first::blizzard_base_tile(stairs.tile_at(*p)))
         .map(pos).collect();
+    if !pre.shifting_pits.is_empty() { output["shifting_pits"]=json!(pre.shifting_pits); }
     if !blizzards.is_empty() { output["blizzards"]=json!(blizzards); }
     Some(output)
 }

@@ -89,6 +89,8 @@ struct Plan {
     waterfalls: Vec<(Pos,u8)>,
     #[serde(default)]
     blizzards: Vec<usize>,
+    #[serde(default)]
+    shifting_pits: Vec<(usize,Vec<usize>)>,
     portals: Vec<Portal>,
     wrongspace: Vec<Warp>,
     vents: Vec<Vent>,
@@ -97,7 +99,7 @@ struct Plan {
 
 fn planner(r: &Run, depth: u32, history: Option<&History>) -> Result<Value, String> {
     if r.rooms_first_native_birth.value_or(false) {
-        return native::generate_with_blizzard(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false), r.rooms_first_waterfall_slots_birth.value_or(false), r.rooms_first_plant_groves_birth.value_or(false), r.rooms_first_blizzard_birth.value_or(false));
+        return native::generate_with_population_check_and_shifting(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false), r.rooms_first_waterfall_slots_birth.value_or(false), r.rooms_first_plant_groves_birth.value_or(false), r.rooms_first_blizzard_birth.value_or(false),r.rooms_first_shifting_pits_birth.value_or(false),|_|Ok(true));
     }
 
     let location = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -315,7 +317,7 @@ fn floor_from_plan(p: Plan, depth: u32, cyclic_vents: bool) -> Result<Floor, Str
             power:52.,falloff:13.,kind:"lava".to_string().into() });
     }
 
-    Ok(Floor {
+    let mut floor=Floor {
         width:(WIDTH as f64).into(), height:(HEIGHT as f64).into(), depth:depth as f64,
         domain:"Dungeon".into(), dirty:true, lights, seen:vec![false;n], tiles,
         substrates:substrates.into(), light_sources:sources.into(),
@@ -329,7 +331,9 @@ fn floor_from_plan(p: Plan, depth: u32, cyclic_vents: bool) -> Result<Floor, Str
         rooms_first_history:p.history.into(), rooms_first_up_approach:up_approach.into(),
         rooms_first_links:links.into_values().collect::<Vec<_>>().into(),
         ..Default::default()
-    })
+    };
+    crate::shifting_pit::install(&mut floor,&p.shifting_pits)?;
+    Ok(floor)
 }
 
 pub(crate) fn ensure_floors(r: &mut Run, to: u32) -> Result<(), String> {
@@ -371,10 +375,10 @@ fn floor_from_payload(r:&Run,depth:u32,payload:&Value)->Result<Floor,String>{
 /// transactional, so a rejected layout cannot spend actor/item IDs.
 fn populate_borge(draft:&Run,depth:u32)->Result<(Run,Floor),String>{
     let mut accepted=None;
-    native::generate_with_population_check_and_blizzard(&draft.seed,depth,
+    native::generate_with_population_check_and_shifting(&draft.seed,depth,
         draft.floors.last().and_then(|f|f.rooms_first_history.as_ref()),&crate::rooms_population::extras(draft,depth),
         crate::finale::landing_and_teeth_current(draft),draft.rooms_first_everdark_birth.value_or(false),
-        true,draft.rooms_first_plant_groves_birth.value_or(false),draft.rooms_first_blizzard_birth.value_or(false),|payload|{
+        true,draft.rooms_first_plant_groves_birth.value_or(false),draft.rooms_first_blizzard_birth.value_or(false),draft.rooms_first_shifting_pits_birth.value_or(false),|payload|{
             let mut floor=floor_from_payload(draft,depth,payload)?;
             let mut trial=draft.clone();
             match crate::rooms_population::install_classified(&mut trial,&mut floor,payload) {
@@ -500,8 +504,12 @@ fn blizzard_does_not_slow_yetis_or_wendigos() {
     }
 }
 
+pub(crate) fn valid_shifting_substrate(tile:&str)->bool {
+    matches!(tile,"floor"|"water"|"shallow-water"|"bridge") || base_tile(tile).is_ok()
+}
+
 pub(crate) fn validate(r:&Run) -> bool {
-    if r.rooms_first_birth.is_missing() { return r.floors.iter().all(|f| f.rooms_first_history.is_missing()&&f.rooms_first_waterfalls.is_missing()&&f.rooms_first_blizzards.is_missing()); }
+    if r.rooms_first_birth.is_missing() { return r.floors.iter().all(|f| f.rooms_first_history.is_missing()&&f.rooms_first_waterfalls.is_missing()&&f.rooms_first_blizzards.is_missing()&&f.rooms_first_shifting_pits.is_missing()); }
     if r.rooms_first_birth != Field::Value(true) || !crate::apollyon::current(r) || r.floors.is_empty() { return false; }
     r.floors.iter().enumerate().all(|(d,f)| {
         let depth=d as u32+1;
@@ -513,6 +521,7 @@ pub(crate) fn validate(r:&Run) -> bool {
         && f.rooms_first_materials.as_ref().is_some_and(|v| v.len()==len)
         && (f.rooms_first_blizzards.is_missing()||f.rooms_first_blizzards.as_ref().is_some_and(|v|
             !v.is_empty()&&valid_blizzard_tiles(v,f.rooms_first_terrain.as_ref().unwrap())))
+        && crate::shifting_pit::validate(f,r.rooms_first_shifting_pits_birth.value_or(false))
         && validate_waterfalls(f,r.rooms_first_everdark_birth.value_or(false))
         && crate::terrain_runtime::validate_vent_clouds(f,r.rooms_first_cyclic_vents_birth.value_or(false))
         && f.rooms_first_up_approach.as_ref().is_some_and(|&i| i<len)

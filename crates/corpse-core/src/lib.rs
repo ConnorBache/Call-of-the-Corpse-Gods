@@ -295,3 +295,4 @@ mod verdania_guard;
 pub mod avatar_starters;
 
 pub mod rooms_first;
+pub mod shifting_pit;

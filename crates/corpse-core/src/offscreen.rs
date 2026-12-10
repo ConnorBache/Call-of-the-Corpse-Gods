@@ -14,6 +14,7 @@ fn has_clay(r:&Run,depth:f64)->bool {
             .any(|m|m.kind==crate::revision50_terrain::Kind::ClaySoldier))
 }
 fn dynamic(r: &Run, f: &Floor) -> bool {
+    if crate::shifting_pit::active(f) { return true; }
     let _timing_function = crate::timing::span("offscreen.dynamic_guard");
     if has_clay(r,f.depth) || crate::stone_seal_rules::pending(r,f.depth) {return true;}
     if crate::corpse_currents::has_activity(r, f) {return true;}

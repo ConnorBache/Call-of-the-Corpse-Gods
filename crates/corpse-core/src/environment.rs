@@ -1539,6 +1539,7 @@ pub fn tick_environment_options_with_falls(
     let _timing_function = crate::timing::span("environment.total");
     crate::blood_mist::tick(r.floor_mut().ok_or("Missing floor")?)?;
     crate::revision50_control_amulets::expire_terrain(r);
+    crate::shifting_pit::tick_with_falls(r,pending_falls)?;
     let _timing_environment_stage = crate::timing::span("environment.setup");
     validate_supported_with_falls(r, pending_falls)?;
     crate::corpse_currents::settle_falls(r)?;
