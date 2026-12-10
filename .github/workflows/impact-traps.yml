@@ -1,0 +1,58 @@
+name: Verify generated traps, triggering and enemy pathing
+on:
+  push:
+    branches: [qa/r52-impact-traps-20261210]
+permissions:
+  contents: read
+env:
+  RUST_MIN_STACK: "33554432"
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: "8b158260da64f017fb360c9fd5179a300dd3ba2b"
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: review
+          persist-credentials: false
+      - name: Verify exact trap-only source tree
+        working-directory: source
+        run: |
+          git apply --index ../review/verification/impact-traps.patch
+          git diff --cached --check
+          test "$(git write-tree)" = "33259684c23670a5b3d1d83db85ae78f01900529"
+      - name: Native trigger, thrown potion equivalence and routing
+        working-directory: source
+        run: |
+          cargo test --locked -p corpse-core --lib impact_traps::tests
+          cargo test --locked -p corpse-core --lib thrown_landing_traps
+  desktop:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: "8b158260da64f017fb360c9fd5179a300dd3ba2b"
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: review
+          persist-credentials: false
+      - name: Verify exact trap-only source tree
+        working-directory: source
+        run: |
+          git apply --index ../review/verification/impact-traps.patch
+          git diff --cached --check
+          test "$(git write-tree)" = "33259684c23670a5b3d1d83db85ae78f01900529"
+      - run: sudo apt-get install -y libsdl2-dev || (sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev)
+      - name: Native trap pixels and inspector text
+        working-directory: source
+        run: |
+          cargo test --locked -p corpse-desktop --bin corpse-desktop authored_traps_use_native_squares_and_exact_inspector_copy
+          cargo test --locked -p corpse-desktop --bin corpse-desktop remembered_tile_does_not_reveal_a_live_trap_marker
