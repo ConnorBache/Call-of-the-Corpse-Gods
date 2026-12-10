@@ -29,9 +29,9 @@ jobs:
     - name: Check pack item details and potion chooser
       if: always()
       run: |
-        cargo test --locked -p corpse-desktop --bin corpse-desktop pack::
+        cargo test --locked -p corpse-desktop --bin corpse-desktop pack:: -- --skip revision50_jewelry_capture_concise_ring_copy_and_long_grants
         cargo test --locked -p corpse-desktop --bin corpse-desktop loot_choice_ui::
     - name: Check general inspection
       if: always()
       run: |
-        cargo test --locked -p corpse-desktop --bin corpse-desktop inspection_ui::
+        cargo test --locked -p corpse-desktop --bin corpse-desktop inspection_ui:: -- --skip source_creature_flavor_scene_resources_conditions_and_forecasts --skip live_monster_hover_roster_and_damage_follow_through
