@@ -1,0 +1,1 @@
+const s=require("fs").readFileSync(process.argv[2],"utf8").trim().split("\n");const r=s.filter(l=>l.startsWith("RESULT ")).map(l=>JSON.parse(l.slice(7)));console.log(JSON.stringify(r));console.log("rows",s.filter(l=>l.startsWith("CENSUS ")).length);
