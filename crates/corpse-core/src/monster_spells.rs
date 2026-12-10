@@ -11,9 +11,12 @@ fn distance(r: &Run, a: &Actor, b: &Actor) -> f64 {
     crate::portals::actor_distance(r, a, b)
 }
 fn report(r: &mut Run, a: &Actor, b: &Actor, message: &str) {
-    let av = crate::vision::visible_actor(r, a);
+    let _chronicle_root=crate::ally_chronicle::attack_scope(r);
+    let hostile=(a.id==r.player.id||a.state=="ally")!=(b.id==r.player.id||b.state=="ally");
+    let (_chronicle,sight)=crate::ally_chronicle::fight(r,a,b,hostile);
+    let (av,bv)=sight.unwrap_or_else(||(crate::vision::visible_actor(r,a),crate::vision::visible_actor(r,b)));
     if r.player.x >= 0.0
-        && (a.id == r.player.id || b.id == r.player.id || av || crate::vision::visible_actor(r, b))
+        && (a.id == r.player.id || b.id == r.player.id || av || bv)
     {
         engine::log(
             r,
@@ -42,8 +45,10 @@ fn report_heal(r: &mut Run, caster: &Actor, target: &Actor) {
     if r.player.x < 0. { return; }
     let caster_is_player = caster.id == r.player.id;
     let target_is_player = target.id == r.player.id;
-    let sees_caster = caster_is_player || crate::vision::visible_actor(r, caster);
-    let sees_target = target_is_player || crate::vision::visible_actor(r, target);
+    let (_chronicle,sight)=crate::ally_chronicle::fight(r,caster,target,false);
+    let (av,bv)=sight.unwrap_or_else(||(crate::vision::visible_actor(r,caster),crate::vision::visible_actor(r,target)));
+    let sees_caster = caster_is_player || av;
+    let sees_target = target_is_player || bv;
     if !sees_caster && !sees_target { return; }
     let source = if caster_is_player { "You" } else if sees_caster {
         crate::actor_presentation::name(r, caster)

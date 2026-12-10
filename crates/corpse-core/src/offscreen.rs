@@ -639,11 +639,7 @@ fn catch_up(
                 crate::maintained_links::end_maintained_links_to_dead_target(r, id);
             }
         }
-        for message in head.log {
-            if message == "You hear an explosion!" {
-                crate::engine::log(r, message, "environment");
-            }
-        }
+        for message in head.log { crate::ally_chronicle::relay(r,message); }
         let expired: Vec<_> = expiring
             .into_iter()
             .filter(|id| {
@@ -1384,11 +1380,7 @@ fn apply_transfer(r: &mut Run, t: Transfer) -> Result<(), String> {
     r.actors.replace_from(head.actors);
     r.ground = head.ground;
     crate::revision50::settle_duel_targets(r);
-    for message in head.log {
-        if message == "You hear an explosion!" {
-            crate::engine::log(r, message, "environment");
-        }
-    }
+    for message in head.log { crate::ally_chronicle::relay(r,message); }
     Ok(())
 }
 

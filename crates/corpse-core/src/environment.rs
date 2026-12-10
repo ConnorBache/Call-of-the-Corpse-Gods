@@ -249,6 +249,7 @@ pub fn current_destination(f: &Floor, i: usize) -> Option<usize> {
 pub fn initialize(f: &mut Floor) -> Result<&mut EnvironmentalState, String> {
     let _timing_function = crate::timing::span("environment.initialize");
     let n = f.tiles.len();
+    let shifting_pits=f.rooms_first_shifting_pits.as_ref();
     let e = f.environment.get_or_insert_with(|| EnvironmentalState {
         fire: vec![0.; n],
         caustic: vec![0.; n],
@@ -270,7 +271,13 @@ pub fn initialize(f: &mut Floor) -> Result<&mut EnvironmentalState, String> {
     // Reuse brazier's non-expiring promotion behavior; neighbors ignite normally.
     if let Some(hellfire)=f.hellfire.as_ref() {
         for (i,&active) in hellfire.iter().enumerate() {
-            if active { e.fire[i]=1.; e.fire_kind.as_mut().unwrap()[i]=Some("brazier".into()); }
+            if active {
+                if shifting_pits.is_some_and(|ps|ps.iter().any(|p|p.covers(i))) {
+                    if e.fire_kind.as_ref().unwrap()[i].as_deref()==Some("brazier") {
+                        e.fire[i]=0.; e.fire_kind.as_mut().unwrap()[i]=None;
+                    }
+                } else { e.fire[i]=1.; e.fire_kind.as_mut().unwrap()[i]=Some("brazier".into()); }
+            }
         }
     }
     let hallucinations = e.hallucinogenic.as_ref().is_some()
@@ -956,7 +963,7 @@ fn tick_depth_paced_vents(f: &mut Floor, gas_ready: &mut bool, cells: &mut Vec<u
     let Some(state)=f.rooms_hazard_state.as_ref() else { return Ok(()); };
     let Some(vents)=f.vents.as_ref() else { return Ok(()); };
     let specs: Vec<_> = vents.iter().enumerate().filter_map(|(i,v)| {
-        state.vents.get(&(v.at as usize)).copied().filter(|s|s.cyclic).map(|s|(i,s))
+        state.vents.get(&(v.at as usize)).copied().filter(|s|s.cyclic && crate::shifting_pit::covering(f,v.at as usize).is_none()).map(|s|(i,s))
     }).collect();
     let Some(&(first,_))=specs.first() else { return Ok(()); };
     let early=f.depth==1.;
@@ -1030,8 +1037,10 @@ fn tick_vents_with_policy(f: &mut Floor, disperse: bool, scaled: bool) -> Result
         }
     }
     let size = GridSize { width: f.width(), height: f.height() };
+    let shifting_cells:std::collections::BTreeSet<_>=f.rooms_first_shifting_pits.as_ref().into_iter().flatten().flat_map(|p|p.covered_cells()).collect();
     if let Some(vents) = f.vents.as_mut() {
         for (i, v) in vents.iter_mut().enumerate() {
+            if shifting_cells.contains(&(v.at as usize)) {continue;}
             if scaled && f.rooms_hazard_state.as_ref().and_then(|s|s.vents.get(&(v.at as usize)))
                 .is_some_and(|spec|spec.cyclic) { continue; }
             if v.phase != "waiting" && !(disperse && matches!(v.phase.as_str(), "feeding" | "vent-rest")) { continue; }

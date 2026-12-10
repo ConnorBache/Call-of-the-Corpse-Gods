@@ -4,13 +4,13 @@ use crate::{Actor, Field, Floor, Run};
 
 pub fn enabled(r: &Run) -> bool { r.simulation_revision.value_or(29.) >= 37. }
 fn layer(v: &Field<Vec<bool>>, at: usize) -> bool { v.as_ref().and_then(|v|v.get(at)).copied().unwrap_or(false) }
-pub fn ice_at(f: &Floor, at: usize) -> bool { layer(&f.ice,at) }
+pub fn ice_at(f: &Floor, at: usize) -> bool { layer(&f.ice,at) && crate::shifting_pit::covering(f,at).is_none() }
 pub fn melt_ice(f:&mut Floor,at:usize)->bool {
     if !ice_at(f,at){return false}
     f.ice.as_mut().unwrap()[at]=false;f.dirty=true;true
 }
-pub fn snow_at(f: &Floor, at: usize) -> bool { layer(&f.snow,at) }
-pub fn hellfire_at(f: &Floor, at: usize) -> bool { layer(&f.hellfire,at) }
+pub fn snow_at(f: &Floor, at: usize) -> bool { layer(&f.snow,at) && crate::shifting_pit::covering(f,at).is_none() }
+pub fn hellfire_at(f: &Floor, at: usize) -> bool { layer(&f.hellfire,at) && crate::shifting_pit::covering(f,at).is_none() }
 pub fn ice_creature(a: &Actor) -> bool {
     crate::enemy_traits::definition(a).is_some_and(|d|matches!(d.id.as_str(),"wendigo"|"yeti"))
 }

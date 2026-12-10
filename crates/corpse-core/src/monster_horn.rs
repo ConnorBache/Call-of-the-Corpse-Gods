@@ -145,11 +145,13 @@ pub(crate) fn report(r: &mut Run, a: &Actor, b: &Actor, message: &str) {
 /// historical log traces and never name an unobserved caster.
 pub(crate) fn report_cast(r: &mut Run, a: &Actor, target: &Actor, ability: &str) {
     if r.simulation_revision.value_or(29.)<52. || r.player.x<0. {return;}
+    let (_chronicle,sight)=crate::ally_chronicle::fight(r,a,target,false);
+    let (av,bv)=sight.unwrap_or_else(||(crate::vision::visible_actor(r,a),crate::vision::visible_actor(r,target)));
     if a.id==r.player.id {
         engine::log(r,format!("You use {ability}."),"player");
-    } else if crate::vision::visible_actor(r,a) {
+    } else if av {
         engine::log(r,format!("{} uses {ability}.",crate::actor_presentation::name(r,a)),"enemy");
-    } else if target.id==r.player.id || crate::vision::visible_actor(r,target) {
+    } else if target.id==r.player.id || bv {
         engine::log(r,format!("Something unseen uses {ability}."),"enemy");
     }
 }

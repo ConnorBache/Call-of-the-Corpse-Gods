@@ -413,7 +413,8 @@ pub(crate) fn active_link(f:&Floor, at:usize) -> Option<&Link> {
     let links=f.rooms_first_links.as_ref()?;
     let l=&links[links.binary_search_by_key(&at, |v|v.at).ok()?];
     let live=f.tiles.get(at)?.as_str();
-    (live==if l.speed { "speed-up" } else { "wrongspace" }).then_some(l)
+    (live==if l.speed { "speed-up" } else { "wrongspace" }
+        && l.to.is_none_or(|to|crate::shifting_pit::covering(f,to).is_none())).then_some(l)
 }
 
 /// Saved overlays are tiny, immutable, disjoint wall-to-chasm paths.

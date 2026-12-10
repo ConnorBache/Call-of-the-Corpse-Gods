@@ -45,6 +45,15 @@ fn paint_blood_drop(p: &mut Painter, count: u64, x: i32, y: i32) {
     centered(p, &count.to_string(), x, y + 12, 29, 12, INK);
 }
 
+const BLOOD_PHASE_WHITE:[u8;3]=[255,255,255];
+const BLOOD_PHASE_RED:[u8;3]=[190,23,48];
+fn paint_blood_phase(p:&mut Painter,count:u8,x:i32,y:i32,w:i32,h:i32) {
+    let w=w.min(crate::game_hud::BLOOD_PHASE_BADGE_WIDTH);
+    let (fill,ink)=if count==5 {(BLOOD_PHASE_RED,[255,255,255])}else{(BLOOD_PHASE_WHITE,[22,16,24])};
+    p.rect(x,y,w,h,fill);
+    centered(p,&count.to_string(),x,y+(h-9)/2,w,9,ink);
+}
+
 const DR_ACTIVE: [u8;3] = [122, 200, 251];
 const DR_IDLE: [u8;3] = [124, 136, 152];
 const HARDENED_EDGE: [u8;3] = [150, 144, 160];
@@ -108,6 +117,7 @@ pub fn paint(p:&mut Painter,value:CustomIndicator,x:i32,y:i32,width:i32) {
         }
         CustomIndicator::SurrenderShield{amount,active} => paint_dr(p,amount,Some(active),x,y,width,16),
         CustomIndicator::HardenedBloodDr(amount) => paint_dr(p,amount,None,x,y,width,16),
+        CustomIndicator::NumberOfBlood(count) => paint_blood_phase(p,count,x,y,width,16),
         CustomIndicator::OverflowingSaves(count) => paint_blood_drop(p, count, x, y),
         CustomIndicator::Blood{count,progress}=>{
             paint_blood_drop(p, count, x, y);
@@ -137,6 +147,7 @@ pub fn paint_compact(p:&mut Painter,value:CustomIndicator,r:crate::modal_ui::Rec
         },
         CustomIndicator::SurrenderShield{amount,active}=>{paint_dr(p,amount,Some(active),x,y,w,h);return;},
         CustomIndicator::HardenedBloodDr(amount)=>{paint_dr(p,amount,None,x,y,w,h);return;},
+        CustomIndicator::NumberOfBlood(count)=>{paint_blood_phase(p,count,x,y,w,h);return;},
         CustomIndicator::OverflowingSaves(n)|CustomIndicator::Blood{count:n,..}=>{
             // Retain the blood drop glyph; progress stays in the right slot.
             for dy in 0i32..11 {
@@ -294,6 +305,59 @@ mod tests {
         let mut empty = Painter::new();
         paint(&mut empty, CustomIndicator::OverflowingSaves(0), 0, 0, 80);
         assert!(empty.pixels != current.pixels);
+    }
+
+    #[test]
+    fn number_of_blood_white_until_fifth_then_red_and_captures_native_hud() {
+        let id="lichor-the-number-of-blood";
+        let mut r=corpse_core::startup::create_avatar_run_rooms_first_native("blizzard-render-review").unwrap();
+        r.player.abilities.insert(0,id.into());
+        let original_tick=r.tick;
+        let mut full=Painter::new();
+        full.try_resize(1920,1080).unwrap();full.set_responsive_canvas(true);
+        let mut views=Vec::new();
+        let mut retained=RetainedGame::default();
+        let mut retained_p=Painter::new();retained_p.try_resize(1920,1080).unwrap();retained_p.set_responsive_canvas(true);
+        for (phase,fill) in [(1,BLOOD_PHASE_WHITE),(4,BLOOD_PHASE_WHITE),(5,BLOOD_PHASE_RED)] {
+            r.tick=original_tick-original_tick.rem_euclid(5.)+f64::from(phase-1);
+            let view=crate::observe::observe_with_profile(&r,&full.profile);
+            let index=view.abilities.iter().position(|a|a.id==id).unwrap();
+            let row=&view.abilities[index];
+            assert_eq!(row.indicator,Some(CustomIndicator::NumberOfBlood(phase)));
+            use crate::game_hud::{divine_name_width,right_slot,BLOOD_PHASE_BADGE_WIDTH,ABILITY_LABEL_SIZE};
+            use crate::modal_ui::Rect;
+            let tracks=full.hud_tracks();
+            let bounds=tracks.divine_rows().row(index);
+            assert!(resource_ui::text_width(&full,&row.name,ABILITY_LABEL_SIZE)<=divine_name_width(row,bounds.2));
+            let Rect(x,y,w,h)=right_slot(bounds);
+            let bx=x+w-BLOOD_PHASE_BADGE_WIDTH;
+            full.game_at(&view,"",false,0.);
+            retained.update(&mut retained_p,&view,"",0.,true,false).unwrap();
+            assert_eq!(full.pixels,retained_p.pixels,"retained phase {phase}");
+            let target=full.logical_damage_rect(bx+2,y+2,1,1).unwrap();
+            let at=(target.y as usize*full.width+target.x as usize)*4;
+            assert_eq!(full.pixels[at..at+3],fill,"HUD phase {phase}");
+            if phase>=4 {
+                save(&full,&format!("number-of-blood-{phase}"));
+                let cut=full.logical_damage_rect(bounds.0,bounds.1-3,bounds.2,bounds.3+6).unwrap();
+                let mut crop=Vec::new();
+                for yy in cut.y..cut.y+cut.h {
+                    let start=(yy as usize*full.width+cut.x as usize)*4;
+                    crop.extend_from_slice(&full.pixels[start..start+cut.w as usize*4]);
+                }
+                views.push((cut.w as u32,cut.h as u32,crop));
+            }
+        }
+        if let Ok(dir)=std::env::var("CORPSE_INDICATOR_REVIEW") {
+            let (w,h,_)=&views[0];
+            let mut pixels=views[0].2.clone();
+            pixels.extend(std::iter::repeat_n([14,10,18,255],*w as usize*6).flatten());
+            pixels.extend_from_slice(&views[1].2);
+            let file=std::fs::File::create(format!("{dir}/number-of-blood-comparison.png")).unwrap();
+            let mut enc=png::Encoder::new(file,*w,*h*2+6);
+            enc.set_color(png::ColorType::Rgba);enc.set_depth(png::BitDepth::Eight);
+            enc.write_header().unwrap().write_image_data(&pixels).unwrap();
+        }
     }
 
     #[test]
