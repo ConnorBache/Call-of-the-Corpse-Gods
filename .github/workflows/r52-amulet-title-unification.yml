@@ -1,0 +1,28 @@
+name: Verify unified amulet names
+on:
+  push:
+    branches: [qa/r52-amulet-title-unification]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SDL_VIDEODRIVER: dummy
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      RUST_MIN_STACK: '16777216'
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        persist-credentials: false
+    - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libsdl2-dev
+    - name: Check actual desktop item labels, inspections and Chronicle
+      run: |
+        cargo test --locked -p corpse-desktop --bin corpse-desktop r52_amulet_ui -- --nocapture
+        cargo test --locked -p corpse-desktop --bin corpse-desktop game_hud:: -- --nocapture
+        cargo test --locked -p corpse-desktop --bin corpse-desktop chronicle::
+        cargo test --locked -p corpse-desktop --bin corpse-desktop pack::
+        cargo test --locked -p corpse-desktop --bin corpse-desktop inspection_ui::
+        cargo test --locked -p corpse-desktop --bin corpse-desktop loot_choice_ui::
+        cargo test --locked -p corpse-core --lib revision50_item_knowledge
