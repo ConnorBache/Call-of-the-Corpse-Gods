@@ -99,7 +99,7 @@ struct Plan {
 
 fn planner(r: &Run, depth: u32, history: Option<&History>) -> Result<Value, String> {
     if r.rooms_first_native_birth.value_or(false) {
-        return native::generate_with_population_check_and_puddles(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false), r.rooms_first_waterfall_slots_birth.value_or(false), r.rooms_first_plant_groves_birth.value_or(false), r.rooms_first_blizzard_birth.value_or(false),r.rooms_first_shifting_pits_birth.value_or(false),r.rooms_first_puddles_birth.value_or(false),r.rooms_first_outposts_birth.value_or(false),r.rooms_first_corn_outposts_birth.value_or(false),r.rooms_first_pale_outposts_birth.value_or(false),|_|Ok(true));
+        return native::generate_with_population_check_and_puddles(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false), r.rooms_first_waterfall_slots_birth.value_or(false), r.rooms_first_plant_groves_birth.value_or(false), r.rooms_first_blizzard_birth.value_or(false),r.rooms_first_shifting_pits_birth.value_or(false),r.rooms_first_puddles_birth.value_or(false),r.rooms_first_outposts_birth.value_or(false),r.rooms_first_corn_outposts_birth.value_or(false),r.rooms_first_pale_outposts_birth.value_or(false),r.rooms_first_bee_outposts_birth.value_or(false),|_|Ok(true));
     }
 
     let location = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -379,7 +379,7 @@ fn populate_borge(draft:&Run,depth:u32)->Result<(Run,Floor),String>{
     native::generate_with_population_check_and_puddles(&draft.seed,depth,
         draft.floors.last().and_then(|f|f.rooms_first_history.as_ref()),&crate::rooms_population::extras(draft,depth),
         crate::finale::landing_and_teeth_current(draft),draft.rooms_first_everdark_birth.value_or(false),
-        true,draft.rooms_first_plant_groves_birth.value_or(false),draft.rooms_first_blizzard_birth.value_or(false),draft.rooms_first_shifting_pits_birth.value_or(false),draft.rooms_first_puddles_birth.value_or(false),draft.rooms_first_outposts_birth.value_or(false),draft.rooms_first_corn_outposts_birth.value_or(false),draft.rooms_first_pale_outposts_birth.value_or(false),|payload|{
+        true,draft.rooms_first_plant_groves_birth.value_or(false),draft.rooms_first_blizzard_birth.value_or(false),draft.rooms_first_shifting_pits_birth.value_or(false),draft.rooms_first_puddles_birth.value_or(false),draft.rooms_first_outposts_birth.value_or(false),draft.rooms_first_corn_outposts_birth.value_or(false),draft.rooms_first_pale_outposts_birth.value_or(false),draft.rooms_first_bee_outposts_birth.value_or(false),|payload|{
             let mut floor=floor_from_payload(draft,depth,payload)?;
             let mut trial=draft.clone();
             match crate::rooms_population::install_classified(&mut trial,&mut floor,payload) {
@@ -651,4 +651,42 @@ fn pale_outpost_real_pickup_and_heart_rules(){
         return;
     }
     panic!("No Pale outpost in native depth-ten samples");
+}
+
+#[test]
+fn bee_outpost_native_queen_and_guard_roster_survive_save() {
+    for i in 0..12 {
+        let seed=format!("bee-outpost-native-{i}");
+        let Ok(mut r)=crate::startup::create_avatar_run_rooms_first_native(&seed) else {continue;};
+        if ensure_floors(&mut r,34).is_err(){continue;}
+        let mut nests=r.floors.iter().filter_map(|f|crate::pocket_biomes::nest(f).map(|_|f.depth));
+        let depth=nests.next().expect("scripted Queen Nest by depth 34");
+        assert_eq!(nests.next(),None);
+        r.depth=depth;
+        let r:crate::Run=serde_json::from_slice(&serde_json::to_vec(&r).unwrap()).unwrap();
+        assert!(crate::replay::ReplayRecord::from_run(&r).rooms_first_bee_outposts_birth.value_or(false));
+        let f=r.floor().unwrap();
+        assert!(crate::pocket_biomes::validate(f));
+        let nest=crate::pocket_biomes::nest(f).unwrap();
+        let site=&f.outpost_rooms.as_ref().unwrap()[&nest.rooms[0]];
+        assert!(site.valid(f));
+        let queen=crate::engine::actor(&r,site.queen_id.unwrap()).unwrap();
+        assert_eq!(queen.creature_kind.as_ref().map(String::as_str),Some("saidribee-queen"));
+        assert_eq!(r.actors_at(depth).iter().filter(|a|a.creature_kind.as_ref().map(String::as_str)==Some("saidribee-queen")).count(),1);
+        assert_eq!(nest.queen_cell,Some(queen.y as usize*f.width()+queen.x as usize));
+        let guard_id=depth*10000.+(nest.rooms[0]+1) as f64;
+        let guards:Vec<_>=r.actors_at(depth).iter().filter(|a|crate::engine::condition(a,crate::outpost::ROOM)==guard_id).collect();
+        assert_eq!(guards.len(),6);
+        assert_eq!(guards.iter().filter(|a|a.creature_kind.as_ref().map(String::as_str)==Some("long-saidri")).count(),4);
+        assert_eq!(guards.iter().filter(|a|a.creature_kind.as_ref().map(String::as_str)==Some("saidri-guardian")).count(),2);
+        assert!(guards.iter().all(|a|crate::outpost::guards(&r,a)));
+        let honey=nest.honey_cell.unwrap();
+        assert!(r.ground[&depth.to_string()].iter().any(|g|g.y as usize*f.width()+g.x as usize==honey));
+        let queen_id=queen.id;
+        let mut r=r;
+        crate::engine::actor_mut_trusted(&mut r,queen_id).unwrap().dead=true.into();
+        assert!(!r.actors_at(depth).iter().any(|a|crate::engine::condition(a,crate::outpost::ROOM)==guard_id && crate::outpost::guards(&r,a)));
+        return;
+    }
+    panic!("No completed native route through depth 34");
 }

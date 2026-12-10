@@ -1,4 +1,4 @@
-//! Hemogoblin Outposts: one saved room footprint, shared by the garrison.
+//! Outposts: one saved room footprint, shared by the garrison.
 use crate::{Actor, Floor, Item, Run, engine::{self, EngineError}};
 use serde::{Deserialize,Serialize};
 use std::collections::{BTreeSet,VecDeque};
@@ -53,6 +53,8 @@ pub struct GuardRoom {
     flanks:Vec<(usize,[usize;2])>,
     #[serde(default, skip_serializing_if="Option::is_none")]
     pub(crate) crystal_id:Option<f64>,
+    #[serde(default, skip_serializing_if="Option::is_none")]
+    pub(crate) queen_id:Option<f64>,
 }
 
 fn cell(f:&Floor,x:i32,y:i32)->Option<usize> {
@@ -63,6 +65,7 @@ fn xy(f:&Floor, i:usize)->(i32,i32){((i%f.width()) as i32,(i/f.width()) as i32)}
 impl GuardRoom {
     pub(crate) fn valid(&self,f:&Floor)->bool{
         !self.cells.is_empty() && self.cells.iter().all(|&i|i<f.tiles.len())
+            && self.queen_id.is_none_or(|id|id.is_finite() && id>0. && id.fract()==0. && self.crystal_id.is_none())
             && self.flanks.iter().all(|(i,pair)|*i<f.tiles.len()
                 && !self.cells.contains(i) && pair[0]!=pair[1]
                 && pair.iter().all(|j|self.cells.contains(j)))
@@ -87,7 +90,7 @@ impl GuardRoom {
             }
         }
         flanks.sort_unstable();flanks.dedup();
-        Self{cells,flanks,crystal_id:None}
+        Self{cells,flanks,crystal_id:None,queen_id:None}
     }
 }
 
@@ -99,7 +102,7 @@ pub(crate) fn crystal_taken(r:&mut Run,item:&Item,x:f64,y:f64){
     let Some(rooms)=f.outpost_rooms.as_ref()else{return;};
     let at=crate::portals::cell(f,x,y);
     let room=rooms.iter().find(|(_,room)|room.crystal_id==Some(item.id))
-        .or_else(||rooms.iter().find(|(_,room)|room.crystal_id.is_none()
+        .or_else(||rooms.iter().find(|(_,room)|room.crystal_id.is_none() && room.queen_id.is_none()
             && at.is_some_and(|i|room.cells.contains(&i))))
         .map(|(&room,_)|room);
     if let Some(room)=room{
@@ -114,7 +117,10 @@ pub(crate) fn crystal_taken(r:&mut Run,item:&Item,x:f64,y:f64){
 pub(crate) fn room<'a>(r:&'a Run,a:&Actor)->Option<&'a GuardRoom>{
     let id=*a.conditions.get(ROOM)?;
     if id<1. || id.fract()!=0. || id as usize%10000==0 || id as usize/10000!=r.depth as usize {return None;}
-    r.floor()?.outpost_rooms.as_ref()?.get(&(id as usize%10000-1))
+    let site = r.floor()?.outpost_rooms.as_ref()?.get(&(id as usize%10000-1))?;
+    if site.queen_id.is_some_and(|queen|
+        engine::actor(r,queen).is_none_or(|q|q.dead.value_or(false) || q.hp<=0.)) {return None;}
+    Some(site)
 }
 pub fn guards(r:&Run,a:&Actor)->bool{
     !a.dead.value_or(false) && a.state!="ally" && room(r,a).is_some()

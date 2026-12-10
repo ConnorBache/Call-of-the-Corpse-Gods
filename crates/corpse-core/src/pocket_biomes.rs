@@ -188,6 +188,9 @@ pub fn populate(f:&mut Floor,actors:&mut Vec<Actor>,ground:&mut Vec<GroundItem>,
 }
 /// Preserve pocket-specific birth stats while applying current explicit traits.
 pub fn populate_revision(f:&mut Floor,actors:&mut Vec<Actor>,ground:&mut Vec<GroundItem>,next_id:&mut f64,revision:f64)->Result<(),String> {
+    populate_with_bee_outpost(f,actors,ground,next_id,revision,false)
+}
+pub(crate) fn populate_with_bee_outpost(f:&mut Floor,actors:&mut Vec<Actor>,ground:&mut Vec<GroundItem>,next_id:&mut f64,revision:f64,bee_outpost:bool)->Result<(),String> {
     let Some(biomes)=f.pocket_biomes.as_ref().cloned() else {return Ok(())};
     let w=f.width();let mut occupied:HashSet<_>=actors.iter().filter(|a|!a.dead.value_or(false)).map(|a|a.y as usize*w+a.x as usize)
         .chain(ground.iter().map(|g|g.y as usize*w+g.x as usize)).collect();
@@ -195,7 +198,7 @@ pub fn populate_revision(f:&mut Floor,actors:&mut Vec<Actor>,ground:&mut Vec<Gro
     for b in &biomes {
         if b.theme=="saidribee-nest" {
             let q=b.queen_cell.ok_or("Nest lacks Queen chamber")?;let h=b.honey_cell.ok_or("Nest lacks Royal Honey")?;
-            for (kind,at) in std::iter::once(("saidribee-queen",q)).chain(b.inhabitants.iter().copied().enumerate().map(|(i,c)|(if i<4 {"short-saidri"} else {"saidri-guardian"},c))) {
+            for (kind,at) in std::iter::once(("saidribee-queen",q)).chain(b.inhabitants.iter().copied().enumerate().map(|(i,c)|(if i<4 {if bee_outpost {"long-saidri"} else {"short-saidri"}} else {"saidri-guardian"},c))) {
                 if occupied.contains(&at) {return Err("Nest reserved creature cell occupied".into());}
                 let mut a=crate::population::create_actor_revision(kind,*next_id,(at%w) as f64,(at/w) as f64,false,33.0)?;
                 crate::revision50_combat::mark_new_caster(&mut a,kind,revision);

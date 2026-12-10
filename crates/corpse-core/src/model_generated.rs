@@ -1880,6 +1880,8 @@ pub struct Run {
     pub rooms_first_corn_outposts_birth: Field<bool>,
     #[serde(rename="roomsFirstPaleOutpostsBirth",default,skip_serializing_if="Field::is_missing")]
     pub rooms_first_pale_outposts_birth: Field<bool>,
+    #[serde(rename="roomsFirstBeeOutpostsBirth",default,skip_serializing_if="Field::is_missing")]
+    pub rooms_first_bee_outposts_birth: Field<bool>,
     #[serde(rename = "normalAlliesBirth", default, skip_serializing_if = "Field::is_missing")]
     pub normal_allies_birth: Field<bool>,
     #[serde(rename = "apollyonRouteBirth", default, skip_serializing_if = "Field::is_missing")]

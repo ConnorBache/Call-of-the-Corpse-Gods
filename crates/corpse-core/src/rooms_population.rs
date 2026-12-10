@@ -590,6 +590,31 @@ fn install_godbeast(r: &mut Run, f: &mut Floor, actors: &mut Vec<Actor>,
     Ok(())
 }
 
+/// Pick one walkable cluster in a room, never joining cells across hazards.
+fn connected_nest_slots(f: &Floor, slots: &[usize]) -> Vec<usize> {
+    let w = f.width();
+    let mut unseen: HashSet<_> = slots.iter().copied().collect();
+    let mut best = Vec::new();
+    for &start in slots {
+        if !unseen.remove(&start) {continue;}
+        let mut cluster = vec![start];
+        let mut scan = 0;
+        while scan < cluster.len() {
+            let i = cluster[scan];
+            scan += 1;
+            let neighbors = [
+                (i%w>0).then(||i-1), (i%w+1<w).then(||i+1),
+                i.checked_sub(w), (i+w<f.tiles.len()).then(||i+w),
+            ];
+            for j in neighbors.into_iter().flatten() {
+                if unseen.remove(&j) {cluster.push(j);}
+            }
+        }
+        if cluster.len() > best.len() {best = cluster;}
+    }
+    best
+}
+
 /// Preserve the scripted Queen at the original nest milestone without
 /// forcing a whole partition's biome odds. Prefer a real Nest room; if none
 /// fits, style a dry room as the local vault as the old scripted generator did.
@@ -598,18 +623,34 @@ fn install_nest(r: &mut Run, f: &mut Floor, rooms: &[Room], partitions: &[String
     let first = crate::pocket_biomes::nest_depth(crate::rng::seed_hash(&r.seed)) as f64;
     if f.depth < first || f.depth > 34. || f.godbeast
         || r.floors.iter().any(|past|crate::pocket_biomes::nest(past).is_some()) { return Ok(()); }
+    let bee_outpost = r.rooms_first_bee_outposts_birth.value_or(false);
     let reach = crate::generation::reachable_without_braziers(f,None);
     let mut choice:Option<(bool, usize, Vec<usize>)> = None;
     for (index,room) in rooms.iter().enumerate() {
+        if bee_outpost && f.outpost_rooms.as_ref().is_some_and(|sites|sites.contains_key(&index)) {
+            continue;
+        }
         let nest = partitions.get(room.part).is_some_and(|p|p=="saidribee-nest");
         let cells = room.cells.iter().map(|&p|cell(f,p)).collect::<Result<Vec<_>,_>>()?;
         let slots:Vec<_> = cells.into_iter().filter(|i|dry(f,*i) && reach.contains(i) && !blocked.contains(i)).collect();
+        let slots = if bee_outpost {connected_nest_slots(f,&slots)} else {slots};
         if slots.len()>=8 && choice.as_ref().is_none_or(|(old,_,cells)|
             (nest,slots.len()) > (*old,cells.len())) { choice=Some((nest,index,slots)); }
     }
     let Some((natural,room_index,mut suitable)) = choice else { return Ok(()); };
     suitable.sort_unstable();
-    let queen=suitable[0]; let honey=suitable[1]; let inhabitants=suitable[2..8].to_vec();
+    let (queen,honey,inhabitants) = if bee_outpost {
+        let w=f.width();
+        let n=suitable.len();
+        let (sx,sy)=suitable.iter().fold((0,0),|(x,y),i|(x+i%w,y+i/w));
+        let &queen=suitable.iter().min_by_key(|&&i|((i%w*n).abs_diff(sx)+(i/w*n).abs_diff(sy),i)).unwrap();
+        let mut near:Vec<_>=suitable.iter().copied().filter(|&i|i!=queen).collect();
+        near.sort_unstable_by_key(|&i|((i%w).abs_diff(queen%w)+(i/w).abs_diff(queen/w),i));
+        // The two Guardians start nearest the Queen; keep the same total garrison size.
+        (queen,near[6],near[2..6].iter().chain(&near[..2]).copied().collect())
+    } else {
+        (suitable[0],suitable[1],suitable[2..8].to_vec())
+    };
     if !natural {
         for &at in &suitable {
             f.tiles[at]="floor".into();
@@ -619,7 +660,21 @@ fn install_nest(r: &mut Run, f: &mut Floor, rooms: &[Room], partitions: &[String
     }
     f.pocket_biomes = vec![crate::pocket_biomes::PocketBiome { theme:"saidribee-nest".into(),cells:suitable,
         rooms:vec![room_index], queen_cell:Some(queen),honey_cell:Some(honey),inhabitants,..Default::default() }].into();
-    crate::pocket_biomes::populate_revision(f,actors,ground,&mut r.next_id,r.simulation_revision.value_or(52.))
+    let queen_id = r.next_id;
+    let first_actor = actors.len();
+    crate::pocket_biomes::populate_with_bee_outpost(f,actors,ground,&mut r.next_id,
+        r.simulation_revision.value_or(52.),bee_outpost)?;
+    if bee_outpost {
+        let footprint = crate::pocket_biomes::nest(f).unwrap().cells.clone();
+        let mut site = crate::outpost::GuardRoom::new(f,footprint);
+        site.queen_id = Some(queen_id);
+        f.outpost_rooms.get_or_insert_with(BTreeMap::new).insert(room_index,site);
+        for guard in &mut actors[first_actor+1..] {
+            guard.conditions.insert(crate::outpost::ROOM.into(),f.depth*10000.+(room_index+1) as f64);
+            guard.state="wandering".into();
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

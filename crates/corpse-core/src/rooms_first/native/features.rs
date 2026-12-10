@@ -51,8 +51,8 @@ fn traps_for(biome:usize,modern:bool)->&'static [&'static str] {
 
 pub(super) const GROUND_ARMS:&str="ground arms";
 
-fn ground_arms_eligible(biome:usize,current:bool)->bool{
-    current && matches!(biome,10|11)
+fn ground_arms_eligible(biome:usize,current:bool,early_flesh:bool)->bool{
+    current && (matches!(biome,10|11) || early_flesh && biome==2)
 }
 
 // O(F log F) per patch site scan, O(F) scratch, with at most thirteen
@@ -293,7 +293,7 @@ struct Features<'a>{
     blizzards:bool,
     shifting_pits:bool,
     puddles:bool,
-    outposts:bool,corn_outposts:bool,pale_outposts:bool,
+    outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,
     blizzard_shapes:std::cell::OnceCell<Vec<super::lakes::Blob>>,
     waterfall_exits:Cells,
     count:Vec<usize>,
@@ -313,7 +313,7 @@ impl Features<'_>{
         if self.puddles && puddle_eligible(biome) {list.push(PUDDLE);}
         if self.shifting_pits && matches!(biome,10|12|13) {list.push("shifting pit");}
         list.extend(traps_for(biome,self.shifting_pits));
-        if ground_arms_eligible(biome,self.shifting_pits){list.push(GROUND_ARMS);}
+        if ground_arms_eligible(biome,self.shifting_pits,self.bee_outposts){list.push(GROUND_ARMS);}
         if self.blizzards && matches!(biome,6|9) {list.push("blizzard");}
         if self.outposts && outpost_eligible(biome,self.pale_outposts) {list.push(OUTPOST);}
         if self.pale_outposts && pale_outpost_eligible(biome){list.push(PALE_OUTPOST);}
@@ -658,7 +658,7 @@ impl Features<'_>{
 pub(super) fn decorate(f:Floor)->Option<Terrain>{decorate_with_everdark(f,false,false)}
 
 pub(super) fn decorate_with_everdark(f:Floor,teeth_disks:bool,everdark:bool)->Option<Terrain>{
-    decorate_inner(f,teeth_disks,everdark,None,false,false,false,false,false,false,false,false)
+    decorate_inner(f,teeth_disks,everdark,None,false,false,false,false,false,false,false,false,false)
 }
 pub(super) fn bare(floor:Floor)->Option<Terrain>{
     let extra=BTreeMap::new();
@@ -666,10 +666,10 @@ pub(super) fn bare(floor:Floor)->Option<Terrain>{
     Some(Terrain{floor,control,extra,features:vec![],waterfalls:vec![],goal:vec![],blank:BTreeSet::new(),graph:vec![],
         kept_free:Cells::new(),removed_doors:Cells::new(),paint:BTreeMap::new(),actors:BTreeMap::new(),milestone:None})
 }
-pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool)->Option<Terrain>{
-    decorate_inner(f,teeth_disks,true,Some(shore),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts)
+pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool)->Option<Terrain>{
+    decorate_inner(f,teeth_disks,true,Some(shore),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts)
 }
-fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool)->Option<Terrain>{
+fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool)->Option<Terrain>{
     let mut rng=Random::from_str(&format!("{}:{}:meaningful-terrain",f.seed,f.depth));
     let (graph,by_room,chains)=geometry(&f);
     let goal:Vec<_>=f.biomes.iter().map(|_|1+rng.below(2)).collect();
@@ -683,7 +683,7 @@ fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>
     if let Some(z)=&shore {fixed.extend(z.waterline.keys().chain(z.diagonal_repairs.keys()).copied());}
     let mut s=Features{f:&f,shore,features:vec![],blank:BTreeSet::new(),graph,by_room,chains,fixed,
         removed_doors:Cells::new(),paint:BTreeMap::new(),extra:BTreeMap::new(),actors:BTreeMap::new(),
-        used:BTreeSet::new(),waterfall_rooms:BTreeSet::new(),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,blizzard_shapes:Default::default(),waterfall_exits,count:vec![0;goal.len()],goal,milestone:None};
+        used:BTreeSet::new(),waterfall_rooms:BTreeSet::new(),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,blizzard_shapes:Default::default(),waterfall_exits,count:vec![0;goal.len()],goal,milestone:None};
     let mut order:Vec<_>=(0..f.biomes.len()).collect();
     rng.shuffle(&mut order);
     for _ in 0..2{
@@ -1006,8 +1006,9 @@ fn thrown_landing_traps_generate_intact_after_lakes_and_before_stairs(){
 #[test]
 fn ground_arms_generation_limits_biomes_and_uses_complete_circular_footprints(){
     for biome in 0..14{
-        assert!(!ground_arms_eligible(biome,false));
-        assert_eq!(ground_arms_eligible(biome,true),matches!(biome,10|11));
+        assert!(!ground_arms_eligible(biome,false,true));
+        assert_eq!(ground_arms_eligible(biome,true,false),matches!(biome,10|11));
+        assert_eq!(ground_arms_eligible(biome,true,true),matches!(biome,2|10|11));
     }
     let free=disk((5,5));
     let mut rng=Random::from_str("ground arms disk size");
@@ -1031,12 +1032,12 @@ fn ground_arms_generation_limits_biomes_and_uses_complete_circular_footprints(){
 #[test]
 fn ground_arms_generation_respects_real_post_lake_placement(){
     let mut sizes=BTreeSet::new();
-    for b in [10,11]{
+    for b in [2,10,11]{
         let mut found=false;
         for seed in 260..350{
             let Some(f)=biomes::build(seed,26,Some(vec![b;3]))else{continue;};
             let Some(base)=bare(f).and_then(|t|super::lakes::install_before_doors(t,true,true))else{continue;};
-            let Some(z)=super::lakes::finish_features_with_shifting(base,true,true,true,true,true)else{continue;};
+            let Some(z)=super::lakes::finish_features_with_puddles(base,true,true,true,true,true,false,false,false,false,true)else{continue;};
             for arms in z.terrain.features.iter().filter(|f|f.kind==GROUND_ARMS){
                 found=true;
                 let area=arms.tiles.len();
