@@ -3631,7 +3631,8 @@ mod waterfall_integration_tests{
         assert_eq!(f.tiles[at],"chasm");
         let expected=f.rooms_first_waterfalls.clone();
         let mut malformed=run.clone();
-        malformed.floor_mut().unwrap().rooms_first_waterfalls=indexmap::IndexMap::from([(usize::MAX,129u8)]).into();
+        let marks=malformed.floor_mut().unwrap().rooms_first_waterfalls.as_mut().unwrap();
+        marks.clear(); marks.insert(usize::MAX,129u8);
         assert!(corpse_core::storage::deserialize(&corpse_core::storage::serialize(&malformed).unwrap()).is_err());
         if !run.player.abilities.iter().any(|s|s==corpse_core::future_floor::ID){
             run.player.abilities.push(corpse_core::future_floor::ID.into());
