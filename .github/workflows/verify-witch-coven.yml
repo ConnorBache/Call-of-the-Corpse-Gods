@@ -1,0 +1,25 @@
+name: Verify Witch Coven
+on:
+  push:
+    branches: [qa/r52-witch-coven-20261210]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    env:
+      RUST_MIN_STACK: "33554432"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 9440b9a277f3654f757ba96146545e54ef078f73
+          persist-credentials: false
+      - name: Verify Witch Coven spawn, save and reward pickup
+        run: |
+          test "$(git write-tree)" = "0059fae2b3fc6f037322119087a1582621c116e8"
+          cargo test --locked -p corpse-core --lib witch_coven -- --nocapture
+          cargo test --locked -p corpse-core --lib outpost -- --nocapture
+      - name: Check desktop and test targets
+        run: cargo check --locked -p corpse-desktop --tests
