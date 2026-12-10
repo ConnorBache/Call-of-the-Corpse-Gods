@@ -1,0 +1,27 @@
+name: Magick pacing and early Covens
+on:
+  push:
+    branches: [qa/r52-magick-early-coven-20261210-v2]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    env:
+      RUST_MIN_STACK: "33554432"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: e9baa29df346a4416e990574614d159b085e6871
+          persist-credentials: false
+      - name: Verify exact candidate
+        run: test "$(git write-tree)" = "8cb5196f8ecf1869b3ef19f8a39eced088e2a2bd"
+      - name: Verify loot trio, legacy loot, and native Witch Coven placement
+        run: |
+          cargo test --locked -p corpse-core --lib magick_pacing
+          cargo test --locked -p corpse-core --lib rooms_first::native::loot
+          cargo test --locked -p corpse-core --lib witch_coven
+      - name: Compile desktop and tests
+        run: cargo check --locked -p corpse-desktop --tests
