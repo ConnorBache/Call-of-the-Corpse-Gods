@@ -1,0 +1,17 @@
+name: Verify plant appearance and Mountain generation
+on:
+  push:
+    branches: ["qa/r52-plant-appearance-20261210"]
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    env:
+      RUST_MIN_STACK: "67108864"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev
+      - run: cargo test --locked -p corpse-desktop --bin corpse-desktop grove_plant
+      - run: cargo test --locked -p corpse-core --lib keeps_mountain_blizzard_indices
+      - run: cargo test --locked -p corpse-desktop --bin corpse-desktop every_entry_fits_without_discarding_authored_text
