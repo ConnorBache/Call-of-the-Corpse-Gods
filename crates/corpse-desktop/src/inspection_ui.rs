@@ -1307,7 +1307,7 @@ impl<'a> TileStack<'a> {
             format!("the corpse of {}", article(&name))
         }).collect();
         let gas = o.hazards.as_ref().and_then(|h| h.gas.as_ref()).map(|g| g.r#type.as_str());
-        let named_feature = o.hazards.as_ref().is_some_and(|h| h.feature.as_ref().is_some());
+        let named_feature = o.rooms_waterfall!=0 || o.hazards.as_ref().is_some_and(|h| h.feature.as_ref().is_some());
         Self{accompaniment,fixtures,named_feature,local_items,corpses,space,gas:gas.filter(|&g| g != "steam"),flame,steam:gas == Some("steam")}
     }
     fn placement(&self) -> String {
@@ -1397,6 +1397,12 @@ impl<'a> TileStack<'a> {
                 self.space.empty_scene().into()
             };
             return Some(if place.is_empty() { scene } else { format!("{scene} {} is here.", upper_first(&place)) });
+        }
+        if self.fixtures.len()==1 && self.fixtures[0].phrase=="a waterfall" {
+            let line=if self.accompaniment.contains("chasm"){"A waterfall pours into the chasm."}
+                else if self.accompaniment.to_ascii_lowercase().contains("wall"){"A waterfall flows from the wall."}
+                else{"Water from a waterfall runs here."};
+            return Some(self.finish(line.into()));
         }
         if self.named_feature && !place.is_empty() {
             let phrases: Vec<_> = self.fixtures.iter().map(|f| f.phrase.clone()).collect();
