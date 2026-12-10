@@ -75,6 +75,8 @@ struct Loot {
     #[serde(default)]
     tier: Option<u32>,
     at: [usize; 2],
+    #[serde(default)]
+    guard_room: Option<usize>,
 }
 #[derive(Deserialize)]
 struct Objective {
@@ -294,6 +296,7 @@ pub(crate) fn install_classified(r: &mut Run, f: &mut Floor, payload: &Value) ->
     let mut actor_kinds = Vec::with_capacity(actors.capacity());
     let mut packs = BTreeMap::<usize,(Vec<f64>,Vec<String>)>::new();
     let mut outpost_rooms = BTreeMap::new();
+    let mut outpost_hearts = BTreeMap::new();
     for m in mobs {
         let at = cell(f,m.at)?;
         if !blocked.insert(at) || matches!(f.tiles[at].as_str(), "up"|"down"|"wall"|"tree"|"pit") {
@@ -313,6 +316,10 @@ pub(crate) fn install_classified(r: &mut Run, f: &mut Floor, payload: &Value) ->
             }
             a.conditions.insert(crate::outpost::ROOM.into(), f.depth*10000.0+(room+1) as f64);
             a.state="wandering".into();
+            let remaining=outpost_hearts.entry(room).or_insert(crate::outpost::HEART_LIMIT);
+            if crate::outpost::heartless(&m.species,remaining) {
+                a.heartless=true.into();
+            }
         }
         if let Some(reward) = species_blessings(&m.species) {
             if reward != m.blessings { return Err(format!("Incorrect rooms-first heart payout for {}",m.species).into()); }
@@ -334,16 +341,22 @@ pub(crate) fn install_classified(r: &mut Run, f: &mut Floor, payload: &Value) ->
         actor_kinds.push(m.species);
         actors.push(a);
     }
-    if !outpost_rooms.is_empty(){f.outpost_rooms=outpost_rooms.into();}
     for p in loot {
         let at = cell(f,p.at)?;
         if !blocked.insert(at) || !matches!(f.tiles[at].as_str(),"floor"|"grass"|"shallow-water") {
             return Err(format!("Illegal rooms-first loot position: {:?}",p.at).into());
         }
         let i = item(&p,assign_id(r),revision)?;
+        if let Some(room)=p.guard_room{
+            let site=outpost_rooms.get_mut(&room).ok_or("Crystal has no outpost")?;
+            if p.id!=crate::outpost::CRYSTAL || site.crystal_id.replace(i.id).is_some(){
+                return Err("Invalid outpost crystal link".into());
+            }
+        }
         if p.id == "composite-bow" { r.composite_bow_generated = true.into(); }
         ground.push(on_floor(f,at,i));
     }
+    if !outpost_rooms.is_empty(){f.outpost_rooms=outpost_rooms.into();}
     install_objective(r,f,objective,&actors,&mut ground,&mut blocked)?;
     if let Some(s) = sphinx {
         let door = cell(f,s.door)?;
@@ -779,7 +792,7 @@ mod tests {
             else { assert_eq!(i.effect.value_or_default(), effect); }
             if i.kind=="amulet" { assert_eq!(i.amulet_tier, 1.0.into()); }
         }
-        let i=item(&Loot {kind:"ring".into(),id:"offense".into(),tier:Some(7),at:[1,1]},100.,52.).unwrap();
+        let i=item(&Loot {kind:"ring".into(),id:"offense".into(),tier:Some(7),at:[1,1],guard_room:None},100.,52.).unwrap();
         assert_eq!(crate::power_rings::tier(&i),Some(7));
         assert_eq!(i.bonus.as_ref().unwrap().offense,42.0.into());
     }

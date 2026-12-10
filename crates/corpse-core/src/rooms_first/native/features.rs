@@ -438,7 +438,7 @@ impl Features<'_>{
                 let mut garrison=Vec::with_capacity(count);
                 for i in 0..count{
                     let j=rng.below(dry.len()); let at=dry.swap_remove(j);
-                    garrison.push((at,if i<self.f.depth as usize {"hemogoblin-bloodmancer"}else{"hemogoblin"}));
+                    garrison.push((at,if i<self.f.depth as usize {crate::outpost::HEMOMANCER}else{"hemogoblin"}));
                 }
                 Some(Feature{garrison,..new(BTreeMap::new(),p)})
             },

@@ -7,6 +7,14 @@ pub const CRYSTAL:&str="energy crystal";
 pub const DESCRIPTION:&str="Crushing this rare and valuable crystal restores 150 energy.";
 pub(crate) const ROOM:&str="hemogoblinOutpostRoom";
 pub(crate) const ENGAGED:&str="hemogoblinOutpostEngaged";
+pub(crate) const HEMOMANCER:&str="hemogoblin-bloodmancer";
+pub(crate) const HEART_LIMIT:usize=3;
+
+pub(crate) fn heartless(species:&str, remaining:&mut usize)->bool{
+    if species!=HEMOMANCER||*remaining==0{return true;}
+    *remaining-=1;
+    false
+}
 
 pub(crate) fn crystal(id:f64)->Item {
     Item{id,name:"Energy Crystal".into(),kind:"potion".into(),glyph:"♦".into(),
@@ -19,6 +27,8 @@ pub struct GuardRoom {
     cells:BTreeSet<usize>,
     // Sorted doorway/entrance flank pairs; both are inside the room.
     flanks:Vec<(usize,[usize;2])>,
+    #[serde(default, skip_serializing_if="Option::is_none")]
+    pub(crate) crystal_id:Option<f64>,
 }
 
 fn cell(f:&Floor,x:i32,y:i32)->Option<usize> {
@@ -53,7 +63,27 @@ impl GuardRoom {
             }
         }
         flanks.sort_unstable();flanks.dedup();
-        Self{cells,flanks}
+        Self{cells,flanks,crystal_id:None}
+    }
+}
+
+/// Match the reward before stack merging can change its inventory identity.
+/// Older development saves used one unlinked crystal inside the same room.
+pub(crate) fn crystal_taken(r:&mut Run,item:&Item,x:f64,y:f64){
+    if item.kind!="potion" || !item.effect.as_ref().is_some_and(|e|e==CRYSTAL){return;}
+    let Some(f)=r.floor()else{return;};
+    let Some(rooms)=f.outpost_rooms.as_ref()else{return;};
+    let at=crate::portals::cell(f,x,y);
+    let room=rooms.iter().find(|(_,room)|room.crystal_id==Some(item.id))
+        .or_else(||rooms.iter().find(|(_,room)|room.crystal_id.is_none()
+            && at.is_some_and(|i|room.cells.contains(&i))))
+        .map(|(&room,_)|room);
+    if let Some(room)=room{
+        // The room record owns the behavior; removing it releases all linked
+        // guards at once, without changing their allegiance or heart status.
+        let f=r.floor_mut().unwrap();
+        f.outpost_rooms.as_mut().unwrap().remove(&room);
+        f.dirty=true;
     }
 }
 
@@ -172,6 +202,15 @@ mod tests {
         assert!(!may_chase(&r,&a));
         r.player.hp=19.;
         assert!(may_chase(&r,&a));
+    }
+
+    #[test]
+    fn outpost_hearts_belong_to_no_more_than_three_hemomancers() {
+        let mut remaining=HEART_LIMIT;
+        for _ in 0..40 {assert!(heartless("hemogoblin",&mut remaining));}
+        assert_eq!(remaining,3);
+        let can_drop=(0..12).filter(|_|!heartless(HEMOMANCER,&mut remaining)).count();
+        assert_eq!(can_drop,3);
     }
 
     #[test]

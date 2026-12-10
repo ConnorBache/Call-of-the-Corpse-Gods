@@ -580,7 +580,7 @@ fn puddle_eel_reaches_the_native_run_as_a_submerged_actor() {
 #[test]
 fn outpost_reaches_native_run_with_exact_guards_and_unique_crystal() {
     for i in 0..32 {
-        let Ok(r)=crate::startup::create_avatar_run_rooms_first_native(&format!("outpost-start-{i}")) else {continue};
+        let Ok(mut r)=crate::startup::create_avatar_run_rooms_first_native(&format!("outpost-start-{i}")) else {continue};
         let guards:Vec<_>=r.actors_at(r.depth).iter().filter(|a|crate::outpost::guards(&r,a)).collect();
         if guards.is_empty(){continue;}
         let mut counts=std::collections::BTreeMap::<i64,(usize,usize)>::new();
@@ -588,15 +588,25 @@ fn outpost_reaches_native_run_with_exact_guards_and_unique_crystal() {
             let site=crate::engine::condition(a,crate::outpost::ROOM) as i64;
             let entry=counts.entry(site).or_default();
             match a.creature_kind.as_ref().map(String::as_str) {
-                Some("hemogoblin")=>entry.0+=1,
-                Some("hemogoblin-bloodmancer")=>entry.1+=1,
+                Some("hemogoblin")=>{assert!(a.heartless.value_or(false));entry.0+=1;},
+                Some("hemogoblin-bloodmancer")=>{assert!(!a.heartless.value_or(false));entry.1+=1;},
                 other=>panic!("Unexpected outpost guard {other:?}"),
             }
         }
         assert!(counts.values().all(|&n|n==(4,1)));
         let crystals=r.ground.get(&r.depth.to_string()).unwrap().iter().filter(|g|
             g.item.effect.as_ref().is_some_and(|e|e==crate::outpost::CRYSTAL));
-        assert_eq!(crystals.count(),counts.len());
+        let crystals=crystals.cloned().collect::<Vec<_>>();
+        assert_eq!(crystals.len(),counts.len());
+        let taken=&crystals[0];
+        let before=r.actors_at(r.depth).iter().filter(|a|crate::outpost::guards(&r,a)).count();
+        r.player.x=taken.x;
+        r.player.y=taken.y;
+        // Deliberately merge the pickup into an existing stack.
+        r.inventory.push(crate::outpost::crystal(999_001.));
+        assert!(crate::inventory::collect_underfoot(&mut r,20.).unwrap()>0);
+        assert_eq!(r.actors_at(r.depth).iter().filter(|a|crate::outpost::guards(&r,a)).count(),before-5);
+        assert!(r.inventory.iter().any(|i|i.id==999_001. && crate::inventory::quantity(i)==2.));
         assert!(crate::replay::ReplayRecord::from_run(&r).rooms_first_outposts_birth.value_or(false));
         return;
     }

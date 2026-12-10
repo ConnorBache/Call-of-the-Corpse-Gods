@@ -249,7 +249,7 @@ pub(super) fn express(pre:&Prepared,outer_attempt:usize,extras:&[Value],mut mobs
         mobs.push(mob(o.kind,o.at,None,None,true,blessing(o.kind)));
     }
     let mut loot=pre.draws.iter().map(|draw|loot_item(draw,extras)).collect::<Option<Vec<_>>>()?;
-    loot.extend(m.features.iter().filter(|f|f.kind==super::features::OUTPOST).map(|f|json!({"kind":"potion","id":crate::outpost::CRYSTAL,"at":f.anchor})));
+    loot.extend(m.features.iter().filter(|f|f.kind==super::features::OUTPOST).map(|f|json!({"kind":"potion","id":crate::outpost::CRYSTAL,"at":f.anchor,"guard_room":f.rooms[0]})));
     if let Some(s)=&pre.sphinx{
         mobs.push(mob("sphinx",s.door,None,None,true,blessing("sphinx")));
         loot.push(json!({"kind":"ring","id":stat_id(s.ring_stat)?,"tier":s.ring_tier,"at":s.ring_at}));
