@@ -65,6 +65,23 @@ pub(crate) fn apply_clay_displace_replay_policy(r:&mut crate::Run,from:&crate::F
     else if cursor==0{r.clay_displace_from=crate::Field::Missing;}
 }
 
+pub fn clay_half_damage_current(r:&crate::Run)->bool{r.simulation_revision.value_or(29.)>=52.&&r.clay_half_damage_from.as_ref().is_some()}
+pub(crate) fn valid_clay_half_damage(from:&crate::Field<usize>,revision:f64,len:usize)->bool{
+    from.is_missing()||matches!(from,crate::Field::Value(n) if revision>=52.&&*n<=len)
+}
+pub(crate) fn admit_clay_half_damage(r:&mut crate::Run)->Result<(),String>{
+    let revision=r.simulation_revision.value_or(29.);
+    if !valid_clay_half_damage(&r.clay_half_damage_from,revision,r.replay.len()){
+        return Err("Invalid Clay Army damage boundary".into());
+    }
+    if revision>=52.&&r.clay_half_damage_from.is_missing(){r.clay_half_damage_from=r.replay.len().into();}
+    Ok(())
+}
+pub(crate) fn apply_clay_half_damage_replay_policy(r:&mut crate::Run,from:&crate::Field<usize>,cursor:usize){
+    if from.as_ref()==Some(&cursor){r.clay_half_damage_from=cursor.into();}
+    else if cursor==0{r.clay_half_damage_from=crate::Field::Missing;}
+}
+
 /// Move loose contents to separate, nearest safe cells in the same plane.
 /// Plan the whole displacement before touching an item or a corpse. The stable
 /// ordering never consumes RNG. Scans ground/actors for a normal activation;
@@ -363,9 +380,11 @@ fn clay_attacker_with_stats(r:&crate::Run,cell:Cell,id:f64,dream:bool,stats:crat
         state:"ally".into(),stats:stats.clone(),..Default::default()};
     a.conditions.insert(SOLDIER_KEY.into(),1.);
     a.conditions.insert("phantasmiiPlane".into(),if dream{1.}else{0.});
-    // Nonplayer ordinary attacks add s.offense once; avoid double counting.
-    a.conditions.insert("weaponDamage".into(),crate::revision50_player_attack::with_offense_for_run(r,stats.offense)-stats.offense);
-    a.conditions.insert("weaponOffenseMultiplier".into(),1.);
+    // Scale the same copied melee base and offense contribution before
+    // ordinary target DR. Never pass this as the attack accuracy multiplier.
+    let scale = if clay_half_damage_current(r) { 0.5 } else { 1.0 };
+    a.conditions.insert("weaponDamage".into(), (crate::revision50_player_attack::with_offense_for_run(r,stats.offense)-stats.offense)*scale);
+    a.conditions.insert("weaponOffenseMultiplier".into(),scale);
     a
 }
 
@@ -821,6 +840,57 @@ mod tests {
         assert!(r.player.hp<1000.);assert!(r.actors_at(r.depth)[0].hp<1000.);
         assert_eq!(r.actors_at(r.depth).iter().map(|a|a.id).collect::<Vec<_>>(),ids);
         assert!(!r.actors_at(r.depth).iter().any(is_soldier));
+    }
+    #[test]
+    fn clay_half_damage_is_applied_to_live_strike_before_target_dr() {
+        let mut old = run();
+        old.simulation_revision = 52.0.into();
+        old.player.abilities.push(CLAY_ARMY.into());
+        old.player.stats.accuracy = 100.;
+        old.player.stats.offense = 48.;
+        admit_clay_displace(&mut old).unwrap();
+        assert!(activate_clay(&mut old, 13., 14.).unwrap());
+        let depth = old.depth;
+        let enemy = &mut old.actors_at_mut(depth)[0];
+        enemy.x = 11.;
+        enemy.y = 14.;
+        enemy.hp = 1000.;
+        enemy.max_hp = 1000.;
+        enemy.state = "ally".into();
+        enemy.stats.dodge = 0.;
+        enemy.stats.dr = 0.;
+        let mut half = old.clone();
+        admit_clay_half_damage(&mut half).unwrap();
+        let mut armoured = half.clone();
+        armoured.actors_at_mut(depth)[0].stats.dr = 10.;
+        let before = clay_attacker(&old, c(12, 14), 999., false);
+        let after = clay_attacker(&half, c(12, 14), 999., false);
+        assert_eq!(before.stats.accuracy, after.stats.accuracy);
+        for trial in [&mut old, &mut half, &mut armoured] {
+            clay_end_turn(trial).unwrap();
+        }
+        let damage = |r: &crate::Run| 1000. - r.actors_at(depth)[0].hp;
+        assert!(damage(&old)>20., "full strike should land: {}",damage(&old));
+        assert!((2.*damage(&half) - damage(&old)).abs()<=1., "damage: old={} half={}", damage(&old), damage(&half));
+        assert_eq!(damage(&half)-damage(&armoured),10.);
+        println!("Clay Army matched strike, identical accuracy: full={} half={} half against 10 DR={}", damage(&old), damage(&half), damage(&armoured));
+    }
+    #[test]
+    fn clay_half_damage_boundary_is_stored_and_replayable() {
+        let mut r = run();
+        r.simulation_revision = 52.0.into();
+        assert!(!clay_half_damage_current(&r));
+        admit_clay_half_damage(&mut r).unwrap();
+        let saved = serde_json::to_string(&r).unwrap();
+        let mut r: crate::Run = serde_json::from_str(&saved).unwrap();
+        assert!(clay_half_damage_current(&r));
+        let boundary = 2usize.into();
+        apply_clay_half_damage_replay_policy(&mut r, &boundary, 0);
+        assert!(!clay_half_damage_current(&r));
+        apply_clay_half_damage_replay_policy(&mut r, &boundary, 1);
+        assert!(!clay_half_damage_current(&r));
+        apply_clay_half_damage_replay_policy(&mut r, &boundary, 2);
+        assert!(clay_half_damage_current(&r));
     }
     #[test]
     fn clay_soldier_spares_player_and_sleeping_body_but_strikes_other_adjacent_creatures(){

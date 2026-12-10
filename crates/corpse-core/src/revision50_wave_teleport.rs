@@ -15,7 +15,10 @@ fn target(r: &Run, x: f64, y: f64) -> Option<&Actor> {
         && crate::dreamwalking::same_plane(r,&r.player,a)
         && crate::portals::same_position(r,a,x,y) && crate::vision::visible_actor(r,a))
 }
-pub fn target_valid(r:&Run,teleport:bool,x:f64,y:f64)->bool {target_valid_with_range(r,teleport,x,y,8.)}
+fn default_range(r:&Run,teleport:bool)->f64 {
+    if teleport && crate::amulet_rules::unlimited_control(r) {f64::INFINITY} else {8.}
+}
+pub fn target_valid(r:&Run,teleport:bool,x:f64,y:f64)->bool {target_valid_with_range(r,teleport,x,y,default_range(r,teleport))}
 pub fn target_valid_with_range(r:&Run,teleport:bool,x:f64,y:f64,range:f64)->bool {
     if !crate::revision50::enabled(r) || !x.is_finite() || !y.is_finite() || x.fract()!=0. || y.fract()!=0. {return false}
     if crate::dreamwalking::floor_for(r,&r.player).and_then(|f|crate::portals::cell(f,x,y)).is_none()
@@ -23,10 +26,10 @@ pub fn target_valid_with_range(r:&Run,teleport:bool,x:f64,y:f64,range:f64)->bool
     if teleport { target(r,x,y).is_some_and(|a|crate::portals::actor_chebyshev(r,&r.player,a)<=range) }
     else {let dx=x-r.player.x;let dy=y-r.player.y;dx==0. || dy==0. || dx.abs()==dy.abs()}
 }
-pub fn target_blocker_ui(r:&Run,teleport:bool,x:f64,y:f64)->Option<&'static str> {target_blocker_ui_with_range(r,teleport,x,y,8.)}
+pub fn target_blocker_ui(r:&Run,teleport:bool,x:f64,y:f64)->Option<&'static str> {target_blocker_ui_with_range(r,teleport,x,y,default_range(r,teleport))}
 pub fn target_blocker_ui_with_range(r:&Run,teleport:bool,x:f64,y:f64,range:f64)->Option<&'static str> {
     if target_valid_with_range(r,teleport,x,y,range) {None}
-    else if teleport {Some(if range==8.{"Choose another visible creature within 8 tiles."}else{"Choose another visible creature within this amulet’s range."})}
+    else if teleport {Some(if range==f64::INFINITY {"Choose another visible creature."}else if range==8.{"Choose another visible creature within 8 tiles."}else{"Choose another visible creature within this amulet’s range."})}
     else {Some("Choose a cardinal or diagonal direction for the wave.")}
 }
 fn direction(r:&Run,x:f64,y:f64)->(i32,i32) {
@@ -69,7 +72,7 @@ fn wave_cells(r:&Run,x:f64,y:f64,known_only:bool,policy:WaterStop)->Vec<usize> {
     }
     cells
 }
-pub fn preview(r:&Run,teleport:bool,x:f64,y:f64)->Vec<(usize,usize)> {preview_with_range(r,teleport,x,y,8.)}
+pub fn preview(r:&Run,teleport:bool,x:f64,y:f64)->Vec<(usize,usize)> {preview_with_range(r,teleport,x,y,default_range(r,teleport))}
 pub fn preview_with_range(r:&Run,teleport:bool,x:f64,y:f64,range:f64)->Vec<(usize,usize)> {
     if !target_valid_with_range(r,teleport,x,y,range){return vec![]}
     if teleport{return vec![(x as usize,y as usize)]}
@@ -186,7 +189,7 @@ fn flood_with_damage(r:&mut Run,x:f64,y:f64,policy:WaterStop,damage:f64)->Result
     crate::revision50_control_amulets::deepen_floods_terrain(r,&shallow);
     Ok(())
 }
-pub fn execute(r:&mut Run,teleportation:bool,x:f64,y:f64)->Result<(),EngineError> {execute_with_profile(r,teleportation,x,y,8.,20.)}
+pub fn execute(r:&mut Run,teleportation:bool,x:f64,y:f64)->Result<(),EngineError> {execute_with_profile(r,teleportation,x,y,default_range(r,teleportation),20.)}
 pub fn execute_with_profile(r:&mut Run,teleportation:bool,x:f64,y:f64,range:f64,damage:f64)->Result<(),EngineError> {
     if !target_valid_with_range(r,teleportation,x,y,range){return Err(EngineError("Invalid amulet target.".into()))}
     if teleportation {

@@ -139,6 +139,7 @@ pub fn profile(r: &Run, item: &Item) -> Option<Profile> {
             _ => {},
         }
     }
+    if crate::amulet_rules::unlimited_control(r) && matches!(item.effect.as_ref()?.as_str(),"roots"|"teleportation") {p.range=None;}
     Some(p)
 }
 pub fn display_name(r:&Run,item:&Item)->Option<String> {
@@ -177,7 +178,8 @@ pub fn details(r:&Run,item:&Item)->Option<String> {
         "blinking"=>return None,
         "beckoning"=>if crate::amulet_rules::current(r) {"Targets a visible creature at unlimited range with a clear path to you.".into()} else {format!("Targets a visible creature within {} tiles with a clear path to you.",p.range?)},
         "discord" if crate::amulet_rules::current(r)=>"Targets a visible creature at unlimited range.".into(),
-        "teleportation"=>format!("Targets a visible creature within {} tiles.",p.range?),
+        "teleportation"=>match p.range {Some(range)=>format!("Targets a visible creature within {range} tiles."),None=>"Targets a visible creature at unlimited range.".into()},
+        "roots" if crate::amulet_rules::unlimited_control(r)=>"Targets a grounded, visible creature at unlimited range. Fire, teleporting, or forced movement breaks the roots.".into(),
         _=>crate::revision50_amulet_effects::details_for_run(r,item)?.into(),
     })
 }

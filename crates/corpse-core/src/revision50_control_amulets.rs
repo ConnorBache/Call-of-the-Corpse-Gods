@@ -303,6 +303,7 @@ fn run_profile(r:&Run,kind:ControlEffect)->Profile {
         ControlEffect::Beckoning|ControlEffect::Discord=>p.range=None,
         ControlEffect::Roots=>{p.duration=Some(8.);p.periodic_damage=0.;}, _=>{},
     }}
+    if crate::amulet_rules::unlimited_control(r) && matches!(kind,ControlEffect::Roots|ControlEffect::Teleportation) {p.range=None;}
     p
 }
 pub fn target_valid(r:&Run,kind:ControlEffect,x:f64,y:f64)->bool {target_valid_with_profile(r,kind,x,y,run_profile(r,kind))}
@@ -317,7 +318,7 @@ pub fn target_valid_with_profile(r:&Run,kind:ControlEffect,x:f64,y:f64,p:Profile
     match kind {
         ControlEffect::Beckoning=>beckoning_plan(r,x,y,p.range.unwrap_or(f64::INFINITY)).is_some(),
         ControlEffect::Discord=>visible_target(r,x,y,p.range.unwrap_or(f64::INFINITY)).is_some(),
-        ControlEffect::Roots=>visible_target(r,x,y,6.).is_some_and(|a|!engine::flying_in(r,a)),
+        ControlEffect::Roots=>visible_target(r,x,y,p.range.unwrap_or(f64::INFINITY)).is_some_and(|a|!engine::flying_in(r,a)),
         ControlEffect::Obstruction=>obstruction_cells(r,x,y).is_some_and(|cells| {
             let f=crate::dreamwalking::floor_for(r,&r.player).unwrap();
             crate::vision::visible(r,x as usize,y as usize) && cells.into_iter().all(|at|can_replace_terrain(r,at)
@@ -375,7 +376,7 @@ pub fn execute_with_profile(r:&mut Run,kind:ControlEffect,x:f64,y:f64,p:Profile)
         },
         ControlEffect::Discord=>{let id=intercepted.unwrap_or_else(||visible_target(r,x,y,p.range.unwrap_or(f64::INFINITY)).unwrap().id);let duration=crate::monster_statuses::status_duration(r,engine::actor(r,id).unwrap(),p.duration.unwrap());engine::actor_mut_trusted(r,id).unwrap().conditions.insert(DISCORD.into(),duration);let a=engine::actor(r,id).unwrap();crate::events::cue(r,a,"A08","crossed-ring",crate::events::Stage::Special,&[a.into()]);},
         ControlEffect::Roots=>{
-            let id=intercepted.unwrap_or_else(||visible_target(r,x,y,6.).unwrap().id);let depth=r.depth;let source=r.player.id;let legacy_tier=tiers::enabled(r)&&!crate::amulet_rules::current(r);
+            let id=intercepted.unwrap_or_else(||visible_target(r,x,y,p.range.unwrap_or(f64::INFINITY)).unwrap().id);let depth=r.depth;let source=r.player.id;let legacy_tier=tiers::enabled(r)&&!crate::amulet_rules::current(r);
             let duration=crate::monster_statuses::status_duration(r,engine::actor(r,id).unwrap(),p.duration.unwrap());
             let a=engine::actor_mut_trusted(r,id).unwrap();
             for (key,value) in [(ROOTS,duration),(ROOT_X,a.x),(ROOT_Y,a.y),(ROOT_DEPTH,depth),(ROOT_SOURCE,source)] {a.conditions.insert(key.into(),value);}
@@ -490,7 +491,7 @@ pub fn target_blocker_ui(r:&Run,item:&Item,x:f64,y:f64)->Option<&'static str> {
     if matches!(kind,ControlEffect::Teleportation|ControlEffect::Floods) {return crate::revision50_wave_teleport::target_blocker_ui_with_range(r,kind==ControlEffect::Teleportation,x,y,p.range.unwrap_or(f64::INFINITY))}
     if kind!=ControlEffect::Obstruction {
         let range=p.range.unwrap_or(f64::INFINITY);
-        let Some(a)=visible_target(r,x,y,range) else{return Some("Choose a visible creature within this amulet's range.")};
+        let Some(a)=visible_target(r,x,y,range) else{return Some(if kind==ControlEffect::Roots && range==f64::INFINITY {"Choose a visible creature."} else {"Choose a visible creature within this amulet's range."})};
         if kind==ControlEffect::Roots&&engine::flying_in(r,a) {return Some("Roots require a grounded creature.")}
         return None
     }

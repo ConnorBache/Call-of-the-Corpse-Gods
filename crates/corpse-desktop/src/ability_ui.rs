@@ -106,10 +106,19 @@ pub const NEVER_SURRENDER_DR: &str = "Add DR equal to 1/6 your max HP only the f
 pub const BLEED_THEM_COPY: &str = "Hit an enemy to cause them to bleed for 1 HP per turn for turns equal to your damage bonus.";
 const HARDENED_BLOOD_DR: &str = "Gain 1 DR per 10 missing HP, rounded down.";
 const CLAY_OTHER_TARGETS_DESCRIPTION:&str="When activated, spend 20 energy and move one tile. Where you were standing becomes a Clay Soldier which will attack anyone else who is adjacent to it at the end of a turn with your damage and accuracy.";
-pub fn display_description<'a>(run: &Run, id: &str, original: &'a str) -> &'a str {
-    if id==corpse_core::revision50_terrain::CLAY_ARMY&&corpse_core::revision50_terrain::clay_rules_current(run){
-        return CLAY_OTHER_TARGETS_DESCRIPTION;
+const CLAY_HALF_DAMAGE_DESCRIPTION:&str="When activated, spend 20 energy and move one tile. Where you were standing becomes a Clay Soldier which will attack anyone else who is adjacent to it at the end of a turn with half your damage and your accuracy.";
+fn clay_description(run: &Run, id: &str) -> Option<&'static str> {
+    if id != corpse_core::revision50_terrain::CLAY_ARMY { return None; }
+    if corpse_core::revision50_terrain::clay_half_damage_current(run) {
+        Some(CLAY_HALF_DAMAGE_DESCRIPTION)
+    } else if corpse_core::revision50_terrain::clay_rules_current(run) {
+        Some(CLAY_OTHER_TARGETS_DESCRIPTION)
+    } else {
+        None
     }
+}
+pub fn display_description<'a>(run: &Run, id: &str, original: &'a str) -> &'a str {
+    if let Some(description) = clay_description(run, id) { return description; }
     if corpse_core::divine_combat::dr_rules_current(run) {
         match id {
             "pelian-never-surrender" => return NEVER_SURRENDER_DR,
@@ -417,8 +426,7 @@ pub fn observe_detail(r: &Run, id: &str) -> AbilityView {
         let copy = COPY.get_or_init(|| serde_json::from_str(
             include_str!("../assets/ability-right-click-copy-r52.json")
         ).expect("authored R52 ability right-click text"));
-        let updated = id==corpse_core::revision50_terrain::CLAY_ARMY&&corpse_core::revision50_terrain::clay_rules_current(r);
-        if let Some(new) = if updated {Some(CLAY_OTHER_TARGETS_DESCRIPTION)} else {copy.get(id).map(String::as_str)} {
+        if let Some(new) = clay_description(r, id).or_else(||copy.get(id).map(String::as_str)) {
             let notice = row.description.rsplit_once("\nUnavailable: ").map(|(_, notice)| notice);
             row.description = if let Some(notice) = notice {
                 format!("{new}\nUnavailable: {notice}")
@@ -1811,6 +1819,17 @@ fn short_ability_names_fit_in_the_hud_without_changing_canonical_identity() {
         r.clay_displace_from=0usize.into();
         r.player.abilities.push(corpse_core::revision50_terrain::CLAY_ARMY.into());
         assert_eq!(observe_detail(&r,corpse_core::revision50_terrain::CLAY_ARMY).description,CLAY_OTHER_TARGETS_DESCRIPTION);
+    }
+    #[test] fn clay_half_damage_copy_matches_level_up_and_right_click() {
+        let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        r.simulation_revision=52.0.into();
+        r.clay_displace_from=0usize.into();
+        r.clay_half_damage_from=0usize.into();
+        let id=corpse_core::revision50_terrain::CLAY_ARMY;
+        r.player.abilities.push(id.into());
+        let description=display_description(&r,id,"legacy");
+        assert_eq!(description, observe_detail(&r,id).description);
+        assert!(description.ends_with("with half your damage and your accuracy."));
     }
     #[test] fn clay_and_tinker_keep_rules_without_repeated_tutorial() {
         let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();

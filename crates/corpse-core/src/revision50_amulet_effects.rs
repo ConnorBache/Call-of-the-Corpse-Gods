@@ -470,6 +470,11 @@ pub fn aim_preview(r:&Run,item:&Item,x:f64,y:f64)->AimPreview {
     let Some(kind)=effect(item) else {
         out.area=crate::revision50_control_amulets::preview(r,item,x,y);
         let control=crate::revision50_control_amulets::effect(item);
+        use crate::revision50_control_amulets::ControlEffect;
+        if crate::amulet_rules::unlimited_control(r) && out.area.is_empty()
+            && matches!(control, Some(ControlEffect::Teleportation | ControlEffect::Roots)) {
+            return out;
+        }
         if r.simulation_revision.value_or(29.)>=52. && control.is_some_and(|k|k!=crate::revision50_control_amulets::ControlEffect::Floods) {
             // Reuse the bounded, knowledge-only non-piercing ray geometry.
             // The synthetic item is solely a geometry selector, not an activation.
@@ -914,6 +919,44 @@ mod tests {
     }
 
     fn r52_room()->Run {let mut r=aimed_room();r.simulation_revision=52.0.into();r}
+    #[test] fn unlimited_control_targets_preview_and_cast_beyond_legacy_range() {
+        use crate::amulet_rules::{apply_unlimited_control_replay_policy, valid_unlimited_control};
+        use crate::revision52_amulet_tiers::{details, profile};
+        for (effect,cap) in [("roots",6.),("teleportation",8.)] {
+            let mut r=r52_room();
+            enemy(&mut r,20.,23.,10.);
+            let mut item=Item{id:1.,kind:"amulet".into(),name:effect.to_string().into(),effect:effect.to_string().into(),
+                equipped:"amulet".to_string().into(),..Default::default()};
+            crate::revision50_amulets::initialize_item_for_revision(&mut item,52.).unwrap();
+            r.inventory.push(item);
+            let c=Command::UseAt{id:1.,x:23.,y:10.};
+            let boundary=2usize.into();
+            assert!(valid_unlimited_control(&boundary,52.,2));
+            assert!(!valid_unlimited_control(&boundary,52.,1));
+            apply_unlimited_control_replay_policy(&mut r,&boundary,0);
+            assert_eq!(profile(&r,&r.inventory[0]).unwrap().range,Some(cap));
+            assert!(admission(&r,&c).unwrap().is_err());
+            apply_unlimited_control_replay_policy(&mut r,&boundary,2);
+            assert_eq!(profile(&r,&r.inventory[0]).unwrap().range,None);
+            assert!(details(&r,&r.inventory[0]).unwrap().contains("unlimited range"));
+            assert!(admission(&r,&c).unwrap().is_ok());
+            assert_eq!(target_blocker_ui(&r,&r.inventory[0],23.,10.),None);
+            let preview=aim_preview(&r,&r.inventory[0],23.,10.);
+            assert_eq!(preview.area,vec![(23,10)]);
+            if effect=="roots" {
+                let mut flying=r.clone();
+                engine::actor_mut_trusted(&mut flying,20.).unwrap().conditions.insert("flying".into(),10.);
+                assert_eq!(target_blocker_ui(&flying,&flying.inventory[0],23.,10.),Some("Roots require a grounded creature."));
+                assert!(admission(&flying,&c).unwrap().is_err());
+                assert!(aim_preview(&flying,&flying.inventory[0],23.,10.).area.is_empty());
+            }
+            assert_eq!(preview.delivery.last(),Some(&(23,10)));
+            cast(&mut r,1.,23.,10.);
+            let a=engine::actor(&r,20.).unwrap();
+            if effect=="roots" {assert!(engine::condition(a,"r50Roots")>0.);}
+            else {assert_ne!((a.x,a.y),(23.,10.));}
+        }
+    }
     #[test] fn r52_iceblast_uses_first_creature_and_actual_animation_area() {
         let mut r=r52_room();add(&mut r,Effect::Iceblast,1.);enemy(&mut r,20.,14.,10.);enemy(&mut r,21.,18.,10.);
         let before=r.clone();let p=aim_preview(&r,&r.inventory[0],18.,10.);

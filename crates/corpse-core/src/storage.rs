@@ -203,6 +203,9 @@ pub fn validate(run: &Run) -> Result<()> {
     if !crate::ally_chronicle::valid(&run.ally_chronicle_from,run.simulation_revision.value_or(29.),run.replay.len()) {
         return Err(StorageError("Invalid ally Chronicle replay boundary".into()));
     }
+    if !crate::amulet_rules::valid_unlimited_control(&run.unlimited_control_amulets_from,run.simulation_revision.value_or(29.),run.replay.len()) {
+        return Err(StorageError("Invalid unlimited control amulets replay boundary".into()));
+    }
     if !run.vision_birthers_from.is_missing()
         && !(run.simulation_revision.value_or(29.) >= 52.
             && matches!(run.vision_birthers_from, crate::Field::Value(n) if n <= run.replay.len()))

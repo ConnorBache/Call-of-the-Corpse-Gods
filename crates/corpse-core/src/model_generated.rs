@@ -1955,7 +1955,11 @@ pub struct Run {
     #[serde(default, skip_serializing_if = "Field::is_missing")]
     pub clay_displace_from: Field<usize>,
     #[serde(default, skip_serializing_if = "Field::is_missing")]
+    pub clay_half_damage_from: Field<usize>,
+    #[serde(default, skip_serializing_if = "Field::is_missing")]
     pub ally_chronicle_from: Field<usize>,
+    #[serde(default, skip_serializing_if = "Field::is_missing")]
+    pub unlimited_control_amulets_from: Field<usize>,
     #[serde(rename = "futureFloor", default, skip_serializing_if = "Option::is_none")]
     pub future_floor: Option<crate::future_floor::State>,
     #[serde(rename = "metrics")]
