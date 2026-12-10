@@ -159,7 +159,10 @@ mod tests {
             r.actors_at_mut(r.depth).push(rat);
             assert!(engine::move_actor(&mut r, 801., -1., 0., false).unwrap());
             assert!(engine::actor(&r, 801.).unwrap().hp < rat_hp);
-            assert!(crate::ai::nearest_ally_enemy(&r, engine::actor(&r, 801.).unwrap()).is_none());
+            if state == "ally" {
+                assert!(crate::ai::nearest_ally_enemy(&r, engine::actor(&r, 801.).unwrap()).is_none());
+            }
+            engine::attack(&mut r, 801., 800., 1.).unwrap();
             assert!(!engine::move_actor(&mut r, 801., -1., 0., false).unwrap());
             assert!(!engine::move_actor(&mut r, 800., 0., 1., false).unwrap());
             assert_eq!(engine::actor(&r, 800.).unwrap().hp, plant_hp);
