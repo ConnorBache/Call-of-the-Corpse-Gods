@@ -208,6 +208,7 @@ impl Snapshot {
         restored.ember_rules_from = run.ember_rules_from.clone();
         restored.steam_rules_from = run.steam_rules_from.clone();
         restored.future_floor_rules_from = run.future_floor_rules_from.clone();
+        restored.future_floor_retains_policy_from = run.future_floor_retains_policy_from.clone();
         restored.future_floor = run.future_floor.clone();
         crate::revision52_reserves::normalize_run(&mut restored).map_err(StorageError)?;
         crate::revision50::settle_current_duels(&mut restored);
@@ -663,6 +664,7 @@ pub fn remember_future(run: &mut Run, history: &History) -> Result<()> {
     copy.ember_rules_from = Field::Missing;
     copy.steam_rules_from = Field::Missing;
     copy.future_floor_rules_from = Field::Missing;
+    copy.future_floor_retains_policy_from = Field::Missing;
     copy.future_floor = None;
     run.future = Some(storage::serialize(&copy)?.into());
     Ok(())
@@ -739,6 +741,7 @@ fn commit_future41(run:&mut Run, history:&mut History, mut restored:Run, next_hi
     restored.ember_rules_from=run.ember_rules_from.clone();
     restored.steam_rules_from=run.steam_rules_from.clone();
     restored.future_floor_rules_from=run.future_floor_rules_from.clone();
+    restored.future_floor_retains_policy_from = run.future_floor_retains_policy_from.clone();
     restored.future_floor=run.future_floor.clone();
     restored.run_id=run.run_id.clone();restored.future=None;
     *history=next_history;*run=restored;retain_costs(run,ledger);crate::health_dirty::invalidate(run);
@@ -808,6 +811,7 @@ pub fn restore_future(run: &mut Run, history: &mut History) -> Result<bool> {
         restored.ember_rules_from = run.ember_rules_from.clone();
         restored.steam_rules_from = run.steam_rules_from.clone();
         restored.future_floor_rules_from = run.future_floor_rules_from.clone();
+        restored.future_floor_retains_policy_from = run.future_floor_retains_policy_from.clone();
         restored.future_floor = run.future_floor.clone();
     restored.run_id = run.run_id.clone();
     restored.future = None;

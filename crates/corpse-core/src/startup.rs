@@ -695,6 +695,7 @@ pub(crate) fn new_run_shell_revision_policy(seed: &str, mode: &str, dev: bool, r
         river_on_stone_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
         ichor_fire_rules_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
         future_floor_rules_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
+        future_floor_retains_policy_from: crate::Field::Missing,
         future_floor: None,
         firebolt_travel_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
         composite_bow_generated: if revision >= 51. { false.into() } else { crate::Field::Missing },

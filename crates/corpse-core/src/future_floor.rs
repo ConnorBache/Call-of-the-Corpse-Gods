@@ -25,14 +25,21 @@ pub fn active(r:&Run)->bool {enabled(r) && r.player.abilities.iter().any(|a|a==I
 pub fn available(r:&Run)->bool {active(r) && r.future_floor.as_ref().is_some_and(|s|s.depth==r.depth && s.anchor.is_some())}
 pub fn validate(r:&Run)->Result<(),String>{
     if !r.future_floor_rules_from.is_missing() && (r.simulation_revision.value_or(29.)<52. || r.future_floor_rules_from.as_ref().is_some_and(|&n|n>r.replay.len())) {return Err("Invalid floor Future rules command boundary".into());}
+    if r.future_floor_retains_policy_from.as_ref().is_some_and(|&n| r.simulation_revision.value_or(29.) < 52. || n > r.replay.len()) {
+        return Err("Invalid floor Future policy-retention command boundary".into());
+    }
     if let Some(s)=&r.future_floor {if !s.depth.is_finite() || s.depth<1. || s.depth.fract()!=0. || s.used_floors.iter().any(|d|!d.is_finite()||*d<1.||d.fract()!=0.) {return Err("Invalid floor Future state".into());}}
     Ok(())
 }
-pub fn admit_current(r:&mut Run)->Result<(),String>{validate(r)?;if r.simulation_revision.value_or(29.)>=52. && r.future_floor_rules_from.is_missing(){r.future_floor_rules_from=r.replay.len().into();}Ok(())}
+pub fn admit_current(r:&mut Run)->Result<(),String>{validate(r)?;if r.simulation_revision.value_or(29.)>=52. && r.future_floor_rules_from.is_missing(){r.future_floor_rules_from=r.replay.len().into();}if r.simulation_revision.value_or(29.)>=52. && r.future_floor_retains_policy_from.is_missing(){r.future_floor_retains_policy_from=r.replay.len().into();}Ok(())}
 pub fn apply_replay_policy(r:&mut Run,from:&Field<usize>,cursor:usize){
     if r.simulation_revision.value_or(29.)<52. {return;}
     if from.as_ref()==Some(&cursor){r.future_floor_rules_from=cursor.into();}
     else if cursor==0 {r.future_floor_rules_from=Field::Null;r.future_floor=None;}
+}
+pub(crate) fn apply_retention_policy(r: &mut Run, from: &Field<usize>, cursor: usize) {
+    if from.as_ref() == Some(&cursor) { r.future_floor_retains_policy_from = cursor.into(); }
+    else if cursor == 0 { r.future_floor_retains_policy_from = Field::Missing; }
 }
 /// Validate imported checkpoint bytes once at engine admission, not every turn.
 pub fn validate_anchor(r:&Run)->Result<(),String>{
@@ -150,6 +157,16 @@ pub fn restore(r:&mut Run)->Result<bool,String>{
     next.flood_ichor_from = r.flood_ichor_from.clone();
     next.bombardier_retaliation_from = r.bombardier_retaliation_from.clone();
     next.future_floor_rules_from=r.future_floor_rules_from.clone();
+    next.future_floor_retains_policy_from = r.future_floor_retains_policy_from.clone();
+    // Keep historical playback's original restore semantics before migration.
+    if r.future_floor_retains_policy_from.as_ref().is_some() {
+        next.whole_heart_energy_from = r.whole_heart_energy_from.clone();
+        next.vent_dispersion_from = r.vent_dispersion_from.clone();
+        next.vent_depth_pacing_from = r.vent_depth_pacing_from.clone();
+        next.collapse_landing_and_teeth_from = r.collapse_landing_and_teeth_from.clone();
+        next.vision_birthers_from = r.vision_birthers_from.clone();
+        next.soul_stone_overflow_from = r.soul_stone_overflow_from.clone();
+    }
     next.run_id=r.run_id.clone();
     crate::corpse_placement::separate_overlaps(&mut next)?;
     next.actors.adopt_epoch_from(&r.actors);

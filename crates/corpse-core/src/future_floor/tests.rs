@@ -39,3 +39,45 @@ fn floor_future_rewinds_world_without_rewinding_ember_steam_or_ichor_fire_rules(
         assert!(used(&e.run, 1.));
     }
 }
+
+#[test]
+fn floor_rewind_keeps_live_rule_boundaries_on_manual_and_death_restore() {
+    for lethal in [false, true] {
+        let r = room();
+        let mut e = Engine::new(r).unwrap();
+        e.dispatch(&Command::Wait).unwrap();
+        let from = Field::Value(1);
+        e.run.whole_heart_energy_from = from.clone();
+        e.run.vent_dispersion_from = from.clone();
+        e.run.vent_depth_pacing_from = from.clone();
+        e.run.collapse_landing_and_teeth_from = from.clone();
+        e.run.vision_birthers_from = from.clone();
+        e.run.soul_stone_overflow_from = from.clone();
+        if lethal {
+            e.run.player.hp = 1.;
+            e.run.player.conditions.insert("poisoned".into(), 5.);
+            e.dispatch(&Command::Wait).unwrap();
+        } else {
+            e.dispatch(&activate()).unwrap();
+        }
+        assert!(used(&e.run, 1.));
+        assert_eq!(e.run.player.hp, 100.);
+        assert_eq!(e.run.whole_heart_energy_from, from, "whole_heart_energy_from");
+        assert_eq!(e.run.vent_dispersion_from, from, "vent_dispersion_from");
+        assert_eq!(e.run.vent_depth_pacing_from, from, "vent_depth_pacing_from");
+        assert_eq!(e.run.collapse_landing_and_teeth_from, from, "collapse_landing_and_teeth_from");
+        assert_eq!(e.run.vision_birthers_from, from, "vision_birthers_from");
+        assert_eq!(e.run.soul_stone_overflow_from, from, "soul_stone_overflow_from");
+        assert_eq!(e.run.future_floor_retains_policy_from, Field::Value(0));
+    }
+}
+
+#[test]
+fn floor_rewind_policy_retention_is_versioned_for_historical_playback() {
+    let mut e = Engine::new(room()).unwrap();
+    e.run.whole_heart_energy_from = Field::Value(0);
+    apply_retention_policy(&mut e.run, &Field::Missing, 0);
+    e.dispatch(&activate()).unwrap();
+    assert!(e.run.whole_heart_energy_from.is_missing());
+    assert!(used(&e.run, 1.));
+}
