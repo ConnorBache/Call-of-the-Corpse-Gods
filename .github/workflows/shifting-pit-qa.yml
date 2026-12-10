@@ -10,5 +10,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --locked -p corpse-core --lib shifting_pit -- --nocapture
-      - run: cargo test --locked -p corpse-core --lib rooms_first:: -- --nocapture
+      - run: |
+          cargo test --locked -p corpse-core --lib shifting_pit -- --nocapture
+          cargo test --locked -p corpse-core --lib 'rooms_first::' -- --nocapture
