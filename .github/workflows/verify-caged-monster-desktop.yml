@@ -1,0 +1,24 @@
+name: Verify Caged Monster Desktop
+on:
+  push:
+    branches: [qa/r52-caged-monster-desktop-20261210]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    env:
+      RUST_MIN_STACK: "33554432"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 97647d41996efdea5b1579d4d528f35ccdeffbbc
+          persist-credentials: false
+      - name: Verify exact code and native player bump
+        run: |
+          test "$(git write-tree)" = "b8e404e3450892bf23c80ea9d5476cdccdc50821"
+          cargo test --locked -p corpse-core --lib caged_monster -- --nocapture
+      - name: Check desktop code and tests
+        run: cargo check --locked -p corpse-desktop --tests
