@@ -99,7 +99,7 @@ struct Plan {
 
 fn planner(r: &Run, depth: u32, history: Option<&History>) -> Result<Value, String> {
     if r.rooms_first_native_birth.value_or(false) {
-        return native::generate_with_population_check_and_puddles(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false), r.rooms_first_waterfall_slots_birth.value_or(false), r.rooms_first_plant_groves_birth.value_or(false), r.rooms_first_blizzard_birth.value_or(false),r.rooms_first_shifting_pits_birth.value_or(false),r.rooms_first_puddles_birth.value_or(false),|_|Ok(true));
+        return native::generate_with_population_check_and_puddles(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false), r.rooms_first_waterfall_slots_birth.value_or(false), r.rooms_first_plant_groves_birth.value_or(false), r.rooms_first_blizzard_birth.value_or(false),r.rooms_first_shifting_pits_birth.value_or(false),r.rooms_first_puddles_birth.value_or(false),r.rooms_first_outposts_birth.value_or(false),|_|Ok(true));
     }
 
     let location = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -379,7 +379,7 @@ fn populate_borge(draft:&Run,depth:u32)->Result<(Run,Floor),String>{
     native::generate_with_population_check_and_puddles(&draft.seed,depth,
         draft.floors.last().and_then(|f|f.rooms_first_history.as_ref()),&crate::rooms_population::extras(draft,depth),
         crate::finale::landing_and_teeth_current(draft),draft.rooms_first_everdark_birth.value_or(false),
-        true,draft.rooms_first_plant_groves_birth.value_or(false),draft.rooms_first_blizzard_birth.value_or(false),draft.rooms_first_shifting_pits_birth.value_or(false),draft.rooms_first_puddles_birth.value_or(false),|payload|{
+        true,draft.rooms_first_plant_groves_birth.value_or(false),draft.rooms_first_blizzard_birth.value_or(false),draft.rooms_first_shifting_pits_birth.value_or(false),draft.rooms_first_puddles_birth.value_or(false),draft.rooms_first_outposts_birth.value_or(false),|payload|{
             let mut floor=floor_from_payload(draft,depth,payload)?;
             let mut trial=draft.clone();
             match crate::rooms_population::install_classified(&mut trial,&mut floor,payload) {
@@ -575,4 +575,30 @@ fn puddle_eel_reaches_the_native_run_as_a_submerged_actor() {
         }
     }
     panic!("native campaign seeds did not yield a scripted puddle eel");
+}
+
+#[test]
+fn outpost_reaches_native_run_with_exact_guards_and_unique_crystal() {
+    for i in 0..32 {
+        let Ok(r)=crate::startup::create_avatar_run_rooms_first_native(&format!("outpost-start-{i}")) else {continue};
+        let guards:Vec<_>=r.actors_at(r.depth).iter().filter(|a|crate::outpost::guards(&r,a)).collect();
+        if guards.is_empty(){continue;}
+        let mut counts=std::collections::BTreeMap::<i64,(usize,usize)>::new();
+        for a in guards {
+            let site=crate::engine::condition(a,crate::outpost::ROOM) as i64;
+            let entry=counts.entry(site).or_default();
+            match a.creature_kind.as_ref().map(String::as_str) {
+                Some("hemogoblin")=>entry.0+=1,
+                Some("hemogoblin-bloodmancer")=>entry.1+=1,
+                other=>panic!("Unexpected outpost guard {other:?}"),
+            }
+        }
+        assert!(counts.values().all(|&n|n==(4,1)));
+        let crystals=r.ground.get(&r.depth.to_string()).unwrap().iter().filter(|g|
+            g.item.effect.as_ref().is_some_and(|e|e==crate::outpost::CRYSTAL));
+        assert_eq!(crystals.count(),counts.len());
+        assert!(crate::replay::ReplayRecord::from_run(&r).rooms_first_outposts_birth.value_or(false));
+        return;
+    }
+    panic!("No outpost among 32 fresh native seeds");
 }

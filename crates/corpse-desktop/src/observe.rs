@@ -930,6 +930,8 @@ fn observe_palette(run: &Run, profile: &crate::appearance_profile::Profile, fles
                         "In mind".into()
                     } else if corpse_core::dreamwalking::is_body(a) {
                         "Sleeping".into()
+                    } else if direct && !corpse_core::outpost::may_chase(run,a) {
+                        "Guarding".into()
                     } else if direct {
                         a.state.clone()
                     } else {

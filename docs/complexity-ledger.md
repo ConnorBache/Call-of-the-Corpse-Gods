@@ -3068,3 +3068,7 @@ seeded coin flip may create one existing Eel per chosen puddle, adding a
 single cell to the existing feature-actor reservations and population
 serialization. The policy adds one saved birth flag but no runtime scan,
 timer, or random draw.
+
+### Hemogoblin Outposts
+
+Outposts compete as one ordinary room feature. The post-lake dry connected-space scan is bounded by the floor grid and room count; each successful encounter samples 5D distinct guard cells and one crystal cell at depth D, without replacement. A room that cannot hold the full count is ineligible. The floor stores each footprint once. A holding guard builds an occupancy set in O(A log A) for A actors on the floor, then searches at most R room cells with O(R log R) ordered-set work plus bounded local movement/hazard checks. This runs only for outpost guards and only when resolving their actions. A guard returning after pursuit uses the existing world pathfinder. Runtime estimates are unmeasured.

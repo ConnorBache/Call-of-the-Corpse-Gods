@@ -1288,6 +1288,8 @@ pub struct Floor {
         skip_serializing_if = "Field::is_missing"
     )]
     pub sphinx_room: Field<FloorSphinxRoom>,
+    #[serde(rename="outpostRooms", default, skip_serializing_if="Field::is_missing")]
+    pub outpost_rooms: Field<std::collections::BTreeMap<usize, crate::outpost::GuardRoom>>,
     #[serde(rename = "width", default, skip_serializing_if = "Field::is_missing")]
     pub width: Field<f64>,
     #[serde(rename = "height", default, skip_serializing_if = "Field::is_missing")]
@@ -1872,6 +1874,8 @@ pub struct Run {
     pub rooms_first_shifting_pits_birth: Field<bool>,
     #[serde(rename = "roomsFirstPuddlesBirth", default, skip_serializing_if = "Field::is_missing")]
     pub rooms_first_puddles_birth: Field<bool>,
+    #[serde(rename = "roomsFirstOutpostsBirth", default, skip_serializing_if = "Field::is_missing")]
+    pub rooms_first_outposts_birth: Field<bool>,
     #[serde(rename = "normalAlliesBirth", default, skip_serializing_if = "Field::is_missing")]
     pub normal_allies_birth: Field<bool>,
     #[serde(rename = "apollyonRouteBirth", default, skip_serializing_if = "Field::is_missing")]

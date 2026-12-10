@@ -25,6 +25,7 @@ pub fn supported(effect: &str) -> bool {
         effect,
         "healing"
             | "energy"
+            | crate::outpost::CRYSTAL
             | "Veridian Sap"
             | "incineration"
             | "caustic gas"
@@ -99,9 +100,9 @@ pub fn apply(r: &mut Run, index: usize, x: f64, y: f64, thrown: bool) -> Result<
                 a.hp = (a.hp + 50.0 * strength).min(a.max_hp);
             }
         }
-        "energy" => {
+        "energy" | crate::outpost::CRYSTAL => {
             if let Some(id) = pool {
-                let gain=50.*strength;
+                let gain=if effect == crate::outpost::CRYSTAL {150.} else {50.*strength};
                 let cap=combat::effective_stats(r,actor(r,id).unwrap()).max_energy;
                 let reserved=crate::soul_stone::replenish_overflow(r,id,gain,energy_before,cap);
                 // The same excess cannot also go into Boundless Hunger's over-cap bar.
@@ -237,7 +238,7 @@ pub fn apply(r: &mut Run, index: usize, x: f64, y: f64, thrown: bool) -> Result<
         r,
         format!(
             "You {} {item_label}.",
-            if thrown { "throw" } else { "drink" }
+            if thrown { "throw" } else if effect==crate::outpost::CRYSTAL { "crush the" } else { "drink" }
         ),
         "player",
     );

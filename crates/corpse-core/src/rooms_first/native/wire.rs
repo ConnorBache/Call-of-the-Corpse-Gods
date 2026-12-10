@@ -171,16 +171,18 @@ pub(super) fn prepare_with_terrain_options(seed:&str,terrain_seed:&str,depth:u32
     prepare_with_shifting(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,false)
 }
 pub(super) fn prepare_with_shifting(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool)->Option<Prepared>{
-    prepare_with_puddles(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false)
+    prepare_with_puddles(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false)
 }
-pub(super) fn prepare_with_puddles(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool)->Option<Prepared>{
+pub(super) fn prepare_with_puddles(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool)->Option<Prepared>{
     let mut primary=None;
-    let (stairs,_inner_attempt)=stairs::generate_with_puddles(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,|s|match objectives::primary(s){
+    let (stairs,_inner_attempt)=stairs::generate_with_puddles(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,|s|match objectives::primary(s){
         Ok(obj)=>{primary=obj;true}
         Err(())=>false,
     })?;
     let objective=objectives::finalize(&stairs,primary).ok()?;
     let mut occupied:Cells=objective.iter().flat_map(|o|[Some(o.at),o.effigy]).flatten().collect();
+    if stairs.terrain().features.iter().filter(|f|f.kind==super::features::OUTPOST).any(|f| occupied.contains(&f.anchor)||f.garrison.iter().any(|(p,_)|occupied.contains(p))){return None;}
+    occupied.extend(stairs.terrain().features.iter().filter(|f|f.kind==super::features::OUTPOST).map(|f|f.anchor));
     let (sphinx,sphinx_first_depth)=objectives::sphinx(&stairs,seed,first,&occupied);
     if let Some(z)=&sphinx {occupied.extend([z.door,z.ring_at]);}
     let (waterfalls,waterfall_rooms)=if everdark{waterfalls::plan(&stairs,&occupied,waterfall_slots)}else{Default::default()};
@@ -236,11 +238,18 @@ pub(super) fn express(pre:&Prepared,outer_attempt:usize,extras:&[Value],mut mobs
     }
     let mut feature_actors:Vec<_>=m.actors.iter().collect();
     feature_actors.sort_by_key(|&(&p,_)|pos(p));
-    mobs.extend(feature_actors.into_iter().map(|(&at,species)|mob(species,at,None,None,true,if *species==super::features::PLANT_KIND{0}else{blessing(species)})));
+    let guard_rooms:BTreeMap<_,_>=m.features.iter().filter(|f|f.kind==super::features::OUTPOST)
+        .flat_map(|f|f.garrison.iter().map(move |&(at,_)|(at,f.rooms[0]))).collect();
+    mobs.extend(feature_actors.into_iter().map(|(&at,species)|{
+        let mut value=mob(species,at,None,None,true,if *species==super::features::PLANT_KIND{0}else{blessing(species)});
+        if let Some(&room)=guard_rooms.get(&at) {value["guard_room"]=json!(room);}
+        value
+    }));
     if let Some(o)=pre.objective.as_ref().filter(|o|o.kind=="flesh-administrator"){
         mobs.push(mob(o.kind,o.at,None,None,true,blessing(o.kind)));
     }
     let mut loot=pre.draws.iter().map(|draw|loot_item(draw,extras)).collect::<Option<Vec<_>>>()?;
+    loot.extend(m.features.iter().filter(|f|f.kind==super::features::OUTPOST).map(|f|json!({"kind":"potion","id":crate::outpost::CRYSTAL,"at":f.anchor})));
     if let Some(s)=&pre.sphinx{
         mobs.push(mob("sphinx",s.door,None,None,true,blessing("sphinx")));
         loot.push(json!({"kind":"ring","id":stat_id(s.ring_stat)?,"tier":s.ring_tier,"at":s.ring_at}));

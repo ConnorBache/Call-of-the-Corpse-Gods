@@ -28,6 +28,8 @@ struct Mob {
     species: String,
     at: [usize; 2],
     pack_instance: Option<usize>,
+    #[serde(default)]
+    guard_room: Option<usize>,
     scripted: bool,
     blessings: u32,
 }
@@ -104,6 +106,7 @@ fn assign_id(r: &mut Run) -> f64 {
 
 fn item(loot: &Loot, id: f64, revision: f64) -> Result<Item, String> {
     match loot.kind.as_str() {
+        "potion" if loot.id == crate::outpost::CRYSTAL => Ok(crate::outpost::crystal(id)),
         "potion" => {
             let effect = match loot.id.as_str() {
                 "caustic-gas" => "caustic gas",
@@ -290,6 +293,7 @@ pub(crate) fn install_classified(r: &mut Run, f: &mut Floor, payload: &Value) ->
     let mut blocked = HashSet::new();
     let mut actor_kinds = Vec::with_capacity(actors.capacity());
     let mut packs = BTreeMap::<usize,(Vec<f64>,Vec<String>)>::new();
+    let mut outpost_rooms = BTreeMap::new();
     for m in mobs {
         let at = cell(f,m.at)?;
         if !blocked.insert(at) || matches!(f.tiles[at].as_str(), "up"|"down"|"wall"|"tree"|"pit") {
@@ -301,6 +305,15 @@ pub(crate) fn install_classified(r: &mut Run, f: &mut Floor, payload: &Value) ->
         } else {
             crate::population::create_population_actor_revision(&mut r.next_id,f,&m.species,at,false,&mut rng,revision)?
         };
+        if let Some(room) = m.guard_room {
+            if !outpost_rooms.contains_key(&room) {
+                let room_cells=rooms.get(room).ok_or("Invalid outpost room index")?.cells.iter()
+                    .map(|&p|cell(f,p)).collect::<Result<Vec<_>,String>>()?;
+                outpost_rooms.insert(room,crate::outpost::GuardRoom::new(f,room_cells));
+            }
+            a.conditions.insert(crate::outpost::ROOM.into(), f.depth*10000.0+(room+1) as f64);
+            a.state="wandering".into();
+        }
         if let Some(reward) = species_blessings(&m.species) {
             if reward != m.blessings { return Err(format!("Incorrect rooms-first heart payout for {}",m.species).into()); }
             a.conditions.insert(REWARD.into(),f64::from(reward));
@@ -321,6 +334,7 @@ pub(crate) fn install_classified(r: &mut Run, f: &mut Floor, payload: &Value) ->
         actor_kinds.push(m.species);
         actors.push(a);
     }
+    if !outpost_rooms.is_empty(){f.outpost_rooms=outpost_rooms.into();}
     for p in loot {
         let at = cell(f,p.at)?;
         if !blocked.insert(at) || !matches!(f.tiles[at].as_str(),"floor"|"grass"|"shallow-water") {

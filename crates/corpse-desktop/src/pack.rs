@@ -2254,6 +2254,7 @@ fn supply_note(run:&Run,item:&Item)->String {
         "magick" if corpse_core::loot_redesign::current(run)=>"Raises an amulet of your choice by one tier.",
         "healing"=>return format!("Contains liquid which heals {amount} HP."),
         "energy"=>return format!("Contains liquid which restores {amount} energy."),
+        corpse_core::outpost::CRYSTAL=>corpse_core::outpost::DESCRIPTION,
         "incineration"=>"Bursts into flames upon opening.",
         "caustic gas"=>"Contains condensed caustic gas.",
         "paralysis"=>"Contains condensed paralysis gas.",

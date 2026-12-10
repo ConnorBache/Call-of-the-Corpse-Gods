@@ -759,6 +759,7 @@ fn travel_inner(r: &mut Run, next: f64, falling: bool, vertical: bool, voluntary
         .collect();
     for id in ids {
         let a = engine::actor(r, id).unwrap().clone();
+        if crate::outpost::guards(r,&a) {continue;}
         // The R52 flying cohort above owns its stricter target/awareness gate
         // and exact landing. Keep legacy/nonflying chase enrollment unchanged.
         if flying_chasm_exit && flying(r,&a) { continue; }

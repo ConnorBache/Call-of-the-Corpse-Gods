@@ -376,6 +376,8 @@ fn validate_supported_for(r: &Run, pending_falls: &[f64]) -> Result<(), EngineEr
                     FIRST_SIGHT_TICK,
                     "monsterRecoverySleep",
                     "monsterAllyRest",
+                    crate::outpost::ROOM,
+                    crate::outpost::ENGAGED,
                     "bestiaryTraitsInitialized",
                     "paleTraitsInitialized",
                     "paleTraitsInitialized",
@@ -1807,6 +1809,7 @@ pub(crate) fn fast_followup(r: &mut Run, id: f64, before: &Actor, cache: &mut Pa
                 && crate::dreamwalking::same_plane(r,&a,b)
                 && a.last_seen.as_ref().is_some_and(|p|p.x==b.x && p.y==b.y)
         }).cloned() };
+    if crate::outpost::hold(r,&a,quarry.as_ref(),true)? {return Ok(());}
     // Committed charge owns its direction, including an attack after the first
     // successful step. Other specialist AI gets movement only on this follow-up.
     let charge = a.abilities.iter().any(|s|s=="enemy:beast:minotaur");
@@ -2062,6 +2065,8 @@ fn actor_action_inner(r: &mut Run, id: f64, bonus: bool, paralyzed: &[f64], cach
         if resting {
             return Ok(());
         }
+        if (bonus || !slow_rest(r,&a)) && crate::outpost::hold(r,&a,detected_target.as_ref(),bonus)? {return Ok(());}
+        if crate::outpost::guards(r,&a) && !crate::outpost::may_chase(r,&a) {return Ok(());}
         if crate::creature_feeding::take_turn(r, id, !slow_rest(r, &a), bonus)? {
             return Ok(());
         }
@@ -2185,7 +2190,7 @@ pub(crate) fn offscreen_haste_actions(r:&mut Run)->Result<(),EngineError> {
     let mut cache=PathCache::new();
     for id in ai::phase_order(r.actors_at(r.depth),true) {
         let Some(before)=actor(r,id).cloned() else {continue};
-        if before.dead.value_or(false) || before.hp<=0. || ai::sleeping(&before)
+        if crate::outpost::guards(r,&before) || before.dead.value_or(false) || before.hp<=0. || ai::sleeping(&before)
             || crate::dreamwalking::inert(r,&before) || crate::half_here::is_clone(&before)
             || condition(&before,"paralyzed")>0. || crate::ichor::stranded(r,&before)
             || !ai::is_hasted_in(r,&before)
@@ -4595,6 +4600,15 @@ fn choose_commitment(r: &mut Run, id: f64) -> Result<(), EngineError> {
     Ok(())
 }
 
+pub(crate) fn ai_outpost_attack(r:&mut Run,a:&Actor,b:&Actor,bonus:bool)->Result<bool,EngineError>{
+    if !bonus && ai::enemy_action(r,a.id,b.id)? {return Ok(true);}
+    if crate::portals::actor_distance(r,a,b)>std::f64::consts::SQRT_2 {return Ok(false);}
+    if !first_sight_bump_blocked(r,a,b.id)
+        && !crate::monster_statuses::try_hemophilia_episode(r,a.id).map_err(EngineError)?{
+        attack(r,a.id,b.id,1.)?;
+    }
+    Ok(true)
+}
 pub fn enemy_spend(r: &mut Run, id: f64, cost: f64) -> bool {
     let id = crate::half_here::owner_id(r, actor(r, id).unwrap());
     let a = actor(r, id).unwrap().clone();

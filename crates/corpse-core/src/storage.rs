@@ -152,6 +152,9 @@ pub fn validate(run: &Run) -> Result<()> {
         {
             return Err(invalid("Missing floor actor/ground block"));
         }
+        if f.outpost_rooms.as_ref().is_some_and(|rooms|rooms.iter().any(|(&id,room)|id>=9999||!room.valid(f))){
+            return Err(invalid("Invalid outpost room metadata"));
+        }
         if !crate::pocket_biomes::validate(f) { return Err(invalid("Invalid pocket biome metadata")); }
         if f.tiles.iter().any(|t| !TILES.contains(&t.as_str())) {
             return Err(invalid("Unknown terrain"));
@@ -262,6 +265,9 @@ pub fn validate(run: &Run) -> Result<()> {
     if !run.rooms_first_plant_groves_birth.is_missing() && !(run.rooms_first_plant_groves_birth == crate::Field::Value(true)
         && run.rooms_first_everdark_birth == crate::Field::Value(true)) {
         return Err(StorageError("Invalid Man Eating Plant grove generation policy".into()));
+    }
+    if !run.rooms_first_outposts_birth.is_missing() && !(run.rooms_first_outposts_birth == crate::Field::Value(true) && run.rooms_first_puddles_birth.value_or(false)) {
+        return Err(StorageError("Invalid outpost generation policy".into()));
     }
     if !run.rooms_first_puddles_birth.is_missing() && !(run.rooms_first_puddles_birth == crate::Field::Value(true)
         && run.rooms_first_native_birth.value_or(false) && run.rooms_first_everdark_birth.value_or(false)) {

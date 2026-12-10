@@ -960,6 +960,7 @@ fn precise_actor_phase(head: &mut Run, pending: &mut Vec<Transfer>) -> Result<()
         }
         let a = actor(head, id).unwrap().clone();
         let slow_rest = tick%2.==0. && crate::ai::effective_slow(head,&a);
+        if crate::outpost::guards(head,&a) {return Ok(());}
         let may_move = !was_paralyzed && !slow_rest;
         if !was_paralyzed && crate::creature_feeding::take_turn(head, id, may_move, false).map_err(|e| e.to_string())? {
             let a = actor(head, id).unwrap();
