@@ -1,0 +1,59 @@
+name: Verify grounded lava warnings and airborne hazard rules
+on:
+  push:
+    branches: [qa/r52-ground-contact-20261210]
+permissions:
+  contents: read
+env:
+  RUST_MIN_STACK: "33554432"
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: "8b158260da64f017fb360c9fd5179a300dd3ba2b"
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: review
+          persist-credentials: false
+      - name: Verify exact ground-contact change
+        working-directory: source
+        run: |
+          git apply --index ../review/verification/ground-contact.patch
+          git diff --cached --check
+          test "$(git write-tree)" = "e8aed9565f8ce9e22e0d6087a70e5f62cb21ef03"
+      - name: Verify native hazard simulation and landing
+        working-directory: source
+        run: |
+          cargo test --locked -p corpse-core --lib rooms_hazard_tests
+          cargo test --locked -p corpse-core --lib phase_loss
+  desktop:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: "8b158260da64f017fb360c9fd5179a300dd3ba2b"
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: review
+          persist-credentials: false
+      - name: Verify exact ground-contact change
+        working-directory: source
+        run: |
+          git apply --index ../review/verification/ground-contact.patch
+          git diff --cached --check
+          test "$(git write-tree)" = "e8aed9565f8ce9e22e0d6087a70e5f62cb21ef03"
+      - run: sudo apt-get install -y libsdl2-dev || (sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev)
+      - name: Verify native warnings and flight-aware pathing
+        working-directory: source
+        run: |
+          cargo test --locked -p corpse-desktop --bin corpse-desktop lava_
+          cargo test --locked -p corpse-desktop --bin corpse-desktop flying_skips_ground_fire_warning_but_not_airborne_gas
+          cargo test --locked -p corpse-desktop --bin corpse-desktop revision52_flight_pathing_tests

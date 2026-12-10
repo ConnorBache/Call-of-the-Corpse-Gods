@@ -1,0 +1,659 @@
+diff --git a/crates/corpse-core/src/divine_environment.rs b/crates/corpse-core/src/divine_environment.rs
+index e7ed265..a26f510 100644
+--- a/crates/corpse-core/src/divine_environment.rs
++++ b/crates/corpse-core/src/divine_environment.rs
+@@ -124,6 +124,15 @@ pub fn settle_phase_loss(r: &mut Run, defer_falls: bool) -> Result<(), String> {
+     if defer_falls {
+         return Ok(());
+     }
++    if crate::terrain_runtime::ground_contact_rules_enabled(r) {
++        let depth=r.depth;
++        let player=r.player.id;
++        for id in [crate::half_here::clone_id(r),Some(player)].into_iter().flatten() {
++            crate::dreamwalking::with_actor(r,id,|r|crate::terrain_runtime::phase_landing(r,id))
++                .map_err(|e|e.to_string())?;
++            if r.depth!=depth || r.status!="playing" {return Ok(());}
++        }
++    }
+     crate::engine::death_if_nonpositive(r, r.player.id).map_err(|e| e.to_string())?;
+     if r.status != "playing" {
+         return Ok(());
+diff --git a/crates/corpse-core/src/engine.rs b/crates/corpse-core/src/engine.rs
+index 109a11d..7d370b9 100644
+--- a/crates/corpse-core/src/engine.rs
++++ b/crates/corpse-core/src/engine.rs
+@@ -2428,6 +2428,20 @@ fn turn(r: &mut Run) -> Result<(), EngineError> {
+     drop(_timing_stage);
+     let _timing_stage = crate::timing::span("tick.pre_ai_sync_riptide");
+     crate::half_here::sync(r);
++    if crate::terrain_runtime::ground_contact_rules_enabled(r) {
++        // Resolve timer-driven ground traps before the landing actor can move
++        // again. Ordinary movement will still resolve its own new arrivals.
++        for &id in &expiring_flight {
++            // Phase owns settlement for its shared bodies when upkeep
++            // cancels the toggle; don't also land them on timer expiry.
++            if deferred_phase_fall && (id==r.player.id || crate::half_here::clone_id(r)==Some(id)) {continue;}
++            crate::dreamwalking::with_actor(r,id,|r|crate::terrain_runtime::flight_landing(r,id))?;
++            if r.depth != active_depth || r.status != "playing" {
++                r.resolving_tick=Field::Missing;
++                return Ok(());
++            }
++        }
++    }
+     for a in r.actors_slice_mut(r.depth) {
+         a.conditions.shift_remove("riptide");
+         a.conditions.shift_remove("silenced");
+diff --git a/crates/corpse-core/src/environment.rs b/crates/corpse-core/src/environment.rs
+index 6a9b049..c45be99 100644
+--- a/crates/corpse-core/src/environment.rs
++++ b/crates/corpse-core/src/environment.rs
+@@ -1479,6 +1479,18 @@ fn resolve_bursts_inner(
+     }
+     Ok(())
+ }
++fn gas_flame_at(f: &Floor, i: usize) -> bool {
++    f.environment.as_ref().and_then(|e| e.fire_kind.as_ref())
++        .and_then(|kinds| kinds.get(i))
++        .is_some_and(|kind| matches!(kind.as_deref(), Some("gas" | "gas-explosion")))
++}
++
++/// Tile flames that can reach a flying body; not direct fire attacks or
++/// Burning already on that body, which resolve through their own rules.
++pub fn airborne_fire_at(r:&Run,f:&Floor,i:usize) -> bool {
++    gas_flame_at(f,i) || crate::finale::collapse_hellfire_at(r,f,i)
++}
++
+ pub fn refresh_burning_from_fire(r: &mut Run, id: f64) -> Result<(), String> {
+     let revision = r.simulation_revision.value_or(29.);
+     if crate::engine::actor(r, id)
+@@ -1499,6 +1511,7 @@ pub fn refresh_burning_from_fire(r: &mut Run, id: f64) -> Result<(), String> {
+         return Ok(());
+     };
+     if !burns_on_contact(r, e, i)
++        || (crate::terrain_runtime::airborne_ground_immunity(r,a) && !airborne_fire_at(r,f,i))
+         || fire_immune(r, a)
+         || cond(a, "underwater") > 0.
+         || ((f.tiles[i] == "water" || f.tiles[i] == "shallow-water")
+@@ -2090,23 +2103,22 @@ pub fn creature_hazard_at(r: &Run, a: &crate::Actor, i: usize) -> bool {
+     if wet && !is_flying_in(r, a) && !has("etill-drown") && !has("enemy:beast:aquatic") {
+         return true;
+     }
+-    if f.tiles[i] == "lava" && !crate::terrain_runtime::lava_safe(r,a) || f.tiles[i] == "acid" { return true; }
++    let airborne = crate::terrain_runtime::airborne_ground_immunity(r,a);
++    if !airborne && (f.tiles[i] == "lava" && !crate::terrain_runtime::lava_safe(r,a) || f.tiles[i] == "acid") { return true; }
+     let env = f.environment.as_ref();
+     let fire = env.is_some_and(|e| burns_on_contact(r, e, i))
+         || (crate::terrain_runtime::enabled(r) && crate::terrain_runtime::hellfire_at(f,i))
+         || f.permanent_fire
+             .as_ref()
+             .is_some_and(|v| v.contains(&(i as f64)));
+-    let gas_flame = env
+-        .and_then(|e| e.fire_kind.as_ref())
+-        .and_then(|v| v.get(i))
+-        .is_some_and(|v| matches!(v.as_deref(), Some("gas" | "gas-explosion")));
++    let gas_flame = gas_flame_at(f,i);
+     let underwater = (i == a.y as usize * f.width() + a.x as usize && cond(a, "underwater") != 0.)
+         || (has("enemy:beast:submerge")
+             && f.tiles[i] == "water"
+             && !f.ichor.as_ref().is_some_and(|v| v[i] != 0.));
+     if !a.dead.value_or(false)
+         && fire
++        && (!airborne || gas_flame || crate::finale::collapse_hellfire_at(r,f,i))
+         && !fire_immune(r, a)
+         && !(gas_immune(a) && !crate::corpses::is_bastidion(a) && gas_flame)
+         && !underwater
+diff --git a/crates/corpse-core/src/finale.rs b/crates/corpse-core/src/finale.rs
+index 12ee79e..bef3f64 100644
+--- a/crates/corpse-core/src/finale.rs
++++ b/crates/corpse-core/src/finale.rs
+@@ -55,6 +55,15 @@ pub struct Collapse {
+     pub waves: Vec<CollapseFloor>,
+ }
+ 
++/// The escape fire intentionally reaches airborne actors. The shared
++/// hellfire floor layer also contains ordinary authored ground fire.
++pub fn collapse_hellfire_at(r:&Run,f:&Floor,at:usize) -> bool {
++    crate::terrain_runtime::hellfire_at(f,at)
++        && r.collapse.as_ref().and_then(|c| c.waves.iter().find(|wave| f.depth==wave.depth as f64))
++            .and_then(|wave| wave.fire.as_ref())
++            .is_some_and(|fire| fire.cells.get(at)==Some(&true))
++}
++
+ pub fn enabled(r: &Run) -> bool { r.simulation_revision.value_or(29.) >= 31. }
+ fn current(r: &Run) -> bool {
+     r.simulation_revision.value_or(29.) >= 52. && matches!(r.collapse_rules_from, Field::Value(_))
+diff --git a/crates/corpse-core/src/offscreen.rs b/crates/corpse-core/src/offscreen.rs
+index e6c41e6..42fccca 100644
+--- a/crates/corpse-core/src/offscreen.rs
++++ b/crates/corpse-core/src/offscreen.rs
+@@ -104,6 +104,10 @@ fn dynamic(r: &Run, f: &Floor) -> bool {
+     r.actors_at(f.depth).iter().any(|a| {
+         !a.dead.value_or(false)
+             && (a.state == "hunting"
++                || (crate::terrain_runtime::ground_contact_rules_enabled(r)
++                    && !crate::travel::flying(r,a)
++                    && crate::portals::cell(f,a.x,a.y).is_some_and(|i|
++                        matches!(f.tiles[i].as_str(),"lava" | "acid")))
+                 || c(a, "monsterInventorFleeing") > 0.
+                 || !a.active.is_empty()
+                 || a.abilities.iter().any(|id| {
+@@ -879,6 +883,7 @@ fn precise_actor_phase(head: &mut Run, pending: &mut Vec<Transfer>) -> Result<()
+         if actor(head, id).is_none_or(|a| a.dead.value_or(false)) {
+             continue;
+         }
++        let was_airborne=crate::terrain_runtime::airborne_ground_immunity(head,actor(head,id).unwrap());
+         let a = actor_mut_trusted(head, id).unwrap();
+         for key in [
+             "paralyzed",
+@@ -929,6 +934,10 @@ fn precise_actor_phase(head: &mut Run, pending: &mut Vec<Transfer>) -> Result<()
+         if actor(head, id).is_none_or(|a| a.dead.value_or(false)) {
+             continue;
+         }
++        if was_airborne && crate::terrain_runtime::flight_landing(head,id).map_err(|e|e.to_string())? {
++            if actor(head,id).is_none_or(|a|a.dead.value_or(false)) { occupied.remove(&at); }
++            continue;
++        }
+         if crate::beckoning_skip::consume(head,id){continue;}
+         let before_action=actor(head,id).unwrap().clone();
+         let (result,receipt)=crate::revision52_speed::measure(id,false,|| -> Result<(),String> {
+diff --git a/crates/corpse-core/src/terrain_runtime.rs b/crates/corpse-core/src/terrain_runtime.rs
+index cf194ba..de6809b 100644
+--- a/crates/corpse-core/src/terrain_runtime.rs
++++ b/crates/corpse-core/src/terrain_runtime.rs
+@@ -244,13 +244,24 @@ pub(crate) fn destroy_lava_projectile(r: &mut Run, x:f64,y:f64) -> Result<bool,c
+     Ok(true)
+ }
+ 
+-pub(crate) fn lava_safe(r:&Run,a:&Actor) -> bool {
++/// New runs use the new terrain rules immediately. Continued saves adopt
++/// them at the same recorded command boundary as this release's rule changes.
++pub fn ground_contact_rules_enabled(r:&Run) -> bool {
++    r.rooms_first_shifting_pits_birth.value_or(false) || crate::amulet_rules::unlimited_control(r)
++}
++
++pub fn airborne_ground_immunity(r:&Run,a:&Actor) -> bool {
++    ground_contact_rules_enabled(r) && crate::travel::flying(r,a)
++}
++
++/// Lava survival from fire resistance/immunity alone, without considering flight.
++pub fn lava_safe(r:&Run,a:&Actor) -> bool {
+     crate::environment::fire_immune(r,a)
+         || crate::revision50_rings::has_effect(r,a,crate::revision50_rings::FIRE_RESISTANCE)
+ }
+ fn lava_contact(r: &mut Run,id:f64) -> Result<(),crate::engine::EngineError> {
+     let Some(a) = crate::engine::actor(r,id) else { return Ok(()); };
+-    if crate::environment::fire_immune(r,a) || crate::revision50_nightmares::is_decoy(a)
++    if airborne_ground_immunity(r,a) || crate::environment::fire_immune(r,a) || crate::revision50_nightmares::is_decoy(a)
+         || crate::ahvamitt::is_actor(a) || a.dead.value_or(false) || a.hp <= 0. { return Ok(()); }
+     let safe=lava_safe(r,a);
+     let a=a.clone();
+@@ -267,7 +278,7 @@ fn lava_contact(r: &mut Run,id:f64) -> Result<(),crate::engine::EngineError> {
+ /// Only on changed cell: mouths are not treated as holes by pathfinding.
+ /// The native fall handler receives the committed victim and the source floor.
+ pub(crate) fn rooms_arrival(r:&mut Run,id:f64,old:usize) -> Result<bool,crate::engine::EngineError> {
+-    use crate::engine::{actor, damage_environment, EngineError};
++    use crate::engine::actor;
+     let Some(a)=actor(r,id) else { return Ok(false); };
+     let Some(i)=contact_cell(r,a) else { return Ok(false); };
+     if i==old || a.dead.value_or(false) || a.hp<=0. { return Ok(false); }
+@@ -277,33 +288,65 @@ pub(crate) fn rooms_arrival(r:&mut Run,id:f64,old:usize) -> Result<bool,crate::e
+             lava_contact(r,id)?;
+             actor(r,id).is_none_or(|a| a.hp<=0. || a.dead.value_or(false))
+         }
+-        "teeth" if !flying => {
++        "teeth" | "mouth" if !flying => ground_trap(r,id,i)?,
++        _ => false
++    };
++    if interrupted { return Ok(true); }
++    crate::man_eating_plant::react_to_arrival(r,id,old)?;
++    Ok(actor(r,id).is_none_or(|a| a.hp<=0. || a.dead.value_or(false)))
++}
++
++fn ground_trap(r:&mut Run,id:f64,i:usize) -> Result<bool,crate::engine::EngineError> {
++    use crate::engine::{actor,damage_environment,EngineError};
++    let Some(a)=actor(r,id) else { return Ok(false); };
++    if a.dead.value_or(false) || a.hp<=0. { return Ok(false); }
++    match r.floor().unwrap().tiles[i].as_str() {
++        "teeth" => {
+             damage_environment(r,id,3.,None,"groundTeeth",true)?;
+-            actor(r,id).is_none_or(|a| a.hp<=0. || a.dead.value_or(false))
++            Ok(actor(r,id).is_none_or(|a| a.hp<=0. || a.dead.value_or(false)))
+         }
+-        "mouth" if !flying && !crate::revision50_nightmares::is_decoy(a) && !crate::ahvamitt::is_actor(a) => {
++        "mouth" if !crate::revision50_nightmares::is_decoy(a) && !crate::ahvamitt::is_actor(a) => {
+             let (turn,depth)=(r.tick as u64,r.depth);
+             let f=r.floor_mut().unwrap();
+             let state=f.rooms_hazard_state.get_or_insert_with(Default::default);
+-            if state.mouth_until.get(&i).is_some_and(|&until| turn<until) {
+-                false
+-            } else {
+-                state.mouth_until.insert(i,turn.saturating_add(100));
+-                f.dirty=true;
+-                crate::travel::fall_mouth(r,depth,id).map_err(EngineError)?;
+-                true
+-            }
++            if state.mouth_until.get(&i).is_some_and(|&until| turn<until) { return Ok(false); }
++            state.mouth_until.insert(i,turn.saturating_add(100));
++            f.dirty=true;
++            crate::travel::fall_mouth(r,depth,id).map_err(EngineError)?;
++            Ok(true)
+         }
+-        _ => false
+-    };
+-    if interrupted { return Ok(true); }
+-    crate::man_eating_plant::react_to_arrival(r,id,old)?;
+-    Ok(actor(r,id).is_none_or(|a| a.hp<=0. || a.dead.value_or(false)))
++        _ => Ok(false),
++    }
++}
++
++/// Entry-only floor traps also fire once when a flying body actually
++/// touches down in place. Not a standing hazard and not a second arrival.
++pub(crate) fn flight_landing(r:&mut Run,id:f64) -> Result<bool,crate::engine::EngineError> {
++    let Some(a)=crate::engine::actor(r,id) else { return Ok(false); };
++    let Some(i)=contact_cell(r,a) else { return Ok(false); };
++    if crate::travel::flying(r,a) || !matches!(r.floor().unwrap().tiles[i].as_str(),"teeth" | "mouth") {
++        return Ok(false);
++    }
++    ground_trap(r,id,i)
++}
++
++/// Losing a toggle can happen outside world upkeep. Resolve the immediate
++/// entry effect of landing on lava or a trap; periodic acid stays periodic.
++pub(crate) fn phase_landing(r:&mut Run,id:f64) -> Result<bool,crate::engine::EngineError> {
++    let Some(a)=crate::engine::actor(r,id) else { return Ok(false); };
++    let Some(i)=contact_cell(r,a) else { return Ok(false); };
++    if crate::travel::flying(r,a) {return Ok(false);}
++    if r.floor().unwrap().tiles[i]=="lava" {
++        lava_contact(r,id)?;
++        return Ok(crate::engine::actor(r,id).is_none_or(|a|a.hp<=0. || a.dead.value_or(false)));
++    }
++    flight_landing(r,id)
+ }
+ 
+ pub(crate) fn rooms_exposure(r:&mut Run,id:f64) -> Result<bool,crate::engine::EngineError> {
+     let Some(a)=crate::engine::actor(r,id) else { return Ok(false); };
+     let Some(i)=contact_cell(r,a) else { return Ok(false); };
++    if airborne_ground_immunity(r,a) { return Ok(false); }
+     match r.floor().unwrap().tiles[i].as_str() {
+         "acid" => {
+             let raw=2. * a.max_hp * (1. / 15.) * (1. + crate::engine::condition(a,"gasVulnerable").max(0.));
+@@ -398,6 +441,88 @@ mod rooms_hazard_tests {
+         assert!(r.floor().unwrap().environment.as_ref().unwrap().fire[i]>0.);
+     }
+ 
++    #[test]
++    fn airborne_ground_exposure_keeps_gas_and_lands_on_lava() {
++        let mut r=sample();
++        r.rooms_first_shifting_pits_birth=true.into();
++        let i=2*r.floor().unwrap().width()+2;
++        let id=r.player.id;
++        r.player.conditions.insert("flying".into(),5.);
++        for tile in ["lava","acid","teeth","mouth"] {
++            r.floor_mut().unwrap().tiles[i]=tile.into();
++            assert!(!rooms_arrival(&mut r,id,i-1).unwrap(),"{tile}");
++            assert!(!rooms_exposure(&mut r,id).unwrap(),"{tile}");
++            assert_eq!(r.player.hp,120.,"{tile}");
++            assert_eq!(crate::engine::condition(&r.player,"burning"),0.,"{tile}");
++            assert!(!crate::environment::creature_hazard_at(&r,&r.player,i),"{tile}");
++        }
++        let f=r.floor_mut().unwrap();
++        f.tiles[i]="lava".into();
++        crate::environment::add_gas(f,i,"caustic",100.,-1.).unwrap();
++        crate::environment::tick_environment(&mut r).unwrap();
++        assert!((0. ..120.).contains(&r.player.hp));
++        assert_eq!(crate::engine::condition(&r.player,"burning"),0.);
++        r.player.conditions.shift_remove("flying");
++        assert!(rooms_exposure(&mut r,id).unwrap());
++        assert_eq!(r.player.hp,0.);
++    }
++
++    #[test]
++    fn airborne_ground_fire_does_not_ignite_but_airborne_flame_and_legacy_do() {
++        let mut r=sample();
++        let i=2*r.floor().unwrap().width()+2;
++        let id=r.player.id;
++        r.floor_mut().unwrap().tiles[i]="floor".into();
++        crate::environment::ignite(&mut r,2.,2.,None,None).unwrap();
++        r.player.conditions.insert("flying".into(),5.);
++        let mut legacy=r.clone();
++        legacy.rooms_first_shifting_pits_birth=Field::Missing;
++        legacy.unlimited_control_amulets_from=Field::Missing;
++        crate::environment::refresh_burning_from_fire(&mut legacy,id).unwrap();
++        assert!(crate::engine::condition(&legacy.player,"burning")>0.);
++        r.rooms_first_shifting_pits_birth=true.into();
++        crate::environment::refresh_burning_from_fire(&mut r,id).unwrap();
++        assert_eq!(crate::engine::condition(&r.player,"burning"),0.);
++        assert!(!crate::environment::creature_hazard_at(&r,&r.player,i));
++        r.floor_mut().unwrap().environment.as_mut().unwrap().fire_kind.as_mut().unwrap()[i]=Some("gas".into());
++        assert!(crate::environment::creature_hazard_at(&r,&r.player,i));
++        crate::environment::refresh_burning_from_fire(&mut r,id).unwrap();
++        assert!(crate::engine::condition(&r.player,"burning")>0.);
++    }
++
++    #[test]
++    fn moving_onto_lava_survives_only_until_last_flight_turn() {
++        use crate::engine::dispatch;
++        use crate::Command;
++        let mut r=sample();
++        r.unlimited_control_amulets_from=0usize.into();
++        assert!(ground_contact_rules_enabled(&r));
++        let i=2*r.floor().unwrap().width()+2;
++        r.floor_mut().unwrap().tiles[i]="floor".into();
++        r.floor_mut().unwrap().tiles[i+1]="lava".into();
++        r.player.conditions.insert("flying".into(),2.);
++        assert!(dispatch(&mut r,&Command::Move{dx:1.,dy:0.}).unwrap().took_turn);
++        assert_eq!(r.player.x,3.);
++        assert_eq!(r.player.hp,120.);
++        assert_eq!(crate::engine::condition(&r.player,"flying"),1.);
++        assert!(dispatch(&mut r,&Command::Wait).unwrap().took_turn);
++        assert_eq!(r.status,"dead");
++        assert_eq!(r.player.hp,0.);
++    }
++
++    #[test]
++    fn flight_expiry_touches_ground_teeth_once() {
++        let mut r=sample();
++        r.unlimited_control_amulets_from=0usize.into();
++        let i=2*r.floor().unwrap().width()+2;
++        r.floor_mut().unwrap().tiles[i]="teeth".into();
++        r.player.conditions.insert("flying".into(),1.);
++        assert!(crate::engine::dispatch(&mut r,&crate::Command::Wait).unwrap().took_turn);
++        assert_eq!(r.player.hp,117.);
++        assert!(crate::engine::dispatch(&mut r,&crate::Command::Wait).unwrap().took_turn);
++        assert_eq!(r.player.hp,117.);
++    }
++
+     #[test]
+     fn acid_exposure_and_teeth_are_distinct() {
+         let mut r=sample();
+diff --git a/crates/corpse-desktop/src/hazards_ui.rs b/crates/corpse-desktop/src/hazards_ui.rs
+index 4471048..c14af9e 100644
+--- a/crates/corpse-desktop/src/hazards_ui.rs
++++ b/crates/corpse-desktop/src/hazards_ui.rs
+@@ -15,23 +15,38 @@ fn standing_in_steam(f: &corpse_core::Floor, a: &Actor) -> bool {
+         corpse_core::environment::gas_kind_at_tile(f,at) == Some("steam")
+     })
+ }
++/// Only consulted for an observed ground hazard and a currently flying avatar.
++fn flight_ends(r: &Run, moving: bool) -> bool {
++    crate::travel_ui::finite_flight_ticks(r)
++        .is_some_and(|remaining| crate::travel_ui::action_world_ticks(r, moving) >= remaining)
++}
++
+ fn exposure(r: &Run, x: f64, y: f64, verb: &str, entering: bool) -> Option<String> {
+     let f = r.floor()?;
+-    if x < 0.
+-        || y < 0.
+-        || x >= f.width() as f64
+-        || y >= f.height() as f64
+-        || !vision::visible(r, x as usize, y as usize)
+-    {
+-        return None;
++    let at=corpse_core::portals::cell(f,x,y)?;
++    let visible=vision::visible(r,x as usize,y as usize);
++    let known_tile=if visible { f.tiles.get(at) }
++        else if f.seen.get(at)==Some(&true) { f.remembered_tiles.as_ref().and_then(|v|v.get(at)) }
++        else { None };
++    let p = &r.player;
++    let airborne = corpse_core::terrain_runtime::airborne_ground_immunity(r,p);
++    // Lava is surface knowledge, not an observed fire effect. Never allow the
++    // burning/gas exemption to hide a lethal terrain contact warning.
++    if known_tile.is_some_and(|tile|tile=="lava") && (!airborne || flight_ends(r,entering)) {
++        if airborne {
++            return Some(if corpse_core::terrain_runtime::lava_safe(r,p) {
++                "Your flight will end over lava. Land there?".into()
++            } else {"Your flight will end over lava. Landing there will kill you. Continue?".into()});
++        } else {
++            return Some(if corpse_core::terrain_runtime::lava_safe(r,p) {
++                format!("{verb} in lava?")
++            } else {format!("{verb} in lava? It will kill you.")});
++        }
+     }
++    if !visible { return None; }
+     let h = corpse_core::hazard_memory::observed_hazards_at_revision(
+-        f,
+-        y as usize * f.width() + x as usize,
+-        r.tick,
+-        r.simulation_revision.value_or(29.0),
++        f, at, r.tick, r.simulation_revision.value_or(29.0),
+     );
+-    let p = &r.player;
+     // Only suppress entry confirmations, not warnings for waiting in place.
+     if entering && condition(p, "burning") > 0. {
+         return None;
+@@ -40,7 +55,9 @@ fn exposure(r: &Run, x: f64, y: f64, verb: &str, entering: bool) -> Option<Strin
+         let rounding = if corpse_core::combat::nearest_damage_enabled(r) { "rounded to the nearest whole number" } else { "rounded up" };
+         return Some(format!("{verb} amid razorleaves? Ending your turn there costs 2% of your maximum health ({rounding})."));
+     }
++    let airborne_fire = airborne && corpse_core::environment::airborne_fire_at(r,f,at);
+     if (h.fire.as_ref().is_some_and(|kind| kind != "embers") || h.permanent_fire.value_or(false))
++        && (!airborne || airborne_fire || flight_ends(r,entering))
+         && !has(p, "anavani-star-power")
+         && !has(p, "enemy:beast:fire-immunity")
+     {
+@@ -364,9 +381,13 @@ pub fn intentional(r: &Run, command: &Command) -> Option<String> {
+             })
+             .is_some_and(|a| (x - a.x).hypot(y - a.y) < (p.x - a.x).hypot(p.y - a.y));
+     }
+-    let local=entry_exposure(r, x, y, "Step").or_else(|| {
+-        if bonus {None} else {current_exposure(r, x, y, true)}
+-    });
++    let redirects_known_lava=visible && tile=="lava"
++        && corpse_core::portals::step_options(r,p,x,y).as_slice()!=[(x,y)];
++    let local=if redirects_known_lava { None } else {
++        entry_exposure(r, x, y, "Step").or_else(|| {
++            if bonus {None} else {current_exposure(r, x, y, true)}
++        })
++    };
+     let remote=portal_arrival_warning(r,x,y,bonus).or_else(||non_euclidean_arrival_warning(r,x,y,bonus));
+     match(local,remote) {
+         (Some(a),Some(b)) if a!=b=>Some(format!("{a} {b}")),
+@@ -561,6 +582,43 @@ mod gas_entry_tests {
+         assert_eq!((r.floor().unwrap().width(), r.floor().unwrap().height()), (9, 9));
+         r
+     }
++    #[test]
++    fn lava_confirmation_preempts_burning_and_warns_when_flight_will_end() {
++        let mut r=room();
++        r.unlimited_control_amulets_from=0usize.into();
++        let at=3*9+3;
++        r.floor_mut().unwrap().tiles[at]="lava".into();
++        let step=Command::Move{dx:1.,dy:0.};
++        assert!(intentional(&r,&step).unwrap().contains("will kill you"));
++        r.player.conditions.insert("burning".into(),4.);
++        assert!(intentional(&r,&step).unwrap().contains("will kill you"));
++        r.player.conditions.clear();
++        r.player.conditions.insert("flying".into(),2.);
++        assert_eq!(intentional(&r,&step),None);
++        r.player.conditions.insert("flying".into(),1.);
++        assert!(intentional(&r,&step).unwrap().contains("flight will end"));
++        r.player.conditions.insert("flyingFresh".into(),1.);
++        assert_eq!(intentional(&r,&step),None);
++        r.player.conditions.shift_remove("flyingFresh");
++        r.player.abilities.push("anavani-ascend".into());
++        assert_eq!(intentional(&r,&step),None);
++        r.player.abilities.clear();r.player.x=3.;
++        assert!(waiting(&r).unwrap().contains("flight will end"));
++    }
++
++    #[test]
++    fn flying_skips_ground_fire_warning_but_not_airborne_gas() {
++        let mut r=room();
++        r.unlimited_control_amulets_from=0usize.into();
++        let at=3*9+3;
++        r.player.conditions.insert("flying".into(),5.);
++        r.floor_mut().unwrap().permanent_fire=vec![at as f64].into();
++        let step=Command::Move{dx:1.,dy:0.};
++        assert_eq!(intentional(&r,&step),None);
++        gas(&mut r,3,3,"caustic");
++        assert!(intentional(&r,&step).unwrap().contains("caustic gas"));
++    }
++
+     fn gas(r: &mut Run, x: usize, y: usize, kind: &str) {
+         let f = r.floor_mut().unwrap(); let at = y * f.width() + x;
+         assert!(x < f.width() && y < f.height(), "gas test coordinate ({x}, {y}) is outside {}x{}", f.width(), f.height());
+diff --git a/crates/corpse-desktop/src/revision52_flight_pathing_tests.rs b/crates/corpse-desktop/src/revision52_flight_pathing_tests.rs
+index be14560..e8b43f5 100644
+--- a/crates/corpse-desktop/src/revision52_flight_pathing_tests.rs
++++ b/crates/corpse-desktop/src/revision52_flight_pathing_tests.rs
+@@ -115,3 +115,21 @@ fn portal_arrival_requires_enough_flight_to_remain_over_its_exit() {
+     }
+     assert_eq!(c(&r.player,"flying"),0.);
+ }
++
++#[test]
++fn lava_route_requires_airborne_crossing_and_never_plans_to_land_in_lava() {
++    let mut r=bridge(&["lava","lava"]);
++    r.unlimited_control_amulets_from=0usize.into();
++    assert!(route(&r,4).is_empty());
++    let Start::Direct(command)=start(&r,2,4) else { panic!("adjacent lava click must reach the confirmation"); };
++    assert!(crate::hazards_ui::intentional(&r,&command).unwrap().contains("lava"));
++    r.player.conditions.insert("flying".into(),2.);
++    assert!(route(&r,4).is_empty());
++    r.player.conditions.insert("flying".into(),3.);
++    assert_eq!(route(&r,4).iter().map(|s|s.x).collect::<Vec<_>>(),[2,3,4]);
++    for (x,tile) in [(3,"acid"),(3,"teeth")] {
++        set_tile(&mut r,x,4,tile);
++        r.player.conditions.insert("flying".into(),2.);
++        assert!(route(&r,4).is_empty(),"do not land on {tile} when flight runs out");
++    }
++}
+diff --git a/crates/corpse-desktop/src/travel_ui.rs b/crates/corpse-desktop/src/travel_ui.rs
+index 95a18f5..c079cce 100644
+--- a/crates/corpse-desktop/src/travel_ui.rs
++++ b/crates/corpse-desktop/src/travel_ui.rs
+@@ -100,6 +100,18 @@ pub(crate) fn action_world_ticks(r: &Run, moving: bool) -> usize {
+     } else {0}
+ }
+ 
++/// Countdown for temporary flight only; permanent flight survives potion expiry.
++pub(crate) fn finite_flight_ticks(r: &Run) -> Option<usize> {
++    let p=&r.player;
++    if r.simulation_revision.value_or(29.) < 52. || c(p,"flying") <= 0. || !travel::flying(r,p) {
++        return None;
++    }
++    let mut without_levitation=p.clone();
++    without_levitation.conditions.shift_remove("flying");
++    (!travel::flying(r,&without_levitation)).then(||
++        (c(p,"flying").ceil() as usize).saturating_add(usize::from(c(p,"flyingFresh") != 0.)))
++}
++
+ fn component_root(parents: &mut [usize], mut at: usize) -> usize {
+     while parents[at]!=at {parents[at]=parents[parents[at]];at=parents[at];} at
+ }
+@@ -249,6 +261,8 @@ struct Knowledge {
+     swimming_haste: bool,
+     chill: Vec<bool>,
+     airborne: bool,
++    ground_contact_rules: bool,
++    lava_ground_unsafe: bool,
+     // None is the ordinary fixed flight state. Finite levitation adds elapsed
+     // normal ticks to the search; zero-world Fast/Haste steps spend no flight.
+     flight_ticks: Option<usize>,
+@@ -280,12 +294,7 @@ impl Knowledge {
+         let duration = |status, fresh| {
+             (c(p, status).ceil() as usize).saturating_add(usize::from(c(p, fresh) != 0.))
+         };
+-        let flight_ticks = (revised_actions && airborne && c(p, "flying") > 0.).then(|| {
+-            let mut without_levitation = p.clone();
+-            without_levitation.conditions.shift_remove("flying");
+-            (!travel::flying(r, &without_levitation))
+-                .then(|| duration("flying", "flyingFresh").min(n * 16 + 1))
+-        }).flatten();
++        let flight_ticks = finite_flight_ticks(r).map(|ticks|ticks.min(n * 16 + 1));
+         let mut out = Self {
+             width,
+             height: f.height(),
+@@ -320,6 +329,8 @@ impl Knowledge {
+                 && corpse_core::revision50_rings::has_effect(r,p,corpse_core::revision50_rings::SWIMMING),
+             chill: vec![false;n],
+             airborne,
++            ground_contact_rules: corpse_core::terrain_runtime::ground_contact_rules_enabled(r),
++            lava_ground_unsafe: !corpse_core::terrain_runtime::lava_safe(r,p),
+             flight_ticks,
+             haste_ticks: duration("hasted", "hastedFresh"),
+             ongoing_haste: flight_ticks.is_some() && crate::statuses_ui::has_non_water_haste(r, p),
+@@ -518,8 +529,12 @@ impl Knowledge {
+             || (!self.airborne_at(state) && self.swimming_haste && self.known[at]
+                 && self.ichor[at] == 0. && matches!(self.tiles[at].as_str(), "water" | "shallow-water"))
+     }
++    fn unsafe_grounded_lava(&self, at: usize) -> bool {
++        self.lava_ground_unsafe && self.tiles[at]=="lava"
++    }
+     fn needs_flight(&self, at: usize) -> bool {
+         self.deep(at) || matches!(self.tiles[at].as_str(), "chasm" | "mouth")
++            || self.unsafe_grounded_lava(at)
+     }
+     fn finish_step(&self, at: usize, state: usize, next_phase: usize, ticks: usize) -> Option<(usize, usize)> {
+         let Some(limit) = self.flight_ticks else { return Some((at, next_phase)); };
+@@ -527,7 +542,8 @@ impl Knowledge {
+         let next_elapsed = elapsed.saturating_add(ticks).min(limit);
+         // Flight protects entry before the turn, but chasm settling and currents
+         // use the state after the normal-turn condition countdown.
+-        if elapsed < limit && next_elapsed == limit && self.needs_flight(at) {
++        let terrain_landing = self.ground_contact_rules && matches!(self.tiles[at].as_str(),"acid"|"teeth");
++        if elapsed < limit && next_elapsed == limit && (self.needs_flight(at) || terrain_landing) {
+             return None;
+         }
+         Some((at, next_elapsed * self.action_phases() + next_phase))
+@@ -595,6 +611,7 @@ impl Knowledge {
+         if (entered != target && matches!(self.tiles[entered].as_str(), "up" | "down" | "pit"))
+             || !self.known[entered]
+             || (self.deep(entered) && !(self.revised_actions && airborne))
++            || (!(airborne && self.ground_contact_rules) && self.unsafe_grounded_lava(entered))
+             || !self.diagonal(from, entered)
+             || (!self.traversable(from, entered, airborne)
+                 && !self.doors[entered]
+@@ -614,6 +631,7 @@ impl Knowledge {
+         let crossed = if self.ordered_pairs.contains(&(from,entered)) { entered } else if self.portal_entries.contains(&entered) {
+             let mate = self.portals[entered]?;
+             if !self.known[mate] || (self.deep(mate) && !(self.revised_actions && airborne)) || !self.habitat(mate)
++                || (!(airborne && self.ground_contact_rules) && self.unsafe_grounded_lava(mate))
+                 || (!self.wall_phase && (matches!(self.tiles[mate].as_str(), "wall" | "tree") || self.grates[mate]))
+                 || (matches!(self.tiles[mate].as_str(), "chasm" | "mouth") && !airborne)
+                 || (self.occupied.contains(&mate) && entered != target && mate != target) {
+@@ -644,7 +662,8 @@ impl Knowledge {
+         let arrival = if airborne { crossed } else {
+             self.current(crossed).filter(|at| !self.occupied.contains(at)).unwrap_or(crossed)
+         };
+-        if !self.known[arrival] || (self.deep(arrival) && !(self.revised_actions && airborne)) {
++        if !self.known[arrival] || (self.deep(arrival) && !(self.revised_actions && airborne))
++            || (!(airborne && self.ground_contact_rules) && self.unsafe_grounded_lava(arrival)) {
+             return None;
+         }
+         self.finish_step(arrival, state, 0, 1 + usize::from(slowed || chilled))
+@@ -964,7 +983,8 @@ pub fn start(r: &Run, x: usize, y: usize) -> Start {
+             // convert a known failed flight crossing into an unsafe direct move.
+             let entered = y * k.width + x;
+             if k.transition(k.start, entered, k.phase, entered)
+-                .is_some_and(|(at, _)| k.needs_flight(at) || k.stochastic.contains(&entered))
++                .is_some_and(|(at, _)| (k.needs_flight(at) && !k.unsafe_grounded_lava(at))
++                    || k.stochastic.contains(&entered))
+             {
+                 return Start::NoPath;
+             }
+diff --git a/docs/complexity-ledger.md b/docs/complexity-ledger.md
+index be066ae..922994e 100644
+--- a/docs/complexity-ledger.md
++++ b/docs/complexity-ledger.md
+@@ -3024,3 +3024,19 @@ chooses the existing arrow or its raised position in O(V+F) expected time.
+ Painting collects at most T visible raised arrows and draws them after the map
+ layers, O(T) extra scratch and bounded per-cell raster work for the selected
+ cell dimensions. No paint or cache decision reads hidden entities or game state.
++
++## Lava warnings and airborne ground contacts
++
++The warning examines one known tile per direct step or existing visible/remembered
++link arrival. Temporary flight reads the same bounded (0–2 world ticks) action
++projection as existing current warnings. Automatic routes do not cross lethal
++lava without enough flight. The route graph remains bounded by 8V(T+1), for V
++cells and T projected flight turns, with constant-size checks on each proposed
++edge; exhausted flight does not make acid, teeth or other ordinary ground
++hazards impassable to an already-grounded player.
++
++Ground-contact rules use the current flight predicate at contact. Lava, liquid
++acid, ground fire and ground triggers respect flight; airborne gas, steam,
++air-scattered leaves, the advancing Collapse fire and an existing burn remain independent. Measured timing
++has not been benchmarked; these checks use existing action and world-turn
++boundaries and add no gameplay RNG.
