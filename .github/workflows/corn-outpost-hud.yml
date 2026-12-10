@@ -1,0 +1,63 @@
+name: Compare Corn elixir HUD with production baseline
+on:
+  push:
+    branches: [qa/r52-corn-outpost-hud-20261210]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: baseline
+            sha: c2a76a8deab2c1281a9f282e3348c36b573b43a5
+          - variant: candidate
+            sha: c3521b0d871f9fbc43d6871847166cd4d50624c2
+    runs-on: ubuntu-24.04
+    env:
+      RUST_MIN_STACK: "33554432"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev
+      - name: Compare existing two failing fixtures
+        shell: bash
+        run: |
+          set +e
+          cargo test --locked -p corpse-desktop --bin corpse-desktop hud_empty_ring_box_and_status_strip_have_no_placeholder_ink > empty.log 2>&1
+          a=$?
+          cargo test --locked -p corpse-desktop --bin corpse-desktop source_185_observed_status_and_scheduler_cases > statuses.log 2>&1
+          b=$?
+          set -e
+          tail -22 empty.log
+          tail -24 statuses.log
+          test "$a" = 101
+          test "$b" = 101
+          grep -F 'placeholder ink at row 660' empty.log
+          grep -F '"flags-venom-buffs-remembered"' statuses.log
+          grep -F 'Damage Reduction -1' statuses.log
+      - name: Check the new timer in the live HUD status projection
+        if: matrix.variant == 'candidate'
+        shell: bash
+        run: |
+          cat >> crates/corpse-desktop/src/statuses_ui.rs <<'RS'
+          #[cfg(test)]
+          #[test]
+          fn corn_elixir_status_shows_and_expires() {
+              let mut r: corpse_core::Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+              r.simulation_revision=52.0.into();
+              r.player.conditions.insert(corpse_core::outpost::IMMORTAL_UNTIL.into(),r.tick+20.);
+              let states=observe(&r,&r.player);
+              let status=states.iter().find(|s|s.name=="Temporary Immortality").expect("elixir status visible");
+              assert_eq!(status.duration,Some(20.));
+              assert!(inspect_description(52.,status).contains("1"));
+              r.tick+=20.;
+              assert!(!observe(&r,&r.player).iter().any(|s|s.name=="Temporary Immortality"));
+          }
+          RS
+          cargo test --locked -p corpse-desktop --bin corpse-desktop corn_elixir_status_shows_and_expires
