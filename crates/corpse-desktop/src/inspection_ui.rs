@@ -240,6 +240,7 @@ fn flavor(a: &Actor) -> String {
     match a.creature_kind.as_ref().map(String::as_str) {
         Some("eel")=>return corpse_core::new_creatures::EEL_INSPECTOR.into(),
         Some("shark")=>return corpse_core::new_creatures::SHARK_INSPECTOR.into(),
+        Some(corpse_core::man_eating_plant::KIND) => return "A huge flytrap grows out of the ground.".into(),
         Some("night-crawler")=>return corpse_core::new_creatures::NIGHT_HISTORY.into(),
         Some("skin-walker")=>return corpse_core::new_creatures::SKIN_HISTORY.into(),
         Some("saidribee-queen")=>return corpse_core::new_creatures::QUEEN_HISTORY.into(),
@@ -1475,10 +1476,14 @@ impl<'a> TileStack<'a> {
                 SceneMotion::Grows if !place.is_empty() => {
                     format!("{subject} {} from {place} over {below}{atmosphere}", motion.verb_for(subject))
                 }
+                SceneMotion::GrowsOut => {
+                    let place = if place.is_empty() { "the ground" } else { &place };
+                    format!("{subject} {} out of {place} over {below}{atmosphere}", motion.verb_for(subject))
+                }
                 _ => format!("{subject} {} over {below}{positioning}{atmosphere}", motion.verb_for(subject)),
             });
         }
-        let sentence = if !self.fixtures.is_empty() && !place.is_empty() {
+        let sentence = if matches!(motion, SceneMotion::GrowsOut) || (!self.fixtures.is_empty() && !place.is_empty()) {
             motion.describe(subject, &place)
         } else {
             default.into()
@@ -1497,6 +1502,7 @@ enum SceneMotion {
     Flies,
     Floats,
     Grows,
+    GrowsOut,
     Lies,
     Liquid { verb: &'static str, place: &'static str },
 }
@@ -1506,7 +1512,7 @@ impl SceneMotion {
             Self::Stands => "stands",
             Self::Flies => "flies",
             Self::Floats => "floats",
-            Self::Grows => "grows",
+            Self::Grows | Self::GrowsOut => "grows",
             Self::Lies => "lies",
             Self::Liquid { verb, .. } => verb,
         }
@@ -1527,6 +1533,7 @@ impl SceneMotion {
             Self::Stands => ("on", terrain),
             Self::Flies | Self::Floats => ("over", terrain),
             Self::Grows => ("from", terrain),
+            Self::GrowsOut => ("out of", if terrain.is_empty() { "the ground" } else { terrain }),
             Self::Lies => ("atop", terrain),
             Self::Liquid { place, .. } => ("", place),
         };
@@ -1679,6 +1686,7 @@ fn scene_motion_without_terrain(r: &Run, a: &Actor) -> SceneMotion {
     if corpse_core::dreamwalking::is_body(a) || scene_sleeping(a) { SceneMotion::Lies }
     else if corpse_core::dreamwalking::is_nightmare(a) { SceneMotion::Floats }
     else if travel::flying(r, a) { SceneMotion::Flies }
+    else if corpse_core::man_eating_plant::is(a) { SceneMotion::GrowsOut }
     else if has(a, "enemy:beast:rooted") { SceneMotion::Grows }
     else { SceneMotion::Stands }
 }
@@ -3038,6 +3046,23 @@ mod tests {
     }
 
     #[test]
+    fn grove_plant_inspector_uses_rooted_growth_and_previews_bite() {
+        let mut r = crate::non_euclidean_ui::tests::scene();
+        r.simulation_revision = 52.0.into();
+        r.player.stats.perception = 100.;
+        let f = r.floor_mut().unwrap();
+        f.substrates = vec!["sand".into(); f.tiles.len()].into();
+        let plant = corpse_core::population::create_actor_revision(
+            corpse_core::man_eating_plant::KIND, 901., 11., 12., false, 52.).unwrap();
+        r.actors_at_mut(r.depth).push(plant);
+        let report = observe_tile(&r, 11, 12);
+        assert_eq!(report.scene, "A man eating plant grows out of sand.");
+        let card = report.creature.unwrap().creature_card.unwrap();
+        assert!(card.mechanics.iter().any(|s| s.contains("enters an adjacent tile")));
+        assert!(card.enemy_melee.contains("HP/hit"));
+    }
+
+    #[test]
     fn scene_motion_keeps_rooted_and_ichor_wording_and_uses_flies_for_phasing() {
         let mut r = crate::non_euclidean_ui::tests::scene();
         r.simulation_revision = 52.0.into();
@@ -3974,7 +3999,7 @@ fn blocked(r: &Run, a: &Actor, b: &Actor) -> Option<&'static str> {
     if has(a, "enemy:beast:hold-only") {
         return Some("harmless");
     }
-    if has(a, "enemy:beast:rooted") {
+    if has(a, "enemy:beast:rooted") && !corpse_core::man_eating_plant::is(a) {
         return Some("rooted");
     }
     if hostile(r, a, b) && is_active(r, b, "Turning the Wheel") {

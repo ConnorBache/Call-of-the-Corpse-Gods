@@ -80,6 +80,9 @@ pub fn describe(r: &Run, a: &Actor, melee: [f64; 2],
     if is("skin-walker") {
         rows.push("Mimics weaker creatures; revealed within 2 tiles in sight.".into());
     }
+    if corpse_core::man_eating_plant::is(a) {
+        rows.push("Bites any creature that enters an adjacent tile. Other monsters leave it alone.".into());
+    }
     // Keep the ability sequence, but let high-stakes attacks lead the card.
     let priority = |id: &str| match id {
         "enemy:beast:banshee" | "enemy:beast:moon-laser" | "enemy:beast:detonate"

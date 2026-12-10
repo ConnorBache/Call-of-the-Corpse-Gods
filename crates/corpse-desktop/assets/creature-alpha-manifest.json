@@ -1,6 +1,6 @@
 {
   "counts": {
-    "authored-alpha-preserved": 6,
+    "authored-alpha-preserved": 7,
     "legacy-reference-needs-manual-mask": 72,
     "reviewed-partial-cleanup-needs-manual-edge-review": 3,
     "reviewed-targeted-alpha-repair-needs-manual-edge-review": 5
@@ -691,6 +691,22 @@
       "runtime_sha256": "e4dd517169f1c6b10d96788eb5464044b1d123cecc9b4e63d023b73ee5b4ddc3",
       "source_sha256": "50e71c43d290f69d37982bda38e7991e7b481b4b86e318141901a01756f4edf2",
       "status": "legacy-reference-needs-manual-mask",
+      "width": 1254
+    },
+    {
+      "candidate_review_status": "accepted",
+      "candidate_sha256": null,
+      "height": 1254,
+      "id": "man-eating-plant",
+      "legacy_rgba_sha256": null,
+      "legacy_webp_sha256": null,
+      "manual_queue_reasons": [],
+      "original_path": "crates/corpse-desktop/assets/creatures/man-eating-plant.png",
+      "reason": "Bestiary pixel-art illustration with original transparent background.",
+      "runtime_path": "crates/corpse-desktop/assets/creatures-rgba/man-eating-plant.png",
+      "runtime_sha256": "7e55181e545381121c3c77fefcd3736fbad0873b507169790e3d63edd0f94d39",
+      "source_sha256": "7e55181e545381121c3c77fefcd3736fbad0873b507169790e3d63edd0f94d39",
+      "status": "authored-alpha-preserved",
       "width": 1254
     },
     {

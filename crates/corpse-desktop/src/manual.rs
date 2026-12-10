@@ -692,16 +692,18 @@ fn compressed_ranges(depths:&[usize])->Vec<usize> {
     mapped.sort_unstable();mapped.dedup();mapped
 }
 fn archipelago_wildlife(entry:&Entry)->bool { matches!(entry.id.as_str(),"eel"|"shark") }
+fn grove_plant(entry: &Entry) -> bool { entry.id == corpse_core::man_eating_plant::KIND }
 fn page_subtitle(entry:&Entry)->String {
     let source=if archipelago_wildlife(entry) {"ARCHIPELAGO WATERS".into()}
+        else if grove_plant(entry) { "MEADOW AND FOREST GROVES".into() }
         else {first_depth(entry).map(|d|format!("FIRST APPEARS AT DEPTH {d:02}"))
             .unwrap_or_else(||"COMPANION".into())};
     format!("{} / {source}",entry.family.to_uppercase())
 }
 fn first_depth(entry: &Entry) -> Option<usize> {
-    // Habitat-dependent creatures share the Archipelago's earliest index band.
-    // This is not a guarantee of their individual spawn floor.
-    if archipelago_wildlife(entry) {return Some(1);}
+    // Index habitat-dependent creatures by the earliest habitat band, not a
+    // guaranteed individual spawn floor.
+    if archipelago_wildlife(entry) || grove_plant(entry) {return Some(1);}
     entry.ordinary_depths.iter().chain(&entry.conditional_depths).copied().min()
 }
 
@@ -825,9 +827,8 @@ fn actor_stat_values(actor: &corpse_core::Actor, revision: f64) -> [f64; 7] {
 /// No live actors, RNG, discovery changes or combat calibration from page colors.
 fn stat_rows(entry: &Entry, revision: f64) -> Vec<(&'static str, String)> {
     let mut depths = birth_depths(entry, revision);
-    // The native aquatic templates have fixed stats. Their habitat, not a
-    // prescribed numeric depth list, controls their spawn eligibility.
-    if depths.is_empty() && archipelago_wildlife(entry) && revision >= 52. {
+    // Habitat templates have fixed stats but no prescribed numeric depth list.
+    if depths.is_empty() && (archipelago_wildlife(entry) || grove_plant(entry)) && revision >= 52. {
         depths.push(1);
     }
     let mut bounds: Option<([f64; 7], [f64; 7])> = None;
@@ -1252,6 +1253,26 @@ mod tests {
         }
     }
     #[test]
+    fn grove_plant_page_has_authored_history_heartless_mechanics_and_transparent_art() {
+        let mut manual = Manual::new();
+        let entry = manual.catalog.entries.iter().find(|e| grove_plant(e)).unwrap().clone();
+        let actor = birth_actor(&entry, 1, 52.).unwrap();
+        assert_eq!(page_id_for_actor(&actor), Some(corpse_core::man_eating_plant::KIND));
+        assert_eq!(natural_history(&entry), corpse_core::man_eating_plant::HISTORY);
+        assert_eq!(page_subtitle(&entry), "WILD / MEADOW AND FOREST GROVES");
+        assert_ranges(&entry, &[actor], 52.);
+        for name in ["Snap", "Heartless", "Rooted", "Everburn"] {
+            assert!(entry.mechanics.iter().any(|m| m.name == name));
+        }
+        manual.preview_all();
+        assert!(manual.select_id(&entry.id));
+        manual.prepare_art();
+        let (_, art) = manual.art.as_ref().expect("plant portrait");
+        assert!(art.rgba.chunks_exact(4).any(|p| p[3] == 0));
+        assert!(art.rgba.chunks_exact(4).any(|p| p[3] == 255));
+    }
+
+    #[test]
     fn shark_manual_uses_authored_prose_and_fixed_birth_stats() {
         let m=Manual::new();
         let shark=m.catalog.entries.iter().find(|e|e.id=="shark").unwrap();
@@ -1428,6 +1449,9 @@ mod tests {
                     let actor=corpse_core::population::create_population_actor_revision(
                         &mut 1.,&mut floor,&entry.id,12,false,&mut rng,revision).unwrap();
                     assert_ranges(entry,&[actor],revision);
+                } else if actors.is_empty() && grove_plant(entry) && revision >= 52. {
+                    let actor = corpse_core::population::create_actor_revision(&entry.id, 1., 2., 2., false, revision).unwrap();
+                    assert_ranges(entry, &[actor], revision);
                 } else if actors.is_empty() { assert!(stat_rows(entry, revision).iter().all(|r| r.1 == "Varies")); }
                 else { assert_ranges(entry, &actors, revision); }
             }
@@ -1823,6 +1847,7 @@ corpse_core::population::fungus_revision(d as u32, revision).unwrap()
                 "dragon" => "The most dangerous of reptiles, a legendary predator found only in the depths of most magickal caves. And of course, in the Flesh, from whence they are spawned.",
                 "eel" => corpse_core::new_creatures::EEL_HISTORY,
                 "shark" => corpse_core::new_creatures::SHARK_HISTORY,
+                corpse_core::man_eating_plant::KIND => corpse_core::man_eating_plant::HISTORY,
                 "night-crawler" => corpse_core::new_creatures::NIGHT_HISTORY,
                 "skin-walker" => corpse_core::new_creatures::SKIN_HISTORY,
                 _ => panic!("Unexpected bestiary entry without authored history: {}", e.id),
@@ -1987,7 +2012,7 @@ mod discovery_privacy_tests {
         let mut p=Painter::new();
         let mut source=Painter::new();
         let mut prior=None;
-        for id in ["rat","eel","shark","kelpie","banshee","dragon"] {
+        for id in ["rat","eel","shark","man-eating-plant","kelpie","banshee","dragon"] {
             assert!(locked.select_id(id) && clear.select_id(id));
             clear.paint(&mut source);
             locked.paint(&mut p);
@@ -2041,7 +2066,7 @@ mod discovery_privacy_tests {
         let mut p=Painter::new();
         p.try_resize(1920,1080).unwrap();
         p.set_responsive_canvas(false);
-        for id in ["eel","shark","kelpie","banshee","dragon"] {
+        for id in ["man-eating-plant","eel","shark","kelpie","banshee","dragon"] {
             assert!(manual.select_id(id));
             for discovered in [false,true] {
                 manual.preview=discovered;

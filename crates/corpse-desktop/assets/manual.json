@@ -1373,6 +1373,50 @@
       "forms": []
     },
     {
+      "id": "man-eating-plant",
+      "kind": "man-eating-plant",
+      "name": "Man Eating Plant",
+      "glyph": "P",
+      "color": "#a4bd55",
+      "description": "A Man Eating Plant grows out of the ground.",
+      "naturalHistory": "A huge ancestor of the Venus Fly Trap, the Man Eating Plant will eat anything it catches, person or monster.",
+      "health": null,
+      "stats": null,
+      "mechanics": [
+        {
+          "name": "Snap",
+          "text": "Bites any creature that enters an adjacent tile. Other monsters leave it alone.",
+          "cost": 0
+        },
+        {
+          "name": "Rooted",
+          "text": "Cannot move.",
+          "cost": 0
+        },
+        {
+          "name": "Heartless",
+          "text": "Drops no heart.",
+          "cost": 0
+        },
+        {
+          "name": "Everburn",
+          "text": "Once lit, it burns indefinitely.",
+          "cost": 0
+        }
+      ],
+      "sources": [
+        {
+          "kind": "terrain",
+          "text": "Dry Brush groves in meadows and forests."
+        }
+      ],
+      "ordinaryDepths": [],
+      "conditionalDepths": [],
+      "asset": "man-eating-plant",
+      "family": "wild",
+      "forms": []
+    },
+    {
       "id": "samara",
       "kind": "samara",
       "name": "Devil's Samara Tree",
