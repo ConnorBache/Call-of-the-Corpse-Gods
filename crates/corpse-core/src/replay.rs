@@ -226,6 +226,8 @@ pub struct ReplayRecord {
     pub future_floor_retains_policy_from: Field<usize>,
     #[serde(default, skip_serializing_if = "Field::is_missing")]
     pub blood_dr_rules_from: Field<usize>,
+    #[serde(default, skip_serializing_if = "Field::is_missing")]
+    pub clay_displace_from: Field<usize>,
     pub seed: String,
     pub mode: String,
     #[serde(default, skip_serializing_if = "Field::is_missing")]
@@ -353,6 +355,7 @@ impl ReplayRecord {
             ichor_fire_rules_from: match run.ichor_fire_rules_from { Field::Value(n) => n.into(), _ => Field::Missing },
             future_floor_retains_policy_from: run.future_floor_retains_policy_from.clone(),
             blood_dr_rules_from: run.blood_dr_rules_from.clone(),
+            clay_displace_from: run.clay_displace_from.clone(),
             future_floor_rules_from: match run.future_floor_rules_from { Field::Value(n) => n.into(), _ => Field::Missing },
             firebolt_travel_from: match run.firebolt_travel_from { Field::Value(n) => n.into(), _ => Field::Missing },
             avatar_starter_policy: run.avatar_starter_policy.clone(),
@@ -777,6 +780,9 @@ impl ReplayRecord {
             && matches!(self.ichor_fire_rules_from, Field::Value(n) if n <= self.commands.len())) {
             return Err(StorageError("Invalid Ichor fire rules replay boundary".into()));
         }
+        if !crate::revision50_terrain::valid_clay_displace(&self.clay_displace_from, self.simulation_revision.value_or(29.), self.commands.len()) {
+            return Err(StorageError("Invalid Clay Army displacement boundary".into()));
+        }
         if !crate::divine_combat::valid_dr_rules(&self.blood_dr_rules_from, self.simulation_revision.value_or(29.), self.commands.len()) {
             return Err(StorageError("Invalid ability DR rule boundary".into()));
         }
@@ -850,6 +856,7 @@ impl ReplayRecord {
         crate::future_floor::apply_replay_policy(&mut engine.run, &self.future_floor_rules_from, cursor);
         crate::future_floor::apply_retention_policy(&mut engine.run, &self.future_floor_retains_policy_from, cursor);
         crate::divine_combat::apply_dr_replay_policy(&mut engine.run, &self.blood_dr_rules_from, cursor);
+        crate::revision50_terrain::apply_clay_displace_replay_policy(&mut engine.run, &self.clay_displace_from, cursor);
         crate::firebolt_travel::apply_replay_policy(&mut engine.run, &self.firebolt_travel_from, cursor);
         if cursor==0 {engine.set_legacy_revert(self.version==1.0||self.revert_policy.as_ref().map(String::as_str)==Some("legacy"));}
         if self.version==2.0&&self.snapshot_from.as_ref()==Some(&cursor) {engine.set_legacy_revert(false);}
@@ -931,6 +938,7 @@ impl ReplaySession {
         crate::future_floor::apply_replay_policy(&mut initial, &record.future_floor_rules_from, 0);
         crate::future_floor::apply_retention_policy(&mut initial, &record.future_floor_retains_policy_from, 0);
         crate::divine_combat::apply_dr_replay_policy(&mut initial, &record.blood_dr_rules_from, 0);
+        crate::revision50_terrain::apply_clay_displace_replay_policy(&mut initial, &record.clay_displace_from, 0);
         let mut engine=Engine::new_for_replay(initial.clone())?;
         record.apply_policy(&mut engine,0).map_err(StorageError)?;
         Ok(Self {
@@ -1011,6 +1019,7 @@ impl ReplaySession {
         crate::future_floor::apply_replay_policy(&mut initial, &record.future_floor_rules_from, 0);
         crate::future_floor::apply_retention_policy(&mut initial, &record.future_floor_retains_policy_from, 0);
         crate::divine_combat::apply_dr_replay_policy(&mut initial, &record.blood_dr_rules_from, 0);
+        crate::revision50_terrain::apply_clay_displace_replay_policy(&mut initial, &record.clay_displace_from, 0);
         let mut engine=Engine::new_for_replay(initial.clone())?;
         record.apply_policy(&mut engine,0).map_err(StorageError)?;
         Ok(Self {
@@ -1042,8 +1051,12 @@ impl ReplaySession {
         if self.record.future_floor_retains_policy_from.as_ref() == Some(&self.cursor) {
             crate::future_floor::apply_retention_policy(&mut self.engine.run, &self.record.future_floor_retains_policy_from, self.cursor);
         }
+        if self.record.clay_displace_from.as_ref() == Some(&self.cursor) {
+            crate::revision50_terrain::apply_clay_displace_replay_policy(&mut self.engine.run,&self.record.clay_displace_from,self.cursor);
+        }
         if self.record.blood_dr_rules_from.as_ref() == Some(&self.cursor) {
             crate::divine_combat::apply_dr_replay_policy(&mut self.engine.run, &self.record.blood_dr_rules_from, self.cursor);
+            crate::revision50_terrain::apply_clay_displace_replay_policy(&mut self.engine.run, &self.record.clay_displace_from, self.cursor);
         }
         if self.record.soul_stone_from.as_ref()==Some(&self.cursor) || self.record.soul_stone_overflow_from.as_ref()==Some(&self.cursor)
             || self.record.river_on_stone_from.as_ref()==Some(&self.cursor) || self.record.remains_rules_from.as_ref()==Some(&self.cursor) || self.record.phantasmii_blessings_from.as_ref()==Some(&self.cursor) || self.record.mercuria_amulet_from.as_ref()==Some(&self.cursor) || self.record.local_floor_ticks_from.as_ref()==Some(&self.cursor) || self.record.banshee_shriek_from.as_ref()==Some(&self.cursor) || self.record.phantasmii_discount_from.as_ref()==Some(&self.cursor) || self.record.borge_throw_from.as_ref()==Some(&self.cursor) || self.record.minotaur_bump_from.as_ref()==Some(&self.cursor) || self.record.death_gas_rules_from.as_ref()==Some(&self.cursor) || self.record.screamer_range_from.as_ref()==Some(&self.cursor) || self.record.half_here_energy_from.as_ref()==Some(&self.cursor) || self.record.half_here_lock_from.as_ref()==Some(&self.cursor) || self.record.blood_mist_fire_rules_from.as_ref()==Some(&self.cursor) || self.record.future_floor_rules_from.as_ref()==Some(&self.cursor) || self.record.gas_rules_from.as_ref()==Some(&self.cursor) || self.record.commandment_rules_from.as_ref()==Some(&self.cursor) || self.record.screamer_rules_from.as_ref()==Some(&self.cursor) || self.record.ragelight_rules_from.as_ref()==Some(&self.cursor) || self.record.collapse_rules_from.as_ref()==Some(&self.cursor) || self.record.balance_rules_from.as_ref()==Some(&self.cursor) || self.record.beckoning_rules_from.as_ref()==Some(&self.cursor) || self.record.riptide_rally_from.as_ref()==Some(&self.cursor) || self.record.star_power_from.as_ref()==Some(&self.cursor) || self.record.dream_shards_from.as_ref()==Some(&self.cursor) || self.record.stone_seal_from.as_ref()==Some(&self.cursor) || self.record.adjacent_attack_sight_from.as_ref()==Some(&self.cursor) || self.record.ichor_fire_rules_from.as_ref()==Some(&self.cursor) || self.record.execute_rules_from.as_ref()==Some(&self.cursor) || self.record.whole_heart_energy_from.as_ref()==Some(&self.cursor) || self.record.vent_dispersion_from.as_ref()==Some(&self.cursor) || self.record.vent_depth_pacing_from.as_ref()==Some(&self.cursor) || self.record.collapse_landing_and_teeth_from.as_ref()==Some(&self.cursor) || self.record.brush_silhouette_from.as_ref()==Some(&self.cursor) || self.record.inventor_heart_only_from.as_ref()==Some(&self.cursor) || self.record.vision_birthers_from.as_ref()==Some(&self.cursor) || self.record.flood_ichor_from.as_ref()==Some(&self.cursor) || self.record.bombardier_retaliation_from.as_ref()==Some(&self.cursor) || self.record.steam_rules_from.as_ref()==Some(&self.cursor) || self.record.ember_rules_from.as_ref()==Some(&self.cursor) || self.record.ring_rules_from.as_ref()==Some(&self.cursor) || self.record.potion_rules_from.as_ref()==Some(&self.cursor) || self.record.potion_retirements_from.as_ref()==Some(&self.cursor) || self.record.amulet_rules_from.as_ref()==Some(&self.cursor) || self.record.snapshot_from.as_ref()==Some(&self.cursor) || self.record.firebolt_travel_from.as_ref()==Some(&self.cursor) {self.record.apply_policy(&mut self.engine,self.cursor).map_err(crate::engine::EngineError)?;}
@@ -1112,6 +1125,7 @@ impl ReplaySession {
         crate::future_floor::apply_replay_policy(&mut initial, &self.record.future_floor_rules_from, 0);
         crate::future_floor::apply_retention_policy(&mut initial, &self.record.future_floor_retains_policy_from, 0);
         crate::divine_combat::apply_dr_replay_policy(&mut initial, &self.record.blood_dr_rules_from, 0);
+        crate::revision50_terrain::apply_clay_displace_replay_policy(&mut initial, &self.record.clay_displace_from, 0);
         self.engine = Engine::new_for_replay(initial)?;
         self.record.apply_policy(&mut self.engine,0).map_err(StorageError)?;
         self.cursor = 0;

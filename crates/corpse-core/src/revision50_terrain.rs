@@ -48,6 +48,78 @@ fn clay_plan_for_run(r:&crate::Run,x:f64,y:f64,known_only:bool)->Result<Placemen
     clay_preview(r.simulation_revision.value_or(29.),from,to,legal)
 }
 
+pub(crate) fn valid_clay_displace(from:&crate::Field<usize>,revision:f64,len:usize)->bool{
+    from.is_missing()||matches!(from,crate::Field::Value(n) if revision>=52.&&*n<=len)
+}
+pub(crate) fn admit_clay_displace(r:&mut crate::Run)->Result<(),String>{
+    let revision=r.simulation_revision.value_or(29.);
+    if !valid_clay_displace(&r.clay_displace_from,revision,r.replay.len()){
+        return Err("Invalid Clay Army displacement boundary".into());
+    }
+    if revision>=52.&&r.clay_displace_from.is_missing(){r.clay_displace_from=r.replay.len().into();}
+    Ok(())
+}
+pub(crate) fn apply_clay_displace_replay_policy(r:&mut crate::Run,from:&crate::Field<usize>,cursor:usize){
+    if from.as_ref()==Some(&cursor){r.clay_displace_from=cursor.into();}
+    else if cursor==0{r.clay_displace_from=crate::Field::Missing;}
+}
+
+/// Move loose contents to separate, nearest safe cells in the same plane.
+/// Plan the whole displacement before touching an item or a corpse. The stable
+/// ordering never consumes RNG. Scans ground/actors for a normal activation;
+/// only an occupied departure tile needs a sorted search of the floor.
+fn displace_clay_contents(r:&mut crate::Run,from:Cell)->bool{
+    use std::collections::HashSet;
+    use crate::dreamwalking::{dream_actor,dream_item};
+    let depth=r.depth;
+    let key=depth.to_string();
+    let dream=dream_actor(r,&r.player);
+    let source=(f64::from(from.x),f64::from(from.y));
+    let ground=r.ground.get(&key).map_or(&[][..],|s|s.as_slice());
+    let items:Vec<_>=ground.iter().enumerate()
+        .filter(|(_,g)|(g.x,g.y)==source&&dream_item(r,&g.item)==dream)
+        .map(|(i,_)|i).collect();
+    let corpses:Vec<_>=r.actors_at(depth).iter().filter(|a|a.dead.value_or(false)
+        &&(a.x,a.y)==source&&dream_actor(r,a)==dream).map(|a|a.id).collect();
+    if items.is_empty()&&corpses.is_empty(){return true;}
+    let Some(f)=r.floor()else{return false;};
+    let w=f.width();
+    // Keep objects away from anything occupying ground or a living body.
+    let key_for=|x:f64,y:f64|crate::item_placement::cell_key(f,x,y);
+    let mut occupied:HashSet<_>=ground.iter().filter(|g|dream_item(r,&g.item)==dream)
+        .map(|g|key_for(g.x,g.y)).collect();
+    occupied.extend(r.actors_at(depth).iter().filter(|a|dream_actor(r,a)==dream).map(|a|key_for(a.x,a.y)));
+    occupied.extend([key_for(source.0,source.1),key_for(r.player.x,r.player.y)]);
+    occupied.extend(f.revision50_terrain.as_ref().into_iter().flatten().flat_map(|m|&m.cells)
+        .map(|c|key_for(f64::from(c.x),f64::from(c.y))));
+    let mut destinations:Vec<_>=f.tiles.iter().enumerate().filter_map(|(at,tile)|{
+        let x=at%w;let y=at/w;
+        if matches!(tile.as_str(),"wall"|"tree"|"pit"|"chasm"|"lava"|"acid"|"hellfire"|"mouth"|"teeth"|"grate"|"wall vent")
+            || occupied.contains(&(at as f64).to_bits())
+            || raised_wall_at(r,Cell{x:x as i32,y:y as i32})
+            || crate::terrain_runtime::hellfire_at(f,at)
+            || crate::environment::fire_active(f,at) {return None;}
+        let d=(x as i64-i64::from(from.x)).pow(2)+(y as i64-i64::from(from.y)).pow(2);
+        Some((d,at))
+    }).collect();
+    if destinations.len()<items.len()+corpses.len(){return false;}
+    destinations.sort_unstable();
+    let mut positions=destinations.into_iter().map(|(_,i)|((i%w)as f64,(i/w)as f64));
+    if !items.is_empty(){
+        let entries=crate::mutation_journal::make_mut(r.ground.get_mut(&key).unwrap());
+        for i in items{(entries[i].x,entries[i].y)=positions.next().unwrap();}
+    }
+    if !corpses.is_empty(){
+        let actors=r.actors_at_mut(depth);
+        for id in &corpses{
+            let a=actors.iter_mut().find(|a|a.id==*id).unwrap();
+            (a.x,a.y)=positions.next().unwrap();
+        }
+        for id in corpses{crate::corpse_placement::sever(r,id);}
+    }
+    true
+}
+
 /// Transactional Clay placement: movement and terrain/payment either all commit
 /// or restore the opening state. Reuses ordinary movement/hazard rules. COW Run
 /// clone cost is documented; this is not a per-frame or per-path-query clone.
@@ -70,6 +142,9 @@ pub fn activate_clay(r:&mut crate::Run,x:f64,y:f64)->Result<bool,crate::engine::
     if r.actors_at(r.depth).iter().any(|a|a.hp>0. && !a.dead.value_or(false)
         && crate::dreamwalking::same_plane(r,&r.player,a)
         && crate::portals::same_position(r,a,departure.x as f64,departure.y as f64)) {
+        *r=before;return Ok(false);
+    }
+    if r.clay_displace_from.as_ref().is_some() && !displace_clay_contents(r,departure) {
         *r=before;return Ok(false);
     }
     let revision=r.simulation_revision.value_or(29.);
@@ -677,6 +752,42 @@ mod tests {
         assert!(clay_blocks_run(&r,&r.player,old.0,old.1));
         r.player.active.push("etill-phase-through".into());
         assert!(clay_blocks_run(&r,&r.player,old.0,old.1));
+    }
+    fn cargo(r:&mut crate::Run) {
+        let (x,y)=(r.player.x,r.player.y);
+        let depth=r.depth;
+        let body=&mut r.actors_at_mut(depth)[0];
+        body.x=x;body.y=y;body.hp=0.;body.dead=true.into();
+        r.ground.insert(depth.to_string(),std::sync::Arc::new(vec![
+            crate::GroundItem{x,y,item:crate::Item{id:812.,kind:"potion".into(),..Default::default()}},
+            crate::GroundItem{x,y,item:crate::Item{id:813.,kind:"potion".into(),..Default::default()}},
+        ]));
+    }
+    #[test]
+    fn clay_pushes_items_and_corpse_to_distinct_nearest_safe_cells(){
+        let mut r=run();r.simulation_revision=52.0.into();r.player.abilities.push(CLAY_ARMY.into());
+        admit_clay_displace(&mut r).unwrap();cargo(&mut r);
+        let (x,y)=(r.player.x,r.player.y);
+        let f=r.floor_mut().unwrap();let w=f.width();
+        f.tiles[(y as usize-1)*w+x as usize]="chasm".into();
+        assert!(activate_clay(&mut r,x+1.,y).unwrap());
+        let ground=r.ground.get(&r.depth.to_string()).unwrap();
+        assert_eq!(ground.iter().map(|e|(e.item.id,e.x,e.y)).collect::<Vec<_>>(),[(812.,x-1.,y),(813.,x,y+1.)]);
+        let corpse=&r.actors_at(r.depth)[0];
+        assert!(corpse.dead.value_or(false));assert_eq!((corpse.x,corpse.y),(x-1.,y-1.));
+        assert!(clay_blocks_run(&r,&r.player,x,y));assert_eq!(r.player.energy,0.);
+    }
+    #[test]
+    fn clay_keeps_old_replay_position_and_does_not_delete_items_when_trapped(){
+        let mut old=run();old.player.abilities.push(CLAY_ARMY.into());cargo(&mut old);
+        assert!(activate_clay(&mut old,13.,14.).unwrap());
+        assert!(old.ground.get("1").unwrap().iter().all(|e|(e.x,e.y)==(12.,14.)));
+        let mut r=run();r.simulation_revision=52.0.into();r.player.abilities.push(CLAY_ARMY.into());
+        admit_clay_displace(&mut r).unwrap();cargo(&mut r);
+        let f=r.floor_mut().unwrap();let w=f.width();
+        f.tiles.fill("wall".into()); f.tiles[14*w+12]="floor".into(); f.tiles[14*w+13]="floor".into();
+        let before=r.clone();
+        assert!(!activate_clay(&mut r,13.,14.).unwrap());assert_eq!(r,before);
     }
     #[test]
     fn clay_placement_uses_its_reserve_before_shared_energy() {

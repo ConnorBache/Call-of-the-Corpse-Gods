@@ -210,6 +210,7 @@ impl Snapshot {
         restored.future_floor_rules_from = run.future_floor_rules_from.clone();
         restored.future_floor_retains_policy_from = run.future_floor_retains_policy_from.clone();
         restored.blood_dr_rules_from = run.blood_dr_rules_from.clone();
+        restored.clay_displace_from = run.clay_displace_from.clone();
         restored.future_floor = run.future_floor.clone();
         crate::revision52_reserves::normalize_run(&mut restored).map_err(StorageError)?;
         crate::revision50::settle_current_duels(&mut restored);
@@ -667,6 +668,7 @@ pub fn remember_future(run: &mut Run, history: &History) -> Result<()> {
     copy.future_floor_rules_from = Field::Missing;
     copy.future_floor_retains_policy_from = Field::Missing;
     copy.blood_dr_rules_from = Field::Missing;
+    copy.clay_displace_from = Field::Missing;
     copy.future_floor = None;
     run.future = Some(storage::serialize(&copy)?.into());
     Ok(())
@@ -745,6 +747,7 @@ fn commit_future41(run:&mut Run, history:&mut History, mut restored:Run, next_hi
     restored.future_floor_rules_from=run.future_floor_rules_from.clone();
     restored.future_floor_retains_policy_from = run.future_floor_retains_policy_from.clone();
     restored.blood_dr_rules_from = run.blood_dr_rules_from.clone();
+    restored.clay_displace_from = run.clay_displace_from.clone();
     restored.future_floor=run.future_floor.clone();
     restored.run_id=run.run_id.clone();restored.future=None;
     *history=next_history;*run=restored;retain_costs(run,ledger);crate::health_dirty::invalidate(run);
@@ -816,6 +819,7 @@ pub fn restore_future(run: &mut Run, history: &mut History) -> Result<bool> {
         restored.future_floor_rules_from = run.future_floor_rules_from.clone();
         restored.future_floor_retains_policy_from = run.future_floor_retains_policy_from.clone();
         restored.blood_dr_rules_from = run.blood_dr_rules_from.clone();
+        restored.clay_displace_from = run.clay_displace_from.clone();
         restored.future_floor = run.future_floor.clone();
     restored.run_id = run.run_id.clone();
     restored.future = None;
@@ -1315,6 +1319,7 @@ impl Engine {
         crate::ichor_fire_rules::admit_current(&mut run).map_err(StorageError)?;
         crate::future_floor::admit_current(&mut run).map_err(StorageError)?;
         crate::divine_combat::admit_dr_rules(&mut run).map_err(StorageError)?;
+        crate::revision50_terrain::admit_clay_displace(&mut run).map_err(StorageError)?;
         crate::firebolt_travel::admit_current(&mut run).map_err(StorageError)?;
         storage::validate(&run)?;
         storage::validate_current_revision(&run)?;
