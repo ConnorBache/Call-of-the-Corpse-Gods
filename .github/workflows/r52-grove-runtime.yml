@@ -1,0 +1,23 @@
+name: Verify live Man Eating Plant groves
+on:
+  push:
+    branches: [qa/r52-grove-runtime]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      RUST_MIN_STACK: '16777216'
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        persist-credentials: false
+    - name: Verify attacks, fire behavior and grove geometry
+      run: |
+        cargo test --locked -p corpse-core --lib man_eating_plant -- --nocapture
+        cargo test --locked -p corpse-core --lib plant_groves_root
+        cargo test --locked -p corpse-core --lib matches_shipped_wire_fields
+        cargo run --locked -p corpse-core --example grove_runtime
