@@ -1,0 +1,19 @@
+name: Verify ally Chronicle visibility
+on:
+  push:
+    branches: ["qa/r52-ally-chronicle-20261210"]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    env:
+      RUST_MIN_STACK: "33554432"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked -p corpse-core --lib ally_chronicle -- --nocapture
+      - run: cargo test --locked -p corpse-core --lib replay_policy
+      - run: cargo test --locked -p corpse-core --test chronicle_noise_revision46
+      - run: cargo test --locked -p corpse-core --test mini_me_offscreen
