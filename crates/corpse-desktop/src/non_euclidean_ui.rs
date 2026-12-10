@@ -46,7 +46,7 @@ fn observed_group<'a>(run: &'a Run, observation: &vision::TerrainObservation, at
     -> Option<&'a pockets::NonEuclideanGroup>
 {
     let f = run.floor()?;
-    let o = observation.cells.get(at).filter(|o|o.current || o.remembered)?;
+    let o = observation.cells.get(at).filter(|o| !o.shifting_pit && (o.current || o.remembered))?;
     if f.speed_up_terrain.value_or(false) && pockets::speedup_at(f, at).is_some()
         && o.tile.as_deref() != Some("speed-up") { return None; }
     pockets::assigned_group_at(f, at)
@@ -63,7 +63,7 @@ pub fn observed_exits(run: &Run, observation: &vision::TerrainObservation, at: u
     let Some(group) = observed_group(run, observation, at) else { return vec![]; };
     let exits = if at == group.destination { group.sources.clone() } else { vec![group.destination] };
     let fast = f.speed_up_terrain.value_or(false) && pockets::speedup_at(f, at).is_some();
-    exits.into_iter().filter(|&exit| known(observation, exit)
+    exits.into_iter().filter(|&exit| known(observation, exit) && !observation.cells[exit].shifting_pit
         && (!fast || observation.cells[exit].tile.as_deref() == Some("speed-up"))).collect()
 }
 /// Walking-only local reversal, using the same observed terrain as the exits.

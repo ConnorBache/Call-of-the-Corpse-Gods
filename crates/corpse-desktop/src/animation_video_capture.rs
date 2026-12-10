@@ -208,3 +208,98 @@ fn capture_generated_blizzards() {
         assert!(encoder.wait().unwrap().success());
     }
 }
+
+#[test]
+#[ignore = "explicit native Shifting Pit phase review capture"]
+fn capture_shifting_pit_phases() {
+    use corpse_core::shifting_pit;
+    let output = std::path::PathBuf::from(std::env::var("CORPSE_SHIFTING_PIT_CAPTURE").expect("output directory"));
+    std::fs::create_dir_all(&output).unwrap();
+    let disk = |at: usize, w: usize, h: usize, radius: i32| -> Vec<usize> {
+        let (cx, cy) = ((at % w) as i32, (at / w) as i32);
+        (-radius..=radius).flat_map(|dy| (-radius..=radius).filter_map(move |dx| {
+            let (x,y)=(cx+dx,cy+dy);
+            (dx*dx+dy*dy <= radius*radius && x>=0 && y>=0 && x<w as i32 && y<h as i32)
+                .then(|| y as usize*w+x as usize)
+        })).collect()
+    };
+    let mut best = None;
+    for seed in ["shifting-pit-render-review", "blizzard-render-review", "terrain-census-r52-0024"] {
+        let Ok(mut run) = corpse_core::startup::create_avatar_run_rooms_first_native(seed) else {continue};
+        if corpse_core::startup::ensure_floors(&mut run, 36).is_err() { continue; }
+        let candidate = run.floors.iter().flat_map(|f| {
+            f.rooms_first_shifting_pits.as_ref().into_iter().flatten().map(move |p| (f,p))
+        }).filter_map(|(f,p)| {
+            let w=f.width(); let h=f.height();
+            let area=disk(p.center,w,h,3);
+            // Include the broadest changing footprint; prefer contorted-flesh
+            // rooms when the full-size shape is equally readable.
+            let clear=area.iter().filter(|&&q| f.tiles[q]=="floor").count();
+            let hell=f.rooms_first_terrain.as_ref().is_some_and(|a|a[p.center]=="contorted flesh");
+            let margin=disk(p.center,w,h,5);
+            let view=margin.iter().rev().copied().find(|q|!area.contains(q)&&f.tiles[*q]=="floor")?;
+            (clear>=9).then_some(((clear,hell),f.depth,p.center,view))
+        }).max_by_key(|(score,_,_,_)|*score);
+        if let Some((score,depth,center,view))=candidate {
+            if best.as_ref().is_none_or(|(n,_,_,_,_,_)|score>*n) { best=Some((score,seed,run,depth,center,view)); }
+            if score.0>=23 {break;}
+        }
+    }
+    let (_,seed,mut run,depth,center,viewer)=best.expect("no readable native Shifting Pit in review seeds");
+    run.depth=depth;
+    let (w,h)=(run.floor().unwrap().width(),run.floor().unwrap().height());
+    run.player.x=(viewer%w) as f64;
+    run.player.y=(viewer/w) as f64;
+    run.player.stats.perception=100.;
+    run.player.conditions.insert("allSeeingReveal".into(),1.);
+    run.player.conditions.insert("allSeeingDepth".into(),depth);
+    // Isolate this scheduled terrain effect so no monster actions or status
+    // ticks obscure the phase comparison. Terrain comes from the real generator.
+    run.actors_at_mut(depth).clear();
+    shifting_pit::tick(&mut run).unwrap();
+    let start=run.tick;
+    let state = |r:&Run| {
+        let p=r.floor().unwrap().rooms_first_shifting_pits.as_ref().unwrap().iter()
+            .find(|p|p.center==center).unwrap();
+        (p.radius,p.growing)
+    };
+    let mut painter=Painter::new();
+    painter.resize(1920,1080);
+    painter.set_responsive_canvas(true);
+    let mut captures=vec![];
+    for (phase,desired) in [1,2,3,2,1].into_iter().enumerate() {
+        let mut elapsed=0;
+        loop {
+            let (r,_)=state(&run);
+            if r==desired && (phase==0 || elapsed>0) {break;}
+            assert!(elapsed<70,"native pit failed to reach radius {desired}");
+            run.tick+=1.;
+            shifting_pit::tick(&mut run).unwrap();
+            elapsed+=1;
+        }
+        if phase>0 {assert!((10..=15).contains(&elapsed),"unblocked transition: {elapsed} turns");}
+        let mut view=observe::observe_with_profile(&run,&painter.profile);
+        view.hover=Some((center%w,center/w));
+        let report=crate::inspection_ui::observe_tile(&run,center%w,center/w);
+        painter.game_at(&view,&report.scene,false,430.);
+        let (cw,ch,ox,oy)=painter.map_layout(w,h);
+        let (x,y)=((center%w)as i32,(center/w)as i32);
+        let crop=painter.logical_damage_rect(ox+(x-5)*cw,oy+(y-5)*ch,11*cw,11*ch).unwrap();
+        let full=format!("phase-{}-radius-{}.png",phase+1,desired);
+        let mut png=png::Encoder::new(std::fs::File::create(output.join(&full)).unwrap(),painter.width as u32,painter.height as u32);
+        png.set_color(png::ColorType::Rgba);
+        png.set_depth(png::BitDepth::Eight);
+        png.write_header().unwrap().write_image_data(&painter.pixels).unwrap();
+        let f=run.floor().unwrap();
+        let cells=disk(center,w,h,3).iter().filter(|&&at|f.tiles[at]=="chasm").count();
+        captures.push(serde_json::json!({"phase":phase+1,"radius":desired,"turn":run.tick-start,"file":full,
+            "crop":[crop.x,crop.y,crop.w,crop.h],"chasm_tiles_in_view":cells,"inspector":report.scene}));
+    }
+    let counts:Vec<_>=captures.iter().map(|m|m["chasm_tiles_in_view"].as_u64().unwrap()).collect();
+    assert!(counts[0]<counts[1]&&counts[1]<counts[2]&&counts[2]>counts[3]&&counts[3]>counts[4],"{counts:?}");
+    assert_eq!(counts[0],counts[4],"the initial footprint must be restored after a full cycle");
+    std::fs::write(output.join("receipt.json"),serde_json::to_vec_pretty(&serde_json::json!({
+        "seed":seed,"depth":depth,"center":center,"captures":captures,
+        "source":"Native generated terrain, real pit ticks stepped with no actors, native desktop framebuffer."
+    })).unwrap()).unwrap();
+}
