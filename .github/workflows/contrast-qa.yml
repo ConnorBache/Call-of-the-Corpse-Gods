@@ -1,0 +1,97 @@
+name: Contrast settings QA
+on:
+  push:
+    branches: [qa/desktop-contrast-20261210]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: a0081d4e92f81612aa32ae1eb335cc75ca598778
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libsdl2-dev xvfb xauth xdotool imagemagick
+      - name: Desktop tests
+        run: SDL_VIDEODRIVER=dummy cargo test --locked -p corpse-desktop
+      - name: Native settings smoke
+        run: |
+          cargo build --locked --release -p corpse-desktop
+          xvfb-run -a --server-args="-screen 0 1920x1080x24" bash <<'SMOKE'
+          set -euxo pipefail
+          d="$(mktemp -d)"
+          export XDG_CONFIG_HOME="$d"
+          start() {
+            target/release/corpse-desktop --save "$d/run.json" --appearance "$d/appearance.json" > "$d/desktop.log" 2>&1 &
+            pid=$!
+            win="$(timeout 25 xdotool search --sync --onlyvisible --name '^CALL OF THE CORPSE GODS$')"
+            xdotool windowsize "$win" 1280 800
+            xdotool windowfocus "$win"
+            sleep 1
+          }
+          settings() {
+            xdotool mousemove --window "$win" 300 656 click 1
+            sleep .4
+          }
+          start
+          settings
+          xdotool mousemove --window "$win" 970 507 click --repeat 5 1
+          sleep .5
+          xdotool mousemove --window "$win" 800 580 click 1
+          sleep .5
+          jq -e '.contrast == 125' "$d/appearance.json"
+          import -window "$win" "$d/contrast-applied.png"
+          xdotool key Escape
+          sleep .4
+          xdotool key space
+          sleep 8
+          import -window "$win" "$d/gameplay-after-apply.png"
+          jq -e '.contrast == 125' "$d/appearance.json"
+          kill "$pid"
+          wait "$pid" || true
+          start
+          settings
+          xdotool key Down Down Down Left Left Left Left Left
+          xdotool mousemove --window "$win" 800 580 click 1
+          sleep .5
+          jq -e '.contrast == 100' "$d/appearance.json"
+          import -window "$win" "$d/contrast-neutral.png"
+          kill "$pid"
+          cat "$d/desktop.log"
+          mkdir -p /tmp/contrast-qa
+          cp "$d/"*.png /tmp/contrast-qa/
+          SMOKE
+      - name: Measure isolated texture filter cost
+        run: |
+          cat > /tmp/contrast-bench.rs <<RST
+          mod appearance_store {pub const DEFAULT_CONTRAST:u16=100;pub const MIN_CONTRAST:u16=50;pub const MAX_CONTRAST:u16=150;}
+          #[path="$PWD/crates/corpse-desktop/src/contrast_filter.rs"] mod contrast_filter;
+          fn main(){
+            let filter=contrast_filter::Filter::new(125).unwrap();
+            let pixels:Vec<u8>=(0usize..(1920*1080*4)).map(|x|x.wrapping_mul(15485863) as u8).collect();
+            let mut output=Vec::new();
+            for (w,h) in [(1920,1080),(70,36)] {
+              let mut sample=Vec::new();
+              for _ in 0..170 {
+                let start=std::time::Instant::now();
+                if w==1920 {filter.copy_rgba(std::hint::black_box(&pixels),&mut output);}
+                else {filter.copy_rect_rgba(std::hint::black_box(&pixels),1920*4,w,h,&mut output);}
+                std::hint::black_box(&output);
+                sample.push(start.elapsed());
+              }
+              let sample=&mut sample[10..];sample.sort_unstable();
+              println!("{w}x{h} filter only: median {:?}, p95 {:?}, p99 {:?}",sample[sample.len()/2],sample[sample.len()*95/100],sample[sample.len()*99/100]);
+            }
+          }
+          RST
+          rustc -O /tmp/contrast-bench.rs -o /tmp/contrast-bench
+          /tmp/contrast-bench
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: native-contrast-screens
+          path: /tmp/contrast-qa/
