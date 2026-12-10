@@ -249,7 +249,7 @@ pub(super) fn express(pre:&Prepared,outer_attempt:usize,extras:&[Value],mut mobs
     let blizzards: BTreeSet<_> = m.features.iter().flat_map(|f| f.blizzard.iter().copied())
         .filter(|p| !pre.occupied.contains(p) && !stairs.reserved.contains(p)
             && *p!=stairs.up.approach && stairs.down.as_ref().is_none_or(|s|*p!=s.approach)
-            && matches!(stairs.tile_at(*p),"snow"|"ice"))
+            && crate::rooms_first::blizzard_base_tile(stairs.tile_at(*p)))
         .map(pos).collect();
     if !blizzards.is_empty() { output["blizzards"]=json!(blizzards); }
     Some(output)
@@ -257,6 +257,27 @@ pub(super) fn express(pre:&Prepared,outer_attempt:usize,extras:&[Value],mut mobs
 
 pub(super) fn express_horde_mob(species:&str,at:usize,pack:Option<&str>,instance:Option<usize>,scripted:bool,blessings:u32)->Value{
     mob(species,point(at),pack,instance,scripted,blessings)
+}
+
+#[test]
+fn keeps_mountain_blizzard_indices_in_the_native_floor_plan() {
+    for seed in ["terrain-census-r52-0024","terrain-census-r52-0133"] {
+        for depth in 5..=22 {
+            let Some(pre)=prepare_with_terrain_options(seed,seed,depth,None,None,&[],true,true,true,true,true) else {continue;};
+            let s=&pre.stairs;
+            let expected:BTreeSet<_>=s.terrain().features.iter().flat_map(|f|f.blizzard.iter().copied())
+                .filter(|p| s.tile_at(*p)=="uneven stone" && !pre.occupied.contains(p) && !s.reserved.contains(p)
+                    && *p!=s.up.approach && s.down.as_ref().is_none_or(|d|*p!=d.approach)).map(pos).collect();
+            if expected.is_empty() {continue;}
+            let plan=express(&pre,0,&[],vec![],Value::Null,|_|0).unwrap();
+            let actual:BTreeSet<usize>=serde_json::from_value(plan["blizzards"].clone()).unwrap();
+            assert!(expected.is_subset(&actual));
+            let tiles=plan["tiles"].as_array().unwrap();
+            assert!(expected.iter().all(|&i|tiles[i]=="uneven stone"));
+            return;
+        }
+    }
+    panic!("expected a real Mountain blizzard in the regression seeds");
 }
 
 #[test]

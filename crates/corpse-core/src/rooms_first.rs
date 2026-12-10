@@ -459,9 +459,13 @@ fn validate_waterfalls(f:&Floor,enabled:bool)->bool{
     visited.len()==marks.len()
 }
 
+pub(crate) fn blizzard_base_tile(tile:&str)->bool {
+    matches!(tile,"snow"|"ice"|"uneven stone")
+}
+
 fn valid_blizzard_tiles(overlay:&[usize],base:&[String])->bool {
     overlay.windows(2).all(|w|w[0]<w[1])
-        && overlay.iter().all(|&i|base.get(i).is_some_and(|t|matches!(t.as_str(),"snow"|"ice"|"uneven stone")))
+        && overlay.iter().all(|&i|base.get(i).is_some_and(|t|blizzard_base_tile(t)))
 }
 
 /// Sparse, deterministic tile overlay. Kept separate so movement, appearance
