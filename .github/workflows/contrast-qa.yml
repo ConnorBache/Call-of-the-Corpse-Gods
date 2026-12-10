@@ -1,4 +1,7 @@
 name: Contrast settings QA
+concurrency:
+  group: contrast-settings-qa
+  cancel-in-progress: true
 on:
   push:
     branches: [qa/desktop-contrast-20261210]
@@ -47,7 +50,7 @@ jobs:
           import -window "$win" "$d/contrast-applied.png"
           xdotool key Escape
           sleep .4
-          xdotool key space
+          xdotool mousemove --window "$win" 850 675 click 1
           sleep 8
           import -window "$win" "$d/gameplay-after-apply.png"
           jq -e '.contrast == 125' "$d/appearance.json"
