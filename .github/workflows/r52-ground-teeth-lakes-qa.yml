@@ -1,0 +1,16 @@
+name: Verify Ground Teeth lakes
+on:
+  push:
+    branches: [qa/r52-ground-teeth-lakes]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      RUST_MIN_STACK: '16777216'
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+    - run: cargo test --locked -p corpse-core --lib rooms_first::native::lakes:: -- --nocapture
+    - run: cargo test --locked -p corpse-core --lib matches_shipped_wire_fields
