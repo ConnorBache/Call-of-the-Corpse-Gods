@@ -279,3 +279,23 @@ fn matches_shipped_wire_fields_except_versioned_ordinary_horde_selection(){
         assert_eq!(hash(&kept),expected,"wire parity seed {seed} depth {depth}");
     }
 }
+
+
+pub(super) fn survey(seed:&str,pre:&Prepared,v:&Value){
+    let s=&pre.stairs;
+    let z=&s.lighting.lakes;
+    let f=&z.terrain.floor;
+    let feats:Vec<_>=z.terrain.features.iter().enumerate().map(|(i,a)|{
+        let surviving=match a.kind{
+            "portal"=>a.destinations.iter().all(|(&p,&q)|s.tile_at(p)=="portal" && s.tile_at(q)=="portal"),
+            "ground vent"|"wall vent"|"everdark vent"|"torture pit"=>a.tiles.iter().all(|(&p,&t)|s.tile_at(p)==t),
+            "corpse fungus"=>v["mobs"].as_array().unwrap().iter().any(|m|m["species"]=="bastidion"&&m["at"]==json!(a.anchor)&&m["scripted"]==true),
+            _=>a.tiles.iter().any(|(&p,&t)|t==if a.kind=="river"{"deep water"}else{a.kind}
+                &&!z.overlay.contains_key(&p)&&s.tile_at(p)==t)
+        };
+        json!([a.kind,surviving,z.terrain.milestone==Some(i),biome_id(f.biomes[f.rooms[a.rooms[0]].part])])
+    }).collect();
+    let lakes:Vec<_>=z.lakes.iter().map(|l|json!([l.liquid,l.tiles.len(),biome_id(f.biomes[l.part])])).collect();
+    println!("CENSUS {}",json!({"seed":seed,"d":f.depth,"f":feats,"l":lakes,
+        "b":v["partitions"],"retry":v["geometry_retry"],"sphinx":pre.sphinx.is_some()}));
+}

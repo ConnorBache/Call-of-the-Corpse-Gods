@@ -1,0 +1,32 @@
+name: Census terrain with Everdark and Ground Teeth lakes
+on:
+  push:
+    branches: [qa/r52-terrain-variety-everdark]
+permissions:
+  contents: read
+jobs:
+  census:
+    strategy:
+      fail-fast: false
+      matrix:
+        start: [0, 40, 80, 120]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 23
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Run actual native campaign generator
+        env:
+          CORPSE_TERRAIN_CENSUS: "1"
+          RUST_MIN_STACK: "16777216"
+          CARGO_PROFILE_RELEASE_DEBUG: "0"
+        run: |
+          set -o pipefail
+          cargo run --locked --release -p corpse-core --example terrain_census -- ${{ matrix.start }} 40 > terrain-census.jsonl
+          node tools/terrain-census-summary.cjs terrain-census.jsonl
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: new-terrain-census-${{ matrix.start }}
+          path: terrain-census.jsonl
