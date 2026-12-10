@@ -1,0 +1,35 @@
+name: Verify Bee Outpost and Ground Arms
+on:
+  push:
+    branches: [qa/r52-bee-outpost-20261210]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    env:
+      RUST_MIN_STACK: "33554432"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_PROFILE_TEST_OPT_LEVEL: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 79326804cf40810811ac71c2a665d97ddeee1a92
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: review
+          persist-credentials: false
+      - name: Verify exact source tree
+        working-directory: source
+        run: |
+          git apply --index ../review/verification/bee-outpost.patch
+          git diff --cached --check
+          test "$(git write-tree)" = "064de2d5afccff23a1e325b7d454448b49ccb614"
+      - name: Verify native outpost, save round-trip and terrain placement
+        working-directory: source
+        run: |
+          cargo test --locked -p corpse-core --lib outpost -- --nocapture
+          cargo test --locked -p corpse-core --lib ground_arms -- --nocapture
