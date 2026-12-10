@@ -111,10 +111,10 @@ index e6c41e6ef5e7595eda6ef81404225c35ca44b499..7465870b317caee8ea56a9851127837e
              let a = actor(head, id).unwrap();
 diff --git a/crates/corpse-core/src/outpost.rs b/crates/corpse-core/src/outpost.rs
 new file mode 100644
-index 0000000000000000000000000000000000000000..747bdd5c2ae542fd06c8e063b56948d3b4342a26
+index 0000000000000000000000000000000000000000..01afcd321604d9b3e32e6fc339f35da09d91abca
 --- /dev/null
 +++ b/crates/corpse-core/src/outpost.rs
-@@ -0,0 +1,189 @@
+@@ -0,0 +1,193 @@
 +//! Hemogoblin Outposts: one saved room footprint, shared by the garrison.
 +use crate::{Actor, Floor, Item, Run, engine::{self, EngineError}};
 +use serde::{Deserialize,Serialize};
@@ -161,7 +161,9 @@ index 0000000000000000000000000000000000000000..747bdd5c2ae542fd06c8e063b56948d3
 +                if cells.contains(&exit) || !matches!(f.tiles[exit].as_str(),"floor"|"grass"|"shallow-water")
 +                    && !f.doors.as_ref().is_some_and(|d|d.contains_key(&exit.to_string())) {continue;}
 +                let (Some(left),Some(right))=(cell(f,x+dy,y-dx),cell(f,x-dy,y+dx)) else {continue;};
-+                if [left,right].iter().all(|p| cells.contains(p)
++                let covered=|side:usize|{let (sx,sy)=xy(f,side);cell(f,sx+dx,sy+dy)
++                    .is_some_and(|p|matches!(f.tiles[p].as_str(),"wall"|"tree"))};
++                if [left,right].iter().all(|p| cells.contains(p) && covered(*p)
 +                    && matches!(f.tiles[*p].as_str(),"floor"|"grass"|"shallow-water")) {
 +                    let mut pair=[left,right]; pair.sort_unstable(); flanks.push((exit,pair));
 +                }
@@ -195,6 +197,7 @@ index 0000000000000000000000000000000000000000..747bdd5c2ae542fd06c8e063b56948d3
 +    let Some(start)=cell(f,a.x as i32,a.y as i32) else {return Ok(true);};
 +    let is_inside=|b:&Actor|cell(f,b.x as i32,b.y as i32).is_some_and(|p|g.cells.contains(&p));
 +    let threat=target.filter(|b|is_inside(b));
++    let player_inside=is_inside(&r.player);
 +    if let Some(b)=threat{
 +        engine::actor_mut_trusted(r,a.id).unwrap().conditions.insert(ENGAGED.into(),1.);
 +        if engine::ai_outpost_attack(r,a,b,bonus)? {return Ok(true);}
@@ -219,7 +222,7 @@ index 0000000000000000000000000000000000000000..747bdd5c2ae542fd06c8e063b56948d3
 +        .filter_map(|b|cell(f,b.x as i32,b.y as i32)).collect();
 +    let mut targets=if threat.is_some(){
 +        crate::movement::DIRECTIONS.iter().filter_map(|d|cell(f,interest.0+d.x,interest.1+d.y)).collect::<Vec<_>>()
-+    }else if a.conditions.contains_key(ENGAGED) && !is_inside(&r.player) && r.player.x>=0. && r.player.y>=0. {
++    }else if a.conditions.contains_key(ENGAGED) && !player_inside && r.player.x>=0. && r.player.y>=0. {
 +        g.flanks.iter().filter(|(i,_)|f.tiles.get(*i).is_some_and(|t| !matches!(t.as_str(),"wall"|"tree"|"chasm"|"lava")))
 +            .min_by_key(|(i,_)|{let (x,y)=xy(f,*i);(x.abs_diff(interest.0)+y.abs_diff(interest.1),*i)})
 +            .map_or_else(Vec::new,|(_,pair)|pair.to_vec())
@@ -280,6 +283,7 @@ index 0000000000000000000000000000000000000000..747bdd5c2ae542fd06c8e063b56948d3
 +        }
 +        let a=engine::actor(&r,900.).unwrap().clone();
 +        assert_eq!((a.x,a.y),(8.,9.));
++        assert!(!crate::vision::line_of_sight(&r,&r.player,&a));
 +        let save=serde_json::to_vec(&r).unwrap();
 +        let mut r:Run=serde_json::from_slice(&save).unwrap();
 +        assert!(!may_chase(&r,&a));

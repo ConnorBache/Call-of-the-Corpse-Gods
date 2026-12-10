@@ -26,7 +26,7 @@ jobs:
         run: |
           git apply --index ../review/verification/hemogoblin-outpost.patch
           git diff --cached --check
-          test "$(git write-tree)" = "97b735cfe4e855051c8f7b2d6c4870d5c273c5bf"
+          test "$(git write-tree)" = "2db1c712dcc1a359ed4083d55e87757445b1b77a"
       - run: sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev
       - name: Native outpost encounters and older generation
         working-directory: source
