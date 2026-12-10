@@ -809,7 +809,7 @@ fn observe_palette(run: &Run, profile: &crate::appearance_profile::Profile, fles
         for cell in &mut cells {
             let i = cell.y * width + cell.x;
             if active.contains(&i) || (item_cells.contains(&i) && cell.label != "Fire") {
-                cell.animations.retain(|anim| matches!(anim, crate::render::Animation::Razorleaves { .. }));
+                cell.animations.retain(|anim| matches!(anim, crate::render::Animation::Razorleaves { .. } | crate::render::Animation::Waterfall));
             }
         }
         crate::illumination_ui::finish_cells(&mut cells, &light, width, profile);
