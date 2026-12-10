@@ -1,0 +1,31 @@
+name: Capture actual Shifting Pit phases
+on:
+  push:
+    branches: ["qa/shifting-pit-native-review-20261210"]
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      RUST_MIN_STACK: "67108864"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      SDL_VIDEODRIVER: dummy
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libsdl2-dev ffmpeg fonts-dejavu-core
+      - name: Run native simulator and frame buffer capture
+        run: |
+          export CORPSE_SHIFTING_PIT_CAPTURE="$PWD/shifting-pit-review"
+          cargo test --locked -p corpse-desktop --bin corpse-desktop capture_shifting_pit_phases -- --ignored --nocapture
+          python3 tools/shifting-pit-review.py "$CORPSE_SHIFTING_PIT_CAPTURE"
+          cat "$CORPSE_SHIFTING_PIT_CAPTURE/receipt.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shifting-pit-five-native-phases
+          path: shifting-pit-review
+          if-no-files-found: error
