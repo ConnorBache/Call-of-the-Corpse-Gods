@@ -7,12 +7,14 @@ const THRESHOLD: Duration = Duration::from_millis(100);
 struct Sample {
     elapsed: Duration,
     engine: Duration,
+    threshold: Duration,
     before: Run,
     after: Run,
     command: Command,
 }
 
 pub(crate) struct Recorder {
+    threshold:Duration,
     queue: Option<mpsc::Sender<Sample>>,
     writer: Option<thread::JoinHandle<()>>,
 }
@@ -26,15 +28,15 @@ impl Recorder {
                 if let Err(e) = write_capture(&directory,capture) { eprintln!("Turn bad: {e}"); }
             }
         }).ok()?;
-        Some(Self {queue:Some(queue),writer:Some(writer)})
+        Some(Self {threshold:THRESHOLD,queue:Some(queue),writer:Some(writer)})
     }
 
     // Ordinary turns make no additional snapshot and do no filesystem work.
     // Rare slow turns hand existing pre-state and a shared snapshot to a writer.
     pub(crate) fn capture(&self, elapsed:Duration, engine:Duration, before:Run, after:&Run, command:&Command) {
-        if elapsed < THRESHOLD {return;}
+        if elapsed < self.threshold {return;}
         if let Some(queue)=&self.queue {
-            let _=queue.send(Sample {elapsed, engine, before, after:after.clone(), command:command.clone()});
+            let _=queue.send(Sample {elapsed, engine, threshold:self.threshold, before, after:after.clone(), command:command.clone()});
         }
     }
 }
@@ -81,7 +83,7 @@ fn write_capture(root:&Path, s:Sample)->Result<(),String>{
         "simulationRevision":s.after.simulation_revision.as_ref(),
         "elapsedMs":s.elapsed.as_secs_f64()*1000.,
         "engineAndSetupMs":s.engine.as_secs_f64()*1000.,
-        "thresholdMs":THRESHOLD.as_millis(),
+        "thresholdMs":s.threshold.as_millis(),
         "before":{"floor":s.before.depth,"turn":s.before.tick,"replayCommands":s.before.replay.len()},
         "after":{"floor":s.after.depth,"turn":s.after.tick,"replayCommands":s.after.replay.len()},
         "command":s.command,
@@ -129,6 +131,27 @@ mod tests{
             while replay.step().unwrap() {}
             assert_eq!(replay.engine.run.tick,engine.run.tick);
         }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn live_dispatch_queues_exact_slow_turn_record(){
+        let root=std::env::temp_dir().join(format!("corpse-turn-bad-live-{}",std::process::id()));
+        let _=std::fs::remove_dir_all(&root);
+        let mut engine=crate::new_run("turn-bad-live-test","Avatar").unwrap();
+        let turn=engine.run.tick;
+        {
+            let mut recorder=Recorder::start(&root.join("native-save.json")).unwrap();
+            recorder.threshold=Duration::ZERO; // Deterministic test of the production hook.
+            let mut effects=crate::effects::Effects::default();
+            effects.turn_bad=Some(recorder);
+            assert!(crate::dispatch(&mut engine,&mut effects,0.,&Command::Wait).unwrap().took_turn);
+        }
+        let mut dirs=std::fs::read_dir(root.join("Turn bad")).unwrap();
+        let report:serde_json::Value=serde_json::from_slice(&std::fs::read(dirs.next().unwrap().unwrap().path().join("turn.json")).unwrap()).unwrap();
+        assert!(dirs.next().is_none());
+        assert_eq!(report["before"]["turn"],turn);
+        assert_eq!(report["after"]["turn"],engine.run.tick);
+        assert!(report["elapsedMs"].as_f64().unwrap()>=report["engineAndSetupMs"].as_f64().unwrap());
         std::fs::remove_dir_all(root).unwrap();
     }
 }
