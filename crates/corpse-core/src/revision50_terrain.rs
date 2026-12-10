@@ -98,7 +98,7 @@ fn displace_clay_contents(r:&mut crate::Run,from:Cell)->bool{
             || occupied.contains(&(at as f64).to_bits())
             || raised_wall_at(r,Cell{x:x as i32,y:y as i32})
             || crate::terrain_runtime::hellfire_at(f,at)
-            || crate::environment::fire_active(f,at) {return None;}
+            || f.environment.as_ref().and_then(|e|e.fire.get(at)).is_some_and(|&fire|fire>0.) {return None;}
         let d=(x as i64-i64::from(from.x)).pow(2)+(y as i64-i64::from(from.y)).pow(2);
         Some((d,at))
     }).collect();
@@ -759,8 +759,8 @@ mod tests {
         let body=&mut r.actors_at_mut(depth)[0];
         body.x=x;body.y=y;body.hp=0.;body.dead=true.into();
         r.ground.insert(depth.to_string(),std::sync::Arc::new(vec![
-            crate::GroundItem{x,y,item:crate::Item{id:812.,kind:"potion".into(),..Default::default()}},
-            crate::GroundItem{x,y,item:crate::Item{id:813.,kind:"potion".into(),..Default::default()}},
+            crate::GroundItem{x,y,item:crate::Item{id:812.,kind:"potion".into(),..Default::default()},..Default::default()},
+            crate::GroundItem{x,y,item:crate::Item{id:813.,kind:"potion".into(),..Default::default()},..Default::default()},
         ]));
     }
     #[test]
