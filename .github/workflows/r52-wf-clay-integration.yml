@@ -1,0 +1,28 @@
+name: Verify fair waterfalls, heart names, and Clay Army policies
+on:
+  push:
+    branches: [qa/r52-wf-clay-integration]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      SDL_VIDEODRIVER: dummy
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      RUST_MIN_STACK: '16777216'
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        persist-credentials: false
+    - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libsdl2-dev
+    - name: Verify terrain and Clay policies
+      run: |
+        cargo test --locked -p corpse-core --lib waterfall -- --nocapture
+        cargo test --locked -p corpse-core --lib matches_shipped_wire_fields
+        cargo test --locked -p corpse-core --lib revision50_terrain::
+        cargo test --locked -p corpse-core --lib replay_policy_tests
+        cargo test --locked -p corpse-desktop --bin corpse-desktop waterfall
+        cargo test --locked -p corpse-desktop --bin corpse-desktop clay_current_copy
+        cargo test --locked -p corpse-desktop --bin corpse-desktop display_names::
