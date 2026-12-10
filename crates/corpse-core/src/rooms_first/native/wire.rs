@@ -12,6 +12,9 @@ const PREFIX:&str="@native:";
 fn add(a:Point,b:Point)->Point {(a.0+b.0,a.1+b.1)}
 fn sub(a:Point,b:Point)->Point {(a.0-b.0,a.1-b.1)}
 fn bank_neighbors((x,y):Point)->[Point;4]{[(x,y-1),(x+1,y),(x,y+1),(x-1,y)]}
+fn s_tile_slide(stairs:&Stairs,p:Point)->bool {
+    stairs.tile_at(p)==super::features::TONGUE_SLIDE
+}
 fn current_bank(stairs:&Stairs,p:Point)->bool{
     !stairs.doors.contains(&p)&&matches!(stairs.tile_at(p),"shallow water"|"floor"|"grass"|"sand"|
         "chiseled stone"|"rocky earth"|"flesh"|"uneven stone"|"honeycomb"|"Extradimensional Space"|"snow"|
@@ -171,11 +174,11 @@ pub(super) fn prepare_with_terrain_options(seed:&str,terrain_seed:&str,depth:u32
     prepare_with_shifting(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,false)
 }
 pub(super) fn prepare_with_shifting(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool)->Option<Prepared>{
-    prepare_with_puddles(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false,None,false)
+    prepare_with_puddles(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false,None,false,false)
 }
-pub(super) fn prepare_with_puddles(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,loot_pacing:bool)->Option<Prepared>{
+pub(super) fn prepare_with_puddles(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,loot_pacing:bool,tongue_slides:bool)->Option<Prepared>{
     let mut primary=None;
-    let (stairs,_inner_attempt)=stairs::generate_with_puddles(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,|s|match objectives::primary(s){
+    let (stairs,_inner_attempt)=stairs::generate_with_puddles(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides,|s|match objectives::primary(s){
         Ok(obj)=>{primary=obj;true}
         Err(())=>false,
     })?;
@@ -226,6 +229,15 @@ pub(super) fn express(pre:&Prepared,outer_attempt:usize,extras:&[Value],mut mobs
     let stairs=&pre.stairs;
     let m=stairs.terrain();
     let f=&m.floor;
+    let mut slide_facings=BTreeMap::new();
+    for feature in m.features.iter().filter(|f|f.kind==super::features::TONGUE_SLIDE) {
+        for (&p,&d) in &feature.flow {
+            if s_tile_slide(stairs,p) {
+                let continues=feature.flow.contains_key(&add(p,d))&&s_tile_slide(stairs,add(p,d));
+                slide_facings.insert(p,crate::rooms_first::tongue_finish((d.0 as isize,d.1 as isize),continues)?);
+            }
+        }
+    }
     let mut tiles=Vec::with_capacity(N);
     let mut ground=Vec::with_capacity(N);
     let mut materials=Vec::with_capacity(N);
@@ -240,7 +252,7 @@ pub(super) fn express(pre:&Prepared,outer_attempt:usize,extras:&[Value],mut mobs
             else{old};
         tiles.push(tile);
         ground.push(base);
-        materials.push(material(tile,b));
+        materials.push(slide_facings.get(&p).copied().or_else(||material(tile,b)));
         biomes.push(biome_id(b));
     }
     let mut feature_actors:Vec<_>=m.actors.iter().collect();

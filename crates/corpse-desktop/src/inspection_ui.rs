@@ -366,6 +366,8 @@ fn rooms_surface(o: &vision::ObservedCell) -> Option<(&'static str, &'static str
             "contorted flesh" => ("Contorted flesh", "contorted flesh"),
             "stomach lining" => ("Stomach lining", "stomach lining"),
             "tongue" => ("Tongue", "a tongue"),
+            "tongue slide" => ("Tongue slide", "A tongue, impossible to grip, and angled harshly."),
+            "gums" => ("Gums", "fleshy gums"),
             "otherworldly stone" => ("Otherworldly stone", "otherworldly stone"),
             "honey" => ("Honey", "honey"),
             _ => return None,
