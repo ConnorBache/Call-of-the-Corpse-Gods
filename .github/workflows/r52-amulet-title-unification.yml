@@ -33,4 +33,5 @@ jobs:
         cargo test --locked -p corpse-desktop --bin corpse-desktop loot_choice_ui::
     - name: Check general inspection
       if: always()
-      run: cargo test --locked -p corpse-desktop --bin corpse-desktop inspection_ui::
+      run: |
+        cargo test --locked -p corpse-desktop --bin corpse-desktop inspection_ui::
