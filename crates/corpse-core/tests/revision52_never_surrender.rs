@@ -94,3 +94,43 @@ fn bypass_cannot_deactivate_an_unfunded_toggle_and_legacy_behavior_is_frozen() {
         assert_eq!(reserve(&r), if revision < 50. { 10. } else { 2. });
     }
 }
+
+#[test]
+fn max_hp_dr_rules_floor_amounts_on_real_damage_and_keep_bypass() {
+    for ranged in [false, true] {
+        let mut r=room(52., false);
+        r.blood_dr_rules_from=0usize.into();
+        r.player.max_hp=101.;
+        let mut control=r.clone();
+        control.player.active.clear();
+        hit(&mut control,ranged,false);
+        hit(&mut r,ranged,false);
+        assert_eq!(r.player.hp-control.player.hp,16.);
+        assert_eq!(reserve(&r),2.);
+        let mut control=r.clone();
+        control.player.active.clear();
+        hit(&mut control,ranged,false);
+        hit(&mut r,ranged,false);
+        assert_eq!(r.player.hp,control.player.hp);
+        assert_eq!(reserve(&r),2.);
+    }
+    let mut r=room(52.,true);
+    r.blood_dr_rules_from=0usize.into();
+    r.player.max_hp=101.;
+    hit(&mut r,false,false);
+    assert_eq!(reserve(&r),10.);
+}
+#[test]
+fn max_hp_dr_rules_hardened_blood_rounds_down_in_effective_stats() {
+    let mut r=room(52.,false);
+    r.player.abilities=vec![corpse_core::divine_combat::HARDENED_BLOOD.into()];
+    r.player.base_max_hp=101f64.into();
+    r.player.stats.defense=0.;
+    r.player.stats.dr=0.;
+    r.player.hp=72.;
+    assert_eq!(corpse_core::combat::effective_stats(&r,&r.player).dr,3.);
+    r.blood_dr_rules_from=0usize.into();
+    assert_eq!(corpse_core::combat::effective_stats(&r,&r.player).dr,2.);
+    r.player.hp=92.;
+    assert_eq!(corpse_core::combat::effective_stats(&r,&r.player).dr,0.);
+}

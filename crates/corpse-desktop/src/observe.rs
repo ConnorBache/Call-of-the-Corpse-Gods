@@ -1002,7 +1002,7 @@ fn observe_palette(run: &Run, profile: &crate::appearance_profile::Profile, fles
         offers: run
             .offers
             .iter()
-            .map(|id| crate::ability_ui::observe(run, id))
+            .map(|id| if corpse_core::divine_combat::dr_rules_current(run) { crate::ability_ui::observe_detail(run, id) } else { crate::ability_ui::observe(run, id) })
             .collect(),
         level: run.level,
         god_labels: run

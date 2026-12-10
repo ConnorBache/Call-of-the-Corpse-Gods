@@ -34,6 +34,36 @@ pub fn health_from_stats(r: &Run, a: &Actor, s: &Stats) -> f64 {
     });
     (baseline + 6.0 * s.defense + s.max_hp.value_or(0.0)).max(1.0)
 }
+pub fn dr_rules_current(r: &Run) -> bool {
+    r.simulation_revision.value_or(29.) >= 52. && r.blood_dr_rules_from.as_ref().is_some()
+}
+
+pub(crate) fn valid_dr_rules(from: &crate::Field<usize>, revision: f64, len: usize) -> bool {
+    from.is_missing() || matches!(from, crate::Field::Value(n) if revision >= 52. && *n <= len)
+}
+
+pub(crate) fn admit_dr_rules(r: &mut Run) -> Result<(), String> {
+    let revision = r.simulation_revision.value_or(29.);
+    if !valid_dr_rules(&r.blood_dr_rules_from, revision, r.replay.len()) {
+        return Err("Invalid ability DR rule boundary".into());
+    }
+    if revision >= 52. && r.blood_dr_rules_from.is_missing() {
+        r.blood_dr_rules_from = r.replay.len().into();
+    }
+    Ok(())
+}
+
+pub(crate) fn apply_dr_replay_policy(r: &mut Run, from: &crate::Field<usize>, cursor: usize) {
+    if from.as_ref() == Some(&cursor) { r.blood_dr_rules_from = cursor.into(); }
+    else if cursor == 0 { r.blood_dr_rules_from = crate::Field::Missing; }
+}
+
+pub fn hardened_blood_bonus(r: &Run, a: &Actor, s: &Stats) -> f64 {
+    let owner = engine::actor(r, half_here::owner_id(r, a)).unwrap_or(a);
+    let missing = (health_from_stats(r, a, s) - owner.hp).max(0.) / 10.;
+    if dr_rules_current(r) { missing.floor() } else { missing.ceil() }
+}
+
 /// Apply after equipment and enemy-health stat normalization, before energy caps.
 pub fn apply_stat_modifiers(r: &Run, a: &Actor, s: &mut Stats) {
     let beaten = if r.simulation_revision.value_or(29.) >= 50. { 0. } else {
@@ -42,8 +72,7 @@ pub fn apply_stat_modifiers(r: &Run, a: &Actor, s: &mut Stats) {
     s.dodge -= beaten;
     s.dr -= 5.0 * beaten;
     if has(a, HARDENED_BLOOD) {
-        let owner = engine::actor(r, half_here::owner_id(r, a)).unwrap_or(a);
-        s.dr += ((health_from_stats(r, a, s) - owner.hp).max(0.0) / 10.0).ceil();
+        s.dr += hardened_blood_bonus(r, a, s);
     }
 }
 pub fn blood_weapon_hp_cost(a: &Actor) -> f64 {

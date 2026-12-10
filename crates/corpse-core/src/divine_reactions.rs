@@ -22,6 +22,12 @@ fn hostile(r: &Run, a: &Actor, b: &Actor) -> bool {
 fn adjacent(r: &Run, a: &Actor, b: &Actor) -> bool {
     crate::portals::actor_distance(r, a, b) <= std::f64::consts::SQRT_2
 }
+pub fn surrender_dr(r: &Run, b: &Actor, defense: f64) -> f64 {
+    if crate::divine_combat::dr_rules_current(r) {
+        (owner(r, b).max_hp.max(0.) / 6.).floor()
+    } else { defense }
+}
+
 /// The source compares missing surrenderTick distinctly from tick zero.
 pub fn surrender_bonus(r: &Run, b: &Actor, defense: f64, apply: bool) -> f64 {
     let o = owner(r, b);
@@ -30,7 +36,7 @@ pub fn surrender_bonus(r: &Run, b: &Actor, defense: f64, apply: bool) -> f64 {
         && crate::revision50_ability_energy::can_pay(r, b.id, SURRENDER, 8.0)
         && o.conditions.get("surrenderTick") != Some(&r.tick)
     {
-        defense
+        surrender_dr(r, b, defense)
     } else {
         0.0
     }

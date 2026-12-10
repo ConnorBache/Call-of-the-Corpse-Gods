@@ -158,6 +158,7 @@ pub fn restore(r:&mut Run)->Result<bool,String>{
     next.bombardier_retaliation_from = r.bombardier_retaliation_from.clone();
     next.future_floor_rules_from=r.future_floor_rules_from.clone();
     next.future_floor_retains_policy_from = r.future_floor_retains_policy_from.clone();
+    next.blood_dr_rules_from = r.blood_dr_rules_from.clone();
     // Keep historical playback's original restore semantics before migration.
     if r.future_floor_retains_policy_from.as_ref().is_some() {
         next.whole_heart_energy_from = r.whole_heart_energy_from.clone();

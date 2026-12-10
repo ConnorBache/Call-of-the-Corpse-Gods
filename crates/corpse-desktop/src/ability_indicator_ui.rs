@@ -45,6 +45,31 @@ fn paint_blood_drop(p: &mut Painter, count: u64, x: i32, y: i32) {
     centered(p, &count.to_string(), x, y + 12, 29, 12, INK);
 }
 
+const DR_ACTIVE: [u8;3] = [122, 200, 251];
+const DR_IDLE: [u8;3] = [124, 136, 152];
+const HARDENED_EDGE: [u8;3] = [150, 144, 160];
+fn paint_dr(p:&mut Painter,amount:u64,shield:Option<bool>,x:i32,y:i32,w:i32,h:i32) {
+    let text=amount.to_string();
+    let inner=(resource_ui::text_width(p,&text,8)+10).max(22).min(w);
+    if inner<8 || h<9 { return; }
+    let left=x+w-inner;
+    if let Some(active)=shield {
+        let border=if active {DR_ACTIVE}else{DR_IDLE};
+        let fill=if active {[25,69,108]}else{[25,32,44]};
+        for dy in 0..h {
+            let cut=if dy<h-5 {0}else{1+(dy-(h-5))*(inner/2-2)/4};
+            let line=inner-2*cut;
+            p.rect(left+cut,y+dy,line,1,border);
+            if dy>0 && dy<h-2 && line>2 {p.rect(left+cut+1,y+dy,line-2,1,fill);}
+        }
+    }else{
+        p.rect(left,y,inner,h,[0,0,0]);
+        p.border(left,y,inner,h,HARDENED_EDGE);
+    }
+    let text=p.fit_text_role(crate::typography_ui::Role::Primary,&text,inner-5,8);
+    centered(p,&text,left,y+1,inner,8,INK);
+}
+
 pub fn paint(p:&mut Painter,value:CustomIndicator,x:i32,y:i32,width:i32) {
     match value {
         CustomIndicator::Nightmares{count,until}=>{
@@ -81,6 +106,8 @@ pub fn paint(p:&mut Painter,value:CustomIndicator,x:i32,y:i32,width:i32) {
             if ready {p.rect(x,y,21,21,[59,150,255]);}
             p.border(x,y,21,21,[99,177,255]);
         }
+        CustomIndicator::SurrenderShield{amount,active} => paint_dr(p,amount,Some(active),x,y,width,16),
+        CustomIndicator::HardenedBloodDr(amount) => paint_dr(p,amount,None,x,y,width,16),
         CustomIndicator::OverflowingSaves(count) => paint_blood_drop(p, count, x, y),
         CustomIndicator::Blood{count,progress}=>{
             paint_blood_drop(p, count, x, y);
@@ -108,6 +135,8 @@ pub fn paint_compact(p:&mut Painter,value:CustomIndicator,r:crate::modal_ui::Rec
             paint_future_window(p,used,maximum,current,r);
             return;
         },
+        CustomIndicator::SurrenderShield{amount,active}=>{paint_dr(p,amount,Some(active),x,y,w,h);return;},
+        CustomIndicator::HardenedBloodDr(amount)=>{paint_dr(p,amount,None,x,y,w,h);return;},
         CustomIndicator::OverflowingSaves(n)|CustomIndicator::Blood{count:n,..}=>{
             // Retain the blood drop glyph; progress stays in the right slot.
             for dy in 0i32..11 {
@@ -443,6 +472,74 @@ mod ragelight_tests {
                 r.player.hp=0.;
                 assert!(divine_rescues::try_rescue(&mut r,player,false));
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod current_dr_review {
+    use super::*;
+    use crate::ability_ui::{self, BLEED_THEM_COPY, NEVER_SURRENDER_DR};
+    const NEVER:&str="pelian-never-surrender";
+    const HARDENED:&str="lichor-hardened-blood";
+    #[test]
+    fn current_dr_review_indicators_and_levelup_text_agree() {
+        let mut r:corpse_core::Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        r.simulation_revision=52.0.into();
+        r.blood_dr_rules_from=0usize.into();
+        r.player.abilities=[NEVER,HARDENED,"lichor-bleed-them","kative-clay-army"].into_iter().map(str::to_owned).collect();
+        r.player.active=vec![NEVER.into()];
+        r.player.stats.defense=0.;
+        r.player.stats.max_hp=corpse_core::Field::Missing;
+        r.player.base_max_hp=173f64.into();
+        r.player.max_hp=173.;
+        r.player.hp=116.;
+        r.player.conditions.clear();
+        r.offers.clear();
+        corpse_core::revision50_ability_energy::reconcile_acquired(&mut r).unwrap();
+        let view=crate::observe::observe(&r);
+        let never=view.abilities.iter().position(|a|a.id==NEVER).unwrap();
+        let hard=view.abilities.iter().position(|a|a.id==HARDENED).unwrap();
+        assert_eq!(view.abilities[never].indicator,Some(CustomIndicator::SurrenderShield{amount:28,active:true}));
+        assert_eq!(view.abilities[hard].indicator,Some(CustomIndicator::HardenedBloodDr(5)));
+        assert_eq!(ability_ui::observe_detail(&r,NEVER).description,NEVER_SURRENDER_DR);
+        assert_eq!(ability_ui::observe_detail(&r,"lichor-bleed-them").description,BLEED_THEM_COPY);
+        for (w,h) in [(1920,1080),(1280,800),(960,1200)] {
+            let mut p=Painter::new();
+            p.try_resize(w,h).unwrap();
+            p.set_responsive_canvas(true);
+            p.game_at(&view,"",false,0.);
+            let nr=p.game_ability_rect(never);
+            let hr=p.game_ability_rect(hard);
+            for (b,rgb) in [(nr,DR_ACTIVE),(hr,HARDENED_EDGE)]{
+                let logical=p.logical_damage_rect(b.0,b.1,b.2,b.3).unwrap();
+                assert!((logical.y..logical.bottom()).any(|y|(logical.x..logical.right()).any(|x|{
+                    let i=(y as usize*p.width+x as usize)*4;
+                    p.pixels[i..i+3]==rgb
+                })),"badge colors missing from native ability row");
+            }
+            if w==1920 {
+                if let Ok(dir)=std::env::var("CORPSE_DR_CAPTURE") {
+                    std::fs::create_dir_all(&dir).unwrap();
+                    let write=|name:&str,w:usize,h:usize,data:&[u8]|{
+                        let mut e=png::Encoder::new(std::fs::File::create(format!("{dir}/{name}.png")).unwrap(),w as u32,h as u32);
+                        e.set_color(png::ColorType::Rgba);e.set_depth(png::BitDepth::Eight);
+                        e.write_header().unwrap().write_image_data(data).unwrap();
+                    };
+                    write("DR indicators - game",w,h,&p.pixels);
+                    let logical=p.logical_damage_rect(nr.0,nr.1,nr.2,nr.3+hr.3).unwrap();
+                    let x=(logical.x-8).max(0) as usize;let y=(logical.y-8).max(0) as usize;
+                    let right=(logical.right()+8).min(w as i32) as usize;
+                    let bottom=(logical.bottom()+8).min(h as i32) as usize;
+                    let mut crop=Vec::new();
+                    for yy in y..bottom{crop.extend_from_slice(&p.pixels[(yy*w+x)*4..(yy*w+right)*4]);}
+                    write("DR indicators - detail",right-x,bottom-y,&crop);
+                }
+            }
+        }
+        r.offers=["kative-clay-army","lichor-bleed-them",NEVER,HARDENED,"anavani-shine"].into_iter().map(str::to_owned).collect();
+        for offer in crate::observe::observe(&r).offers {
+            assert_eq!(offer.description,ability_ui::observe_detail(&r,&offer.id).description);
         }
     }
 }

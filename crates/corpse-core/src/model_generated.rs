@@ -1934,6 +1934,8 @@ pub struct Run {
     pub future_floor_rules_from: Field<usize>,
     #[serde(rename = "futureFloorRetainsPolicyFrom", default, skip_serializing_if = "Field::is_missing")]
     pub future_floor_retains_policy_from: Field<usize>,
+    #[serde(rename = "bloodDrRulesFrom", default, skip_serializing_if = "Field::is_missing")]
+    pub blood_dr_rules_from: Field<usize>,
     #[serde(rename = "futureFloor", default, skip_serializing_if = "Option::is_none")]
     pub future_floor: Option<crate::future_floor::State>,
     #[serde(rename = "metrics")]

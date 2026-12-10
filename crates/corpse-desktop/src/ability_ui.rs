@@ -52,6 +52,8 @@ pub enum CustomIndicator {
     FutureFloors { used: u64, maximum: u32, current: u32 },
     Blood { count: u64, progress: u64 },
     OverflowingSaves(u64),
+    SurrenderShield { amount: u64, active: bool },
+    HardenedBloodDr(u64),
 }
 #[derive(Clone)]
 #[cfg_attr(test, derive(Debug))]
@@ -99,7 +101,18 @@ const LEGACY_EXECUTE_DESCRIPTION:&str="When active, you kill enemies in one hit 
 pub const RAGELIGHT_DESCRIPTION:&str="Whenever you would die, if you can pay the energy cost, you survive with 1 HP. The first rescue is free, the second costs 1 energy, and the cost doubles after each paid rescue. Leveling up resets the cost to 0.";
 const LEGACY_RAGELIGHT_DESCRIPTION:&str="When active, whenever you would die, instead be reduced to 1 HP and spend X energy and double the cost. X starts at 0 and goes to 1 on first use, and when you level up, reduce the cost back to 0.";
 pub const FUTURE_FLOOR_DESCRIPTION:&str="Whenever you activate this ability or die, you are reset to when you last entered the floor. This can only be used once per floor.";
+pub const NEVER_SURRENDER_DR: &str = "Add DR equal to 1/6 your max HP only the first damage you are dealt each turn.";
+pub const BLEED_THEM_COPY: &str = "Hit an enemy to cause them to bleed for 1 HP per turn for turns equal to your damage bonus.";
+const HARDENED_BLOOD_DR: &str = "Gain 1 DR per 10 missing HP, rounded down.";
 pub fn display_description<'a>(run: &Run, id: &str, original: &'a str) -> &'a str {
+    if corpse_core::divine_combat::dr_rules_current(run) {
+        match id {
+            "pelian-never-surrender" => return NEVER_SURRENDER_DR,
+            "lichor-bleed-them" => return BLEED_THEM_COPY,
+            "lichor-hardened-blood" => return HARDENED_BLOOD_DR,
+            _ => {}
+        }
+    }
     if id == "dawel-unspeak" && corpse_core::abilities::unspeak_cooldowns_enabled(run) {
         return "Select an enemy. While active, it cannot use abilities with cooldowns.";
     }
@@ -383,6 +396,7 @@ pub fn observe(r: &Run, id: &str) -> AbilityView {
 pub fn observe_detail(r: &Run, id: &str) -> AbilityView {
     let mut row = observe(r, id);
     let modern = r.simulation_revision.value_or(29.) >= 52. && match id {
+        "pelian-never-surrender" if corpse_core::divine_combat::dr_rules_current(r) => false,
         "shrail-execute" => corpse_core::execute_rules::current(r),
         "kative-bottomless-pack" if corpse_core::combat_pack_rules::current(r) => false,
         corpse_core::soul_stone::ID => !corpse_core::soul_stone::current(r),
@@ -427,6 +441,10 @@ fn observe_with_forecast(r:&Run,id:&str,forecast:&corpse_core::abilities::Upkeep
             || (a.as_str()=="isheilah-missed-me" && !corpse_core::hanged::enabled(r.simulation_revision.value_or(29.)))
     });
     row.indicator = match id {
+        "pelian-never-surrender" if corpse_core::divine_combat::dr_rules_current(r) =>
+            Some(CustomIndicator::SurrenderShield { amount: corpse_core::divine_reactions::surrender_dr(r,&r.player,0.) as u64, active: row.active }),
+        "lichor-hardened-blood" if corpse_core::divine_combat::dr_rules_current(r) =>
+            Some(CustomIndicator::HardenedBloodDr(corpse_core::divine_combat::hardened_blood_bonus(r,&r.player,&corpse_core::combat::effective_stats(r,&r.player)) as u64)),
         corpse_core::divine_rescues::RAGE if corpse_core::ragelight_rules::current(r) =>
             Some(CustomIndicator::RagelightCost(corpse_core::engine::condition(&r.player, "rageCost").to_bits())),
         "morae-see-the-future" => Some(CustomIndicator::Future(r.future.is_some())),
@@ -825,7 +843,7 @@ fn observe_inner(r: &Run, id: &str) -> AbilityView {
         .into(),
         supported,
     };
-    if r.simulation_revision.value_or(29.) >= 52. && id == "pelian-never-surrender" {
+    if r.simulation_revision.value_or(29.) >= 52. && id == "pelian-never-surrender" && !corpse_core::divine_combat::dr_rules_current(r) {
         row.description.push_str("\nDamage that ignores DR spends no energy and leaves this activation available.");
     }
     if r50(r) && id=="kative-clay-army" {

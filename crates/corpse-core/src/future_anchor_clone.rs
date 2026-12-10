@@ -154,6 +154,7 @@ fn clone_anchor_state(run:&Run)->Run {
             screamer_schedule: run.screamer_schedule.clone(),
             future_floor_rules_from: Default::default(),
             future_floor_retains_policy_from: Default::default(),
+            blood_dr_rules_from: Default::default(),
             future_floor: None,
             metrics: run.metrics.clone(),
             dev: run.dev.clone(),
