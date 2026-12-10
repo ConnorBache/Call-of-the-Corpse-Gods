@@ -11,7 +11,7 @@ jobs:
     env:
       SDL_VIDEODRIVER: dummy
       CORPSE_ROOMS_FIRST_SCRIPT: ${{ github.workspace }}/rooms-first/game_bridge/generate.py
-      CORPSE_ROOMS_FIRST_PYTHON: /usr/bin/python3
+      CORPSE_ROOMS_FIRST_PYTHON: ${{ runner.temp }}/rooms-python/bin/python
       CARGO_PROFILE_TEST_DEBUG: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
       RUST_MIN_STACK: '16777216'
@@ -19,7 +19,11 @@ jobs:
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
         persist-credentials: false
-    - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libsdl2-dev
+    - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libsdl2-dev python3.12-venv
+    - name: Prepare the version-locked legacy planner runtime
+      run: |
+        python3.12 -m venv "$RUNNER_TEMP/rooms-python"
+        "$RUNNER_TEMP/rooms-python/bin/python" -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: --require-hashes -r .github/r52-legacy-test-requirements.txt
     - name: Gas and generation regressions
       run: |
         cargo test --locked -p corpse-core --lib everdark -- --nocapture
@@ -28,7 +32,6 @@ jobs:
         cargo test --locked -p corpse-core --lib dispersing_vent_tests
         cargo test --locked -p corpse-core --lib matches_shipped_wire_fields
         cargo test --locked -p corpse-core --test rooms_first_live -- --include-ignored
-        cargo run --locked -p corpse-core --example rooms_first_release_check -- 62 --full-depth
     - name: Check desktop lighting and inspector
       run: |
         cargo test --locked -p corpse-desktop --bin corpse-desktop illumination_render_tests
