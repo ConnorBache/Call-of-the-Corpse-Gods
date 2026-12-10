@@ -189,6 +189,7 @@ fn lock_duration(e: &PresentationEvent) -> f64 { if blocks(e) { duration(e) } el
 pub struct PlaneTransition {pub before:crate::render::View,pub started:f64,pub ascend:bool}
 #[derive(Default)]
 pub struct Effects {
+    pub turn_bad:Option<crate::turn_bad::Recorder>,
     pub gameplay_pause:crate::gameplay_pause::Pause,
     pub sequence: crate::action_sequence::Sequence,
     pub plane_transition:Option<PlaneTransition>,

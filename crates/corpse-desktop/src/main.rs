@@ -67,6 +67,7 @@ mod profiles;
 mod render;
 mod replays;
 mod session_store;
+mod turn_bad;
 mod startup_ui;
 mod debug_floor_ui;
 mod release_policy;
@@ -601,6 +602,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
     video.text_input().start();
     let start = Instant::now();
     let mut effects = effects::Effects::default();
+    effects.turn_bad = turn_bad::Recorder::start(std::path::Path::new(&save_path));
     effects.gameplay_pause.enabled=true;
     let mut screen = if args
         .iter()
@@ -3744,6 +3746,7 @@ fn dispatch(
         return Ok(Default::default());
     }
 
+    let turn_start=effects.turn_bad.as_ref().map(|_| std::time::Instant::now());
     let before_depth=engine.run.depth;
     let before_travel=staged_firebolt::needs_snapshot(&engine.run,command).then(||
         observe::observe_with_profile(&engine.run,effects.profile.as_ref().unwrap_or_else(||appearance_profile::Profile::defaults())));
@@ -3751,6 +3754,7 @@ fn dispatch(
     let sequence_before = engine.run.clone();
     let observer = corpse_core::events::PresentationObserver::install(|run| std::rc::Rc::new(run.clone()));
     let mut out = engine.dispatch(command)?;
+    let engine_elapsed=turn_start.map(|start| start.elapsed());
     let frames = observer.take();
     let descents = observer.descents();
     drop(observer);
@@ -3772,9 +3776,14 @@ fn dispatch(
             effects.gameplay_pause.hold_outcome(action_sequence::observe(&sequence_before,&profile));
         }
     }
-    effects.sequence.capture_run(sequence_before, frames, &effects.cues, &profile);
+    effects.sequence.capture_run(&sequence_before, frames, &effects.cues, &profile);
     if let Some(before)=before_travel {effects.firebolt_terrain.capture(before,&effects.cues);}
     effects.defer_until_frame(now);
+    if let (Some(recorder),Some(start),Some(engine_elapsed))=(&effects.turn_bad,turn_start,engine_elapsed) {
+        if out.took_turn || sequence_before.tick != engine.run.tick || sequence_before.depth != engine.run.depth {
+            recorder.capture(start.elapsed(),engine_elapsed,sequence_before,&engine.run,command);
+        }
+    }
     Ok(out)
 }
 

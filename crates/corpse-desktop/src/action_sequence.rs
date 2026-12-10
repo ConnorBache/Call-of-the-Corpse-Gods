@@ -13,9 +13,9 @@ pub struct Sequence {
 }
 impl Sequence {
     pub fn clear(&mut self) { *self = Self::default(); }
-    pub fn capture_run(&mut self, before: corpse_core::Run, frames: Vec<PresentationFrame>, cues: &[Cue], profile: &crate::appearance_profile::Profile) {
+    pub fn capture_run(&mut self, before: &corpse_core::Run, frames: Vec<PresentationFrame>, cues: &[Cue], profile: &crate::appearance_profile::Profile) {
         if !cues.iter().any(|c| crate::effects::blocks(&c.event)) { self.clear(); return; }
-        self.capture(observe(&before,profile), frames, cues, profile);
+        self.capture(observe(before,profile), frames, cues, profile);
     }
     pub fn capture(&mut self, before: View, frames: Vec<PresentationFrame>, cues: &[Cue], profile: &crate::appearance_profile::Profile) {
         self.clear();
