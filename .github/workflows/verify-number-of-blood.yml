@@ -1,0 +1,21 @@
+name: Verify and capture Number of Blood HUD
+on:
+  push:
+    branches: ["qa/r52-number-of-blood-badge"]
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    env:
+      RUST_MIN_STACK: "67108864"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
+      CORPSE_INDICATOR_REVIEW: "${{ github.workspace }}/blood-native"
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev
+      - run: cargo test --locked -p corpse-desktop --bin corpse-desktop number_of_blood_white_until_fifth_then_red_and_captures_native_hud -- --nocapture
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: number-of-blood-native
+          path: blood-native
