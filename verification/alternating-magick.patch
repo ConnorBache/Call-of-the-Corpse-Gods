@@ -1,0 +1,865 @@
+diff --git a/crates/corpse-core/src/debug_floor.rs b/crates/corpse-core/src/debug_floor.rs
+index ad0324b..857a407 100644
+--- a/crates/corpse-core/src/debug_floor.rs
++++ b/crates/corpse-core/src/debug_floor.rs
+@@ -211,7 +211,8 @@ fn take_revision50(r: &mut Run, at: usize) -> Result<bool, String> {
+     let merge = key.as_ref().and_then(|key| r.inventory.iter().position(|i|crate::inventory::stack_key(i).as_ref()==Some(key)));
+     let before = crate::equipment::capture_before(r);
+     let mut player = r.player.clone();
+-    crate::revision50_ability_energy::acquire_item_for_revision(&mut player, &mut item, r.simulation_revision.value_or(29.))?;
++    let modern=crate::revision52_amulet_tiers::alternating(r);
++    crate::revision50_ability_energy::acquire_item_with_policy(&mut player, &mut item, r.simulation_revision.value_or(29.), modern)?;
+     state_mut(r).unwrap().stash.remove(at);
+     r.player = player;
+     if let Some(index) = merge {
+diff --git a/crates/corpse-core/src/future_anchor_clone.rs b/crates/corpse-core/src/future_anchor_clone.rs
+index 2f4abe5..9c05dd5 100644
+--- a/crates/corpse-core/src/future_anchor_clone.rs
++++ b/crates/corpse-core/src/future_anchor_clone.rs
+@@ -164,7 +164,9 @@ fn clone_anchor_state(run:&Run)->Run {
+         clay_displace_from: Default::default(),
+         clay_half_damage_from: Default::default(),
+         ally_chronicle_from: Default::default(),
+-        unlimited_control_amulets_from: Default::default(),
++        // The detached snapshot has no ledger. Keep only the active rule
++        // so captured amulet reserves/statuses validate in that snapshot.
++        unlimited_control_amulets_from: if crate::revision52_amulet_tiers::alternating(run) {0usize.into()} else {Default::default()},
+             future_floor: None,
+             metrics: run.metrics.clone(),
+             dev: run.dev.clone(),
+diff --git a/crates/corpse-core/src/inventory.rs b/crates/corpse-core/src/inventory.rs
+index 62db914..48f403c 100644
+--- a/crates/corpse-core/src/inventory.rs
++++ b/crates/corpse-core/src/inventory.rs
+@@ -185,7 +185,8 @@ pub fn collect_underfoot(r: &mut Run, capacity: f64) -> Result<usize, EngineErro
+                 item.quantity = taken.into();
+             }
+             if crate::revision50::enabled(r) {
+-                crate::revision50_ability_energy::acquire_item_for_revision(&mut r.player, &mut item, r.simulation_revision.value_or(29.))
++                let modern=crate::revision52_amulet_tiers::alternating(r);
++                crate::revision50_ability_energy::acquire_item_with_policy(&mut r.player, &mut item, r.simulation_revision.value_or(29.), modern)
+                     .map_err(EngineError)?;
+             }
+             store_new_item(r, item);
+diff --git a/crates/corpse-core/src/playtest.rs b/crates/corpse-core/src/playtest.rs
+index bd0711b..673e1be 100644
+--- a/crates/corpse-core/src/playtest.rs
++++ b/crates/corpse-core/src/playtest.rs
+@@ -142,7 +142,7 @@ fn select_loadout(r: &mut Run) -> Result<(), String> {
+     let before = revision50.then(|| crate::equipment::capture_before(r));
+     for (item, _) in &selected {
+         let mut acquired = item.clone();
+-        if revision50 { crate::revision50_ability_energy::acquire_item_for_revision(&mut r.player, &mut acquired, r.simulation_revision.value_or(29.))?; }
++        if revision50 { let modern=crate::revision52_amulet_tiers::alternating(r); crate::revision50_ability_energy::acquire_item_with_policy(&mut r.player, &mut acquired, r.simulation_revision.value_or(29.), modern)?; }
+         crate::inventory::store_new_item(r, acquired);
+     }
+     if let Some(before) = before {
+diff --git a/crates/corpse-core/src/resources.rs b/crates/corpse-core/src/resources.rs
+index a8c4cde..4d4553f 100644
+--- a/crates/corpse-core/src/resources.rs
++++ b/crates/corpse-core/src/resources.rs
+@@ -58,7 +58,7 @@ fn meters(r: &Run, a: &Actor, include_reserves: bool) -> IndexMap<String, Resour
+             }
+         }
+         for item in &r.inventory {
+-            if let Some(spec) = crate::revision50_amulet_effects::item_spec_for_revision(item, 52.) {
++            if let Some(spec) = crate::revision50_amulet_effects::item_spec_for_run(r,item) {
+                 let energy = item.amulet_state.as_ref().map_or(spec.capacity, |s| s.energy.min(spec.capacity));
+                 m.insert(amulet_key(item.id), meter(energy, spec.capacity));
+             }
+diff --git a/crates/corpse-core/src/revision50_ability_energy.rs b/crates/corpse-core/src/revision50_ability_energy.rs
+index 22527f3..ae50025 100644
+--- a/crates/corpse-core/src/revision50_ability_energy.rs
++++ b/crates/corpse-core/src/revision50_ability_energy.rs
+@@ -87,16 +87,19 @@ pub fn acquire_item(actor: &mut Actor, item: &mut crate::Item) -> Result<(), Str
+     acquire_item_for_revision(actor, item, 50.)
+ }
+ pub fn acquire_item_for_revision(actor: &mut Actor, item: &mut crate::Item, revision: f64) -> Result<(), String> {
++    acquire_item_with_policy(actor,item,revision,false)
++}
++pub(crate) fn acquire_item_with_policy(actor:&mut Actor,item:&mut crate::Item,revision:f64,modern:bool)->Result<(),String>{
+     let ids: Vec<String> = crate::tinker::grants(item).cloned().collect();
+     validate_reserves(actor).map_err(|e| format!("Invalid blessing reserve: {e:?}"))?;
+     if !valid_acquisition_ids(&ids) { return Err("Unknown Revision 50 blessing grant".into()); }
+-    if !crate::revision50_amulets::valid_item_state(item, revision) {
++    if !crate::revision50_amulets::valid_item_state_with_policy(item, revision,modern) {
+         return Err("Invalid amulet energy state".into());
+     }
+     if item.kind == "amulet" && item.amulet_state.is_missing() {
+-        crate::revision50_amulets::initialize_item_for_revision(item, revision).map_err(|e| format!("Invalid amulet acquisition: {e:?}"))?;
++        crate::revision50_amulets::initialize_item_with_policy(item,revision,modern).map_err(|e| format!("Invalid amulet acquisition: {e:?}"))?;
+     }
+-    crate::revision52_reserves::normalize_item(item, revision);
++    crate::revision52_reserves::normalize_item_with_policy(item,revision,modern);
+     acquire_for_revision(actor, &ids, revision).map_err(|e| format!("Invalid blessing acquisition: {e:?}"))
+ }
+ /// Expected O(L) lookup/copy for ability ID bytes L; O(B*L) hash-collision worst
+diff --git a/crates/corpse-core/src/revision50_amulet_effects.rs b/crates/corpse-core/src/revision50_amulet_effects.rs
+index 892d850..7a76fc7 100644
+--- a/crates/corpse-core/src/revision50_amulet_effects.rs
++++ b/crates/corpse-core/src/revision50_amulet_effects.rs
+@@ -73,6 +73,13 @@ pub fn item_spec_for_revision(item: &Item, revision: f64) -> Option<AmuletSpec>
+     Some(AmuletSpec { capacity, activation_cost })
+ }
+ pub fn condition_key(key: &str) -> bool { matches!(key, POISON_DAMAGE | ACID_TURNS | ACID_PENALTY) }
++/// Authoritative reserve/cost projection for live UI, including tier capacity.
++pub fn item_spec_for_run(r:&Run,item:&Item)->Option<AmuletSpec> {
++    let revision=r.simulation_revision.value_or(29.);
++    let mut spec=item_spec_for_revision(item,revision)?;
++    spec.capacity=crate::revision52_amulet_tiers::reserve_capacity(item,revision,crate::revision52_amulet_tiers::alternating(r));
++    Some(spec)
++}
+ pub fn validate_statuses(r:&Run)->Result<(),String> {
+     let valid=|a:&Actor| a.conditions.get(POISON_DAMAGE).is_none_or(|v|crate::revision52_amulet_tiers::valid_condition_for_run(r,POISON_DAMAGE,*v))
+         && a.conditions.get(ACID_TURNS).is_none_or(|v|v.is_finite()&&*v>=0.&&*v<=6.&&v.fract()==0.)
+diff --git a/crates/corpse-core/src/revision50_amulets.rs b/crates/corpse-core/src/revision50_amulets.rs
+index a6a1e7b..bdb3235 100644
+--- a/crates/corpse-core/src/revision50_amulets.rs
++++ b/crates/corpse-core/src/revision50_amulets.rs
+@@ -3,6 +3,7 @@
+ use serde::{Deserialize, Serialize};
+ use crate::{Field, Item, Run};
+ pub const BASE_ENERGY: f64 = 50.0;
++pub const MAX_UPGRADED_CAPACITY: f64 = 1490.;
+ fn zero(n: &u64) -> bool { *n == 0 }
+ 
+ #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+@@ -78,8 +79,8 @@ fn plan_activation_with_soul(spec: Option<&AmuletSpec>, state: &AmuletState, led
+     use AdmissionError::*;
+     if !(0. ..=crate::soul_stone::CAPACITY).contains(&soul_energy) { return Err(InvalidState); }
+     let spec = *spec.ok_or(MissingSpec)?;
+-    if !matches!(spec.capacity, 10. | BASE_ENERGY) || !spec.activation_cost.is_finite() || spec.activation_cost < 0.0 { return Err(InvalidSpec); }
+-    if !state.energy.is_finite() || state.energy < 0.0 || state.energy > BASE_ENERGY
++    if !(10. ..=MAX_UPGRADED_CAPACITY).contains(&spec.capacity) || spec.capacity%10.!=0. || !spec.activation_cost.is_finite() || spec.activation_cost < 0.0 { return Err(InvalidSpec); }
++    if !state.energy.is_finite() || state.energy < 0.0 || state.energy > MAX_UPGRADED_CAPACITY
+         || !player_energy.is_finite() || player_energy < 0.0 || !valid_ledger(ledger,normal_tick) { return Err(InvalidState); }
+     let cost = (spec.activation_cost - if blessings.appropriate {10.0} else {0.0}).max(0.0);
+     let mut after = *state;
+@@ -115,25 +116,32 @@ pub fn commit_activation(plan:&ActivationPlan,spec:Option<&AmuletSpec>,state:&mu
+     if plan_activation(spec,state,ledger,*player_energy,normal_tick,blessings)? != *plan {return Err(AdmissionError::StalePlan);}
+     *state=plan.after;*ledger=plan.ledger_after;*player_energy=plan.player_after;Ok(())
+ }
+-fn new_state(item:&Item, revision:f64)->Result<AmuletState,AdmissionError>{
++fn new_state(item:&Item, revision:f64, modern:bool)->Result<AmuletState,AdmissionError>{
+     if item.kind!="amulet" || !item.id.is_finite() || item.id<0.0 || item.id.fract()!=0.0 || item.id>9007199254740991.0 {
+         return Err(AdmissionError::InvalidState);
+     }
+-    Ok(AmuletState {instance_id:item.id as u64,energy:crate::revision52_reserves::capacity(revision),ready_at_half_tick:0})
++    Ok(AmuletState {instance_id:item.id as u64,energy:crate::revision52_amulet_tiers::reserve_capacity(item,revision,modern),ready_at_half_tick:0})
+ }
+ /// One-time acquisition/materialization, never an equip, rest or level refill.
+ pub fn initialize_item(item:&mut Item)->Result<(),AdmissionError>{
+     initialize_item_for_revision(item,50.)
+ }
+ pub fn initialize_item_for_revision(item:&mut Item,revision:f64)->Result<(),AdmissionError>{
++    initialize_item_with_policy(item,revision,false)
++}
++pub(crate) fn initialize_item_with_policy(item:&mut Item,revision:f64,modern:bool)->Result<(),AdmissionError>{
+     if !item.amulet_state.is_missing(){return Err(AdmissionError::AlreadyInitialized);}
+-    item.amulet_state=new_state(item,revision)?.into();Ok(())
++    item.amulet_state=new_state(item,revision,modern)?.into();Ok(())
+ }
+ pub fn valid_item_state(item:&Item,revision:f64)->bool{
++    valid_item_state_with_policy(item,revision,false)
++}
++pub(crate) fn valid_item_state_with_policy(item:&Item,revision:f64,modern:bool)->bool{
++    let capacity=crate::revision52_amulet_tiers::reserve_capacity(item,revision,modern).max(BASE_ENERGY);
+     match &item.amulet_state {
+         Field::Missing=>true,Field::Null=>false,
+-        Field::Value(s)=> revision>=50.0 && new_state(item,revision).is_ok_and(|base|base.instance_id==s.instance_id)
+-            && s.energy.is_finite() && s.energy>=0.0 && s.energy<=BASE_ENERGY,
++        Field::Value(s)=> revision>=50.0 && new_state(item,revision,modern).is_ok_and(|base|base.instance_id==s.instance_id)
++            && s.energy.is_finite() && s.energy>=0.0 && s.energy<=capacity,
+     }
+ }
+ fn normal_tick(r:&Run)->Result<u64,AdmissionError>{
+@@ -151,10 +159,11 @@ pub fn plan_item_activation(r:&Run,id:f64,spec:Option<&AmuletSpec>)->Result<Acti
+     let item=r.inventory.iter().find(|i|i.id==id).ok_or(AdmissionError::MissingItem)?;
+     if item.kind!="amulet" {return Err(AdmissionError::NotAmulet);}
+     let revision=r.simulation_revision.value_or(29.);
+-    if !valid_item_state(item,revision) || !crate::revision52_amulet_tiers::valid_item_with_limit(item,revision,crate::revision52_amulet_tiers::limit(r)){return Err(AdmissionError::InvalidState);}
+-    let state=item.amulet_state.as_ref().copied().unwrap_or(new_state(item,revision)?);
+-    if spec.is_some_and(|s| !matches!(s.capacity, 10. | BASE_ENERGY)) {return Err(AdmissionError::InvalidSpec);}
+-    let spec=spec.copied().map(|mut s| {s.capacity=crate::revision52_reserves::capacity(revision);s});
++    let modern=crate::revision52_amulet_tiers::alternating(r);
++    if !valid_item_state_with_policy(item,revision,modern) || !crate::revision52_amulet_tiers::valid_item_with_limit(item,revision,crate::revision52_amulet_tiers::limit(r)){return Err(AdmissionError::InvalidState);}
++    let state=item.amulet_state.as_ref().copied().unwrap_or(new_state(item,revision,modern)?);
++    if spec.is_some_and(|s| !(10. ..=MAX_UPGRADED_CAPACITY).contains(&s.capacity) || s.capacity%10.!=0.) {return Err(AdmissionError::InvalidSpec);}
++    let spec=spec.copied().map(|mut s| {s.capacity=crate::revision52_amulet_tiers::reserve_capacity(item,revision,modern);s});
+     let mut plan=plan_activation_with_soul(spec.as_ref(),&state,&r.player.amulet_ledger.as_ref().copied().unwrap_or_default(),
+         r.player.energy,normal_tick(r)?,blessings(r),crate::soul_stone::energy(r,&r.player))?;
+     plan.missing_state=item.amulet_state.is_missing();Ok(plan)
+@@ -180,12 +189,13 @@ pub fn commit_item_activation(r:&mut Run,id:f64,plan:&ActivationPlan,spec:Option
+ pub fn validate_run(r:&Run)->Result<(),String>{
+     crate::revision52_amulet_tiers::validate_run(r)?;
+     let revision=r.simulation_revision.value_or(29.0);
+-    let valid_actor=|a:&crate::Actor| a.copied_inventory.as_ref().is_none_or(|items|items.iter().all(|i|valid_item_state(i,revision)))
++    let modern=crate::revision52_amulet_tiers::alternating(r);
++    let valid_actor=|a:&crate::Actor| a.copied_inventory.as_ref().is_none_or(|items|items.iter().all(|i|valid_item_state_with_policy(i,revision,modern)))
+         && match &a.amulet_ledger {Field::Missing=>true,Field::Null=>false,Field::Value(l)=>revision>=50.0 && normal_tick(r).is_ok_and(|t|valid_ledger(l,t))}
+         && match &a.reaping_ledger {Field::Missing=>true,Field::Null=>false,Field::Value(l)=>revision>=50.0 && valid_reaping_ledger(l)};
+-    if !r.inventory.iter().all(|i|valid_item_state(i,revision)) || !valid_actor(&r.player)
++    if !r.inventory.iter().all(|i|valid_item_state_with_policy(i,revision,modern)) || !valid_actor(&r.player)
+         || !r.actors.values().all(|actors|actors.iter().all(valid_actor))
+-        || !r.ground.values().all(|items|items.iter().all(|g|valid_item_state(&g.item,revision))) {
++        || !r.ground.values().all(|items|items.iter().all(|g|valid_item_state_with_policy(&g.item,revision,modern))) {
+         return Err("Invalid Revision 50 amulet energy state, activation ledger or Reaping ledger".into());
+     }
+     Ok(())
+@@ -224,10 +234,12 @@ pub fn reap_direct_hit(r:&mut Run,attacker:&crate::Actor,target:&crate::Actor,ac
+     ledger.damage_carry=remainder%20.0;
+     r.player.reaping_ledger=ledger.into();
+     if award<=0.0 {return;}
+-    let capacity=crate::revision52_reserves::capacity(r.simulation_revision.value_or(29.));
++    let revision=r.simulation_revision.value_or(29.);
++    let modern=crate::revision52_amulet_tiers::alternating(r);
+     let mut increased=Vec::new();
+     for item in &mut r.inventory {
+-        if !crate::revision50_amulet_effects::is_amulet(item) || !valid_item_state(item,50.0) {continue;}
++        if !crate::revision50_amulet_effects::is_amulet(item) || !valid_item_state_with_policy(item,if modern {revision}else{50.},modern) {continue;}
++        let capacity=crate::revision52_amulet_tiers::reserve_capacity(item,revision,modern);
+         // Missing state already means the revision-specific full reserve.
+         if let Some(state)=item.amulet_state.as_mut() {
+             let before=state.energy;
+diff --git a/crates/corpse-core/src/revision50_control_amulets.rs b/crates/corpse-core/src/revision50_control_amulets.rs
+index ba00f7b..fb8832b 100644
+--- a/crates/corpse-core/src/revision50_control_amulets.rs
++++ b/crates/corpse-core/src/revision50_control_amulets.rs
+@@ -138,14 +138,24 @@ fn beckoning_plan(r:&Run,x:f64,y:f64,range:f64)->Option<(f64,Vec<Point>)> {
+ }
+ /// Uses Cogworks' authored exact grid orientation: cardinal or exact diagonal.
+ /// No arbitrary-slope rounding rule is invented; the three-cell footprint must fit.
+-fn obstruction_cells(r:&Run,x:f64,y:f64)->Option<Vec<usize>> {
++#[cfg(test)]
++fn obstruction_cells(r:&Run,x:f64,y:f64)->Option<Vec<usize>> {wall_cells(r,x,y,1)}
++fn wall_cells(r:&Run,x:f64,y:f64,tier:u8)->Option<Vec<usize>> {
+     let f=crate::dreamwalking::floor_for(r,&r.player)?;
+     crate::portals::cell(f,x,y)?;
+     let (dx,dy)=(x-r.player.x,y-r.player.y);
+     if dx==0.&&dy==0. || dx!=0.&&dy!=0.&&dx.abs()!=dy.abs() {return None}
+     let sign=|v:f64|if v==0. {0.}else{v.signum()};
+-    let (px,py)=(-sign(dy),sign(dx));
+-    (-1..=1).map(|k|crate::portals::cell(f,x+px*k as f64,y+py*k as f64)).collect()
++    let (nx,ny)=(sign(dx),sign(dy));
++    let (px,py)=(-ny,nx);
++    let (length,width)=tiers::wall_dimensions(r,tier);
++    // Even lengths add a tile on the rotated side. Even widths add a row
++    // away from the caster so the first width upgrade never moves toward you.
++    let lo=-(length-1)/2;
++    let back=-(width-1)/2;
++    let cells=(back..back+width).flat_map(|q|(lo..lo+length).map(move |k|(q,k)))
++        .map(|(q,k)|crate::portals::cell(f,x+px*k as f64+nx*q as f64,y+py*k as f64+ny*q as f64));
++    if tiers::alternating(r) {Some(cells.flatten().collect())} else {cells.collect()}
+ }
+ #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+ #[serde(rename_all="camelCase",deny_unknown_fields)]
+@@ -319,7 +329,7 @@ pub fn target_valid_with_profile(r:&Run,kind:ControlEffect,x:f64,y:f64,p:Profile
+         ControlEffect::Beckoning=>beckoning_plan(r,x,y,p.range.unwrap_or(f64::INFINITY)).is_some(),
+         ControlEffect::Discord=>visible_target(r,x,y,p.range.unwrap_or(f64::INFINITY)).is_some(),
+         ControlEffect::Roots=>visible_target(r,x,y,p.range.unwrap_or(f64::INFINITY)).is_some_and(|a|!engine::flying_in(r,a)),
+-        ControlEffect::Obstruction=>obstruction_cells(r,x,y).is_some_and(|cells| {
++        ControlEffect::Obstruction=>wall_cells(r,x,y,p.tier).is_some_and(|cells| {
+             let f=crate::dreamwalking::floor_for(r,&r.player).unwrap();
+             crate::vision::visible(r,x as usize,y as usize) && cells.into_iter().all(|at|can_replace_terrain(r,at)
+                 && crate::portals::occupied_at(r,&r.player,(at%f.width())as f64,(at/f.width())as f64,None).is_none())
+@@ -383,7 +393,7 @@ pub fn execute_with_profile(r:&mut Run,kind:ControlEffect,x:f64,y:f64,p:Profile)
+             if legacy_tier {a.conditions.insert(tiers::ROOTS_DAMAGE.into(),p.periodic_damage);} else {a.conditions.shift_remove(tiers::ROOTS_DAMAGE);}
+             let a=engine::actor(r,id).unwrap();crate::events::cue(r,a,"A10","root",crate::events::Stage::Special,&[a.into()]);
+         },
+-        ControlEffect::Obstruction=>{let cells=obstruction_cells(r,x,y).unwrap();add_temporary_terrain(r,&cells,"wall",p.duration.unwrap());crate::events::at(r,"A09","slab",crate::events::Stage::Special,&crate::animation_amulets::cell_points(r,&cells));},
++        ControlEffect::Obstruction=>{let cells=wall_cells(r,x,y,p.tier).unwrap();add_temporary_terrain(r,&cells,"wall",p.duration.unwrap());crate::events::at(r,"A09","slab",crate::events::Stage::Special,&crate::animation_amulets::cell_points(r,&cells));},
+         ControlEffect::Teleportation|ControlEffect::Floods=>crate::revision50_wave_teleport::execute_with_profile(r,kind==ControlEffect::Teleportation,x,y,p.range.unwrap_or(f64::INFINITY),p.direct_damage)?,
+     }Ok(())
+ }
+@@ -495,13 +505,16 @@ pub fn target_blocker_ui(r:&Run,item:&Item,x:f64,y:f64)->Option<&'static str> {
+         if kind==ControlEffect::Roots&&engine::flying_in(r,a) {return Some("Roots require a grounded creature.")}
+         return None
+     }
+-    let Some(cells)=obstruction_cells(r,x,y) else{return Some("Choose a cardinal or diagonal direction with room for all three wall tiles.")};
++    let Some(cells)=wall_cells(r,x,y,p.tier) else{return Some(if tiers::alternating(r) {"Choose a cardinal or diagonal direction with room for the whole wall."} else {"Choose a cardinal or diagonal direction with room for all three wall tiles."})};
+     let Some(o)=crate::vision::observe_terrain(r) else{return Some("No floor is visible.")};
+     let center=crate::dreamwalking::floor_for(r,&r.player).and_then(|f|crate::portals::cell(f,x,y)).unwrap();
+     if !o.cells[center].current {return Some("Choose a currently visible target tile.")}
+     if cells.iter().any(|&at|o.cells.get(at).is_some_and(|c|c.current&&!matches!(c.tile.as_deref(),Some("floor"|"grass"|"shallow-water"|"snow"|"sand")))) {return Some("Choose a valid target for this amulet.")}
+     let f=crate::dreamwalking::floor_for(r,&r.player).unwrap();
+-    if cells.iter().any(|&at|std::iter::once(&r.player).chain(r.actors_at(r.depth)).any(|a|a.hp>0.&&!a.dead.value_or(false)&&crate::dreamwalking::same_plane(r,&r.player,a)&&crate::vision::visible_actor(r,a)&&crate::portals::same_position(r,a,(at%f.width())as f64,(at/f.width())as f64))) {return Some("The wall cannot replace a visible creature.")}
++    if std::iter::once(&r.player).chain(r.actors_at(r.depth)).any(|a|a.hp>0.&&!a.dead.value_or(false)
++        &&crate::dreamwalking::same_plane(r,&r.player,a)
++        &&cells.iter().any(|&at|crate::portals::same_position(r,a,(at%f.width())as f64,(at/f.width())as f64))
++        &&crate::vision::visible_actor(r,a)) {return Some("The wall cannot replace a visible creature.")}
+     None
+ }
+ pub fn preview(r:&Run,item:&Item,x:f64,y:f64)->Vec<(usize,usize)> {
+@@ -512,7 +525,7 @@ pub fn preview(r:&Run,item:&Item,x:f64,y:f64)->Vec<(usize,usize)> {
+     if target_blocker_ui(r,item,x,y).is_some() {return vec![]}
+     if kind==ControlEffect::Obstruction {
+         let f=crate::dreamwalking::floor_for(r,&r.player).unwrap();let Some(o)=crate::vision::observe_terrain(r) else{return vec![]};
+-        return obstruction_cells(r,x,y).unwrap().into_iter().filter(|&at|o.cells[at].current).map(|at|(at%f.width(),at/f.width())).collect()
++        return wall_cells(r,x,y,p.tier).unwrap().into_iter().filter(|&at|o.cells[at].current).map(|at|(at%f.width(),at/f.width())).collect()
+     }
+     vec![(x as usize,y as usize)]
+ }
+diff --git a/crates/corpse-core/src/revision52_amulet_tiers.rs b/crates/corpse-core/src/revision52_amulet_tiers.rs
+index 68f01cd..4750c60 100644
+--- a/crates/corpse-core/src/revision52_amulet_tiers.rs
++++ b/crates/corpse-core/src/revision52_amulet_tiers.rs
+@@ -82,11 +82,30 @@ fn damage_at_tier(tier:u8) -> [f64;7] {
+ const LINEAR_POISON_STEP: f64 = 1.;
+ const LINEAR_STEPS: [(usize, f64); 4] = [(0, 4.), (1, 6.), (3, 3.), (5, LINEAR_POISON_STEP)];
+ 
++/// Keep the released tier curve on older seed worlds and checkpoints.
++pub fn alternating(r:&Run) -> bool {
++    crate::amulet_rules::unlimited_control(r)
++}
++pub(crate) fn upgraded_steps(rank:u8)->f64 {f64::from(rank + rank/2)}
++pub fn reserve_capacity(item:&Item,revision:f64,modern:bool)->f64 {
++    let base=crate::revision52_reserves::capacity(revision);
++    let n=(item.amulet_tier.value_or(1.) as u8).clamp(1,UPGRADE_MAX_TIER)-1;
++    if revision!=52. || !modern || item.kind!="amulet" {return base;}
++    base+match item.effect.as_ref().map(String::as_str) {
++        Some("beckoning")=>10.*f64::from(n),
++        Some("teleportation")=>10.*upgraded_steps(n),
++        _=>0.,
++    }
++}
++pub(crate) fn wall_dimensions(r:&Run,tier:u8)->(i32,i32) {
++    let n=if alternating(r) {i32::from(tier.saturating_sub(1))}else{0};
++    (3+n/2,1+n/4)
++}
+ fn damage_for_run(r: &Run, tier: u8) -> [f64; 7] {
+     let mut damage = damage_at_tier(tier);
+-    if r.linear_amulet_damage_birth.value_or(false) {
++    if alternating(r) || r.linear_amulet_damage_birth.value_or(false) {
+         for (column, step) in LINEAR_STEPS {
+-            damage[column] = DAMAGE[0][column] + step * f64::from(tier - 1);
++            damage[column] = DAMAGE[0][column] + step * if alternating(r) {upgraded_steps(tier-1)} else {f64::from(tier-1)};
+         }
+     }
+     damage
+@@ -103,7 +122,14 @@ pub fn can_upgrade(r:&Run,item:&Item) -> bool {
+ pub fn upgrade(r:&mut Run,amulet_id:f64) -> Result<Option<u8>,String> {
+     let Some(at)=r.inventory.iter().position(|i| i.id==amulet_id) else { return Ok(None); };
+     if !can_upgrade(r,&r.inventory[at]) { return Ok(None); }
++    let modern=alternating(r);
+     let item=&mut r.inventory[at];
++    // A larger bar retains the charge it already held.
++    if modern && item.amulet_state.is_missing()
++        && matches!(item.effect.as_ref().map(String::as_str),Some("beckoning"|"teleportation")) {
++        crate::revision50_amulets::initialize_item_with_policy(item,52.,true)
++            .map_err(|e|format!("Cannot preserve upgrade reserve charge: {e:?}"))?;
++    }
+     let tier=item.amulet_tier.value_or(1.) as u8 + 1;
+     assign_birth(item,tier);
+     Ok(Some(tier))
+@@ -139,6 +165,12 @@ pub fn profile(r: &Run, item: &Item) -> Option<Profile> {
+             _ => {},
+         }
+     }
++    if alternating(r) {match item.effect.as_ref()?.as_str() {
++        "blinking"=>p.range=Some(10.+upgraded_steps(tier-1)),
++        "discord"=>p.duration=Some(6.+upgraded_steps(tier-1)),
++        "beckoning"=>p.duration=Some(1.+f64::from((tier-1)/2)),
++        _=>{},
++    }}
+     if crate::amulet_rules::unlimited_control(r) && matches!(item.effect.as_ref()?.as_str(),"roots"|"teleportation") {p.range=None;}
+     Some(p)
+ }
+@@ -159,6 +191,7 @@ pub fn description(r:&Run,item:&Item)->Option<String> {
+         "acid"=>format!("Fires a projectile that deals {} damage and reduces the target’s DR by 10 for 6 turns.",p.direct_damage),
+         "blinking"=>format!("Blink along a {} tile line.",p.range?),
+         "discord"=>format!("Makes a creature and all other creatures hostile to each other for {} turns.",p.duration?),
++        "obstruction" if alternating(r)=>{let (length,width)=wall_dimensions(r,p.tier);format!("Creates a {length}×{width} wall perpendicular to your aim for {} turns.",p.duration?)},
+         "obstruction"=>format!("Creates a three-tile wall perpendicular to your aim for {} turns.",p.duration?),
+         "beckoning" if crate::loot_redesign::current(r) => {
+             let n=p.duration?;
+@@ -184,13 +217,13 @@ pub fn details(r:&Run,item:&Item)->Option<String> {
+     })
+ }
+ pub fn valid_condition(key:&str,value:f64,revision:f64)->bool {
+-    valid_condition_with_limit(key,value,revision,UPGRADE_MAX_TIER,false)
++    valid_condition_with_limit(key,value,revision,UPGRADE_MAX_TIER,false,false)
+ }
+ pub(crate) fn valid_condition_for_run(r: &Run, key: &str, value: f64) -> bool {
+     valid_condition_with_limit(key, value, r.simulation_revision.value_or(29.), limit(r),
+-        r.linear_amulet_damage_birth.value_or(false))
++        r.linear_amulet_damage_birth.value_or(false), alternating(r))
+ }
+-pub(crate) fn valid_condition_with_limit(key:&str,value:f64,revision:f64,limit:u8,linear_damage:bool)->bool {
++pub(crate) fn valid_condition_with_limit(key:&str,value:f64,revision:f64,limit:u8,linear_damage:bool,modern:bool)->bool {
+     let valid_packet = |c:usize| {
+         if DAMAGE.iter().any(|d|d[c]==value) { return true; }
+         let extra=(value-DAMAGE[8][c])/extrapolated_step(c);
+@@ -198,24 +231,28 @@ pub(crate) fn valid_condition_with_limit(key:&str,value:f64,revision:f64,limit:u
+     };
+     if key==ROOTS_DAMAGE {return revision==52.&&valid_packet(6);}
+     if key==crate::beckoning_skip::REMAINING {return revision==52.&&limit>MAX_TIER&&value.fract()==0.&&(2. ..=f64::from(limit)).contains(&value);}
+-    if revision==52. && key==crate::revision50_control_amulets::DISCORD {return value.fract()==0.&&(0. ..=5.+f64::from(limit)).contains(&value);}
++    if revision==52. && key==crate::revision50_control_amulets::DISCORD {return value.fract()==0.&&(0. ..=6.+if modern {upgraded_steps(limit-1)} else {f64::from(limit-1)}).contains(&value);}
+     if key==crate::revision50_amulet_effects::POISON_DAMAGE {
+-        return if revision != 52. { value == 6. } else if linear_damage {
++        return if revision != 52. { value == 6. } else if modern {
++            let n=value-DAMAGE[0][5];
++            (n.fract()==0. && n>=0. && n<=upgraded_steps(limit-1) && n%3.!=2.)
++                || if linear_damage {(0. ..f64::from(limit)).contains(&n) && n.fract()==0.} else {valid_packet(5)}
++        } else if linear_damage {
+             let rank = (value - DAMAGE[0][5]) / LINEAR_POISON_STEP;
+             rank.fract() == 0. && (0. ..f64::from(limit)).contains(&rank)
+         } else { valid_packet(5) };
+     }
+     true
+ }
+-fn actor_valid(a:&Actor,revision:f64,limit:u8,linear_damage:bool)->bool {
++fn actor_valid(a:&Actor,revision:f64,limit:u8,linear_damage:bool,modern:bool)->bool {
+     let item=|i:&Item|valid_item_with_limit(i,revision,limit);
+     a.copied_inventory.as_ref().is_none_or(|v|v.iter().all(item))
+-        && a.conditions.iter().all(|(k,&v)|valid_condition_with_limit(k,v,revision,limit,linear_damage))
++        && a.conditions.iter().all(|(k,&v)|valid_condition_with_limit(k,v,revision,limit,linear_damage,modern))
+         && a.conditions.get(ROOTS_DAMAGE).is_none_or(|_|crate::engine::condition(a,crate::revision50_control_amulets::ROOTS)>0.)
+         && a.conditions.get(crate::beckoning_skip::REMAINING).is_none_or(|_|a.conditions.get(crate::beckoning_skip::TAG)==Some(&a.id))
+         && a.monster_state.as_ref().is_none_or(|m|
+             m.carried_items.as_ref().is_none_or(|v|v.iter().all(item))
+-            && m.pilot.as_ref().is_none_or(|p|actor_valid(p,revision,limit,linear_damage)))
++            && m.pilot.as_ref().is_none_or(|p|actor_valid(p,revision,limit,linear_damage,modern)))
+ }
+ /// O(I+A+C+G+M+J) admission, O(pilot nesting) stack. Visit persisted item homes
+ /// and raw captured rates, not current floor or source-item identity. Cold save
+@@ -224,10 +261,11 @@ pub fn validate_run(r:&Run)->Result<(),String> {
+     let rev=r.simulation_revision.value_or(29.);
+     let limit=limit(r);
+     let linear_damage=r.linear_amulet_damage_birth.value_or(false);
++    let modern=alternating(r);
+     let item=|i:&Item|valid_item_with_limit(i,rev,limit);
+-    if !r.inventory.iter().all(item) || !actor_valid(&r.player,rev,limit,linear_damage)
+-        || !r.initial_player.as_ref().is_none_or(|a|actor_valid(a,rev,limit,linear_damage))
+-        || !r.actors.values().all(|v|v.iter().all(|a|actor_valid(a,rev,limit,linear_damage)))
++    if !r.inventory.iter().all(item) || !actor_valid(&r.player,rev,limit,linear_damage,modern)
++        || !r.initial_player.as_ref().is_none_or(|a|actor_valid(a,rev,limit,linear_damage,modern))
++        || !r.actors.values().all(|v|v.iter().all(|a|actor_valid(a,rev,limit,linear_damage,modern)))
+         || !r.ground.values().all(|v|v.iter().all(|g|item(&g.item)))
+         || !r.remembered_items.as_ref().is_none_or(|m|m.values().all(|v|v.iter().all(|g|item(&g.item))))
+         || !r.detected_items.as_ref().is_none_or(|m|m.values().all(|v|v.iter().all(|g|item(&g.item))))
+diff --git a/crates/corpse-core/src/revision52_amulet_tiers_tests.rs b/crates/corpse-core/src/revision52_amulet_tiers_tests.rs
+index d25b088..f7354e6 100644
+--- a/crates/corpse-core/src/revision52_amulet_tiers_tests.rs
++++ b/crates/corpse-core/src/revision52_amulet_tiers_tests.rs
+@@ -472,3 +472,78 @@ fn linear_amulet_damage_run_policy_roundtrips_and_preserves_legacy_replays() {
+     assert_eq!(profile(&replayed, &item).unwrap().direct_damage, 128.);
+     assert_eq!(profile(&legacy, &item).unwrap().direct_damage, DAMAGE[8][1]);
+ }
++
++#[test]
++fn alternating_magick_all_upgrade_deltas_and_unchanged_roots() {
++    let mut r=room();magick_mode(&mut r);
++    r.linear_amulet_damage_birth=true.into();
++    r.unlimited_control_amulets_from=0usize.into();
++    let old=|r:&Run|{let mut old=r.clone();old.unlimited_control_amulets_from=Field::Missing;old};
++    for key in ["firebolt","lightning","iceblast","poison","blinking","discord","obstruction","beckoning","teleportation","roots"] {
++        r.inventory=vec![amulet(key,1,901.)];
++        for rank in 0..UPGRADE_MAX_TIER {
++            let i=&r.inventory[0];
++            let p=profile(&r,i).unwrap();
++            let units=f64::from(rank+rank/2);
++            let cap=effects::item_spec_for_run(&r,i).unwrap().capacity;
++            assert_eq!(cap,10.+match key {"beckoning"=>10.*f64::from(rank),"teleportation"=>10.*units,_=>0.});
++            assert_eq!(i.amulet_state.as_ref().unwrap().energy,10.);
++            match key {
++                "firebolt"=>assert_eq!(p.direct_damage,80.+6.*units),
++                "lightning"=>assert_eq!(p.direct_damage,50.+4.*units),
++                "iceblast"=>assert_eq!(p.direct_damage,30.+3.*units),
++                "poison"=>assert_eq!(p.periodic_damage,6.+units),
++                "blinking"=>assert_eq!(p.range,Some(10.+units)),
++                "discord"=>assert_eq!(p.duration,Some(6.+units)),
++                "obstruction"=>{assert_eq!(p.duration,Some(8.+f64::from(rank)));assert_eq!(wall_dimensions(&r,p.tier),(3+i32::from(rank/2),1+i32::from(rank/4)));},
++                "beckoning"=>assert_eq!(p.duration,Some(1.+f64::from(rank/2))),
++                "teleportation"=>assert_eq!(p.range,None),
++                "roots"=>assert_eq!(p.duration,profile(&old(&r),i).unwrap().duration),
++                _=>unreachable!(),
++            }
++            if rank<UPGRADE_MAX_TIER-1 {assert_eq!(upgrade(&mut r,901.).unwrap(),Some(rank+2));}
++        }
++    }
++}
++#[test]
++fn alternating_magick_casts_wall_and_spends_an_expanded_reserve_without_main_energy() {
++    let mut r=room();magick_mode(&mut r);r.unlimited_control_amulets_from=0usize.into();
++    let wall=amulet("obstruction",5,901.);r.inventory=vec![wall];
++    let p=effects::aim_preview(&r,&r.inventory[0],18.,10.);
++    assert_eq!(p.area.len(),10);
++    assert!(p.area.iter().all(|&(x,y)| (18..=19).contains(&x)&&(8..=12).contains(&y)));
++    cast(&mut r,901.,18.,10.);
++    let edits=r.floor().unwrap().revision50_temporary_terrain.as_ref().unwrap();
++    assert_eq!(edits.len(),10);
++    assert!(edits.iter().all(|e|e.expires_at==r.tick+12.));
++    let mut v=room();magick_mode(&mut v);v.unlimited_control_amulets_from=0usize.into();
++    let mut vanish=amulet("teleportation",5,902.);vanish.amulet_state.as_mut().unwrap().energy=70.;
++    v.inventory=vec![vanish];
++    // An upgraded reserve survives normalization and pays Vanish without touching the avatar.
++    crate::revision52_reserves::normalize_run(&mut v).unwrap();
++    assert_eq!(v.inventory[0].amulet_state.as_ref().unwrap().energy,70.);
++    let snapshot=crate::temporal::Snapshot::capture(&v);
++    let from_snapshot=crate::temporal::Snapshot::from_value(snapshot.value().unwrap()).unwrap();
++    assert_eq!(from_snapshot.state.inventory[0].amulet_state.as_ref().unwrap().energy,70.);
++    let anchor=crate::future_anchor::FutureAnchor::capture41(&v).unwrap();
++    let from_wire=crate::storage::deserialize(anchor.wire_text().unwrap()).unwrap();
++    assert_eq!(from_wire.inventory[0].amulet_state.as_ref().unwrap().energy,70.);
++    enemy(&mut v,100.,25.,10.);
++    let before=v.player.energy;
++    cast(&mut v,902.,25.,10.);
++    assert_eq!(v.player.energy,before);
++    assert_eq!(v.inventory[0].amulet_state.as_ref().unwrap().energy,20.);
++    assert_ne!(engine::actor(&v,100.).map(|a|(a.x,a.y)),Some((25.,10.)));
++}
++#[test]
++fn alternating_magick_poison_keeps_captured_old_rates_after_adoption() {
++    let mut r=room();magick_mode(&mut r);r.linear_amulet_damage_birth=true.into();
++    r.inventory=vec![amulet("poison",3,901.)];enemy(&mut r,100.,14.,10.);
++    cast(&mut r,901.,14.,10.);
++    assert_eq!(engine::condition(engine::actor(&r,100.).unwrap(),effects::POISON_DAMAGE),8.);
++    r.unlimited_control_amulets_from=0usize.into();
++    assert!(effects::validate_statuses(&r).is_ok());
++    assert_eq!(engine::condition(engine::actor(&r,100.).unwrap(),effects::POISON_DAMAGE),8.);
++    cast(&mut r,901.,14.,10.);
++    assert_eq!(engine::condition(engine::actor(&r,100.).unwrap(),effects::POISON_DAMAGE),9.);
++}
+diff --git a/crates/corpse-core/src/revision52_reserves.rs b/crates/corpse-core/src/revision52_reserves.rs
+index 8d3cd25..24823a1 100644
+--- a/crates/corpse-core/src/revision52_reserves.rs
++++ b/crates/corpse-core/src/revision52_reserves.rs
+@@ -20,39 +20,43 @@ pub fn normalize_actor_reserves(actor: &mut Actor, revision: f64) {
+     }
+ }
+ pub fn normalize_item(item: &mut Item, revision: f64) {
+-    if revision >= 52. && crate::revision50_amulets::valid_item_state(item, revision) {
+-        if let Some(state) = item.amulet_state.as_mut() { state.energy = state.energy.min(CAPACITY); }
++    normalize_item_with_policy(item,revision,false)
++}
++pub(crate) fn normalize_item_with_policy(item: &mut Item,revision:f64,modern:bool) {
++    if revision >= 52. && crate::revision50_amulets::valid_item_state_with_policy(item,revision,modern) {
++        let cap=crate::revision52_amulet_tiers::reserve_capacity(item,revision,modern);
++        if let Some(state) = item.amulet_state.as_mut() {state.energy=state.energy.min(cap);}
+     }
+ }
+-fn check_item(item: &Item) -> Result<(), String> {
+-    crate::revision50_amulets::valid_item_state(item, 52.).then_some(())
++fn check_item(item: &Item,modern:bool) -> Result<(), String> {
++    crate::revision50_amulets::valid_item_state_with_policy(item,52.,modern).then_some(())
+         .ok_or_else(|| "Invalid amulet reserve at R52 normalization".into())
+ }
+-fn check_actor(actor: &Actor) -> Result<(), String> {
++fn check_actor(actor: &Actor,modern:bool) -> Result<(), String> {
+     abilities::validate_reserves(actor).map_err(|e| format!("Invalid ability reserve at R52 normalization: {e:?}"))?;
+-    for item in actor.copied_inventory.as_ref().into_iter().flatten() { check_item(item)?; }
++    for item in actor.copied_inventory.as_ref().into_iter().flatten() { check_item(item,modern)?; }
+     if let Some(state) = actor.monster_state.as_ref() {
+-        for item in state.carried_items.as_ref().into_iter().flatten() { check_item(item)?; }
+-        if let Some(pilot) = state.pilot.as_ref() { check_actor(pilot)?; }
++        for item in state.carried_items.as_ref().into_iter().flatten() { check_item(item,modern)?; }
++        if let Some(pilot) = state.pilot.as_ref() { check_actor(pilot,modern)?; }
+     }
+     Ok(())
+ }
+-fn item_needs_normalize(item: &Item) -> bool {
+-    item.amulet_state.as_ref().is_some_and(|s| s.energy > CAPACITY)
++fn item_needs_normalize(item: &Item,modern:bool) -> bool {
++    item.amulet_state.as_ref().is_some_and(|s| s.energy > crate::revision52_amulet_tiers::reserve_capacity(item,52.,modern))
+ }
+-fn actor_needs_normalize(actor: &Actor) -> bool {
++fn actor_needs_normalize(actor: &Actor,modern:bool) -> bool {
+     actor.ability_reserves.as_ref().is_some_and(|m| m.values().any(|s| s.capacity > CAPACITY))
+-        || actor.copied_inventory.as_ref().is_some_and(|v| v.iter().any(item_needs_normalize))
++        || actor.copied_inventory.as_ref().is_some_and(|v| v.iter().any(|i|item_needs_normalize(i,modern)))
+         || actor.monster_state.as_ref().is_some_and(|s|
+-            s.carried_items.as_ref().is_some_and(|v| v.iter().any(item_needs_normalize))
+-            || s.pilot.as_ref().is_some_and(|p| actor_needs_normalize(p)))
++            s.carried_items.as_ref().is_some_and(|v| v.iter().any(|i|item_needs_normalize(i,modern)))
++            || s.pilot.as_ref().is_some_and(|p| actor_needs_normalize(p,modern)))
+ }
+-fn normalize_actor(actor: &mut Actor) {
++fn normalize_actor(actor: &mut Actor,modern:bool) {
+     normalize_actor_reserves(actor, 52.);
+-    for item in actor.copied_inventory.as_mut().into_iter().flatten() { normalize_item(item, 52.); }
++    for item in actor.copied_inventory.as_mut().into_iter().flatten() { normalize_item_with_policy(item,52.,modern); }
+     if let Some(state) = actor.monster_state.as_mut() {
+-        for item in state.carried_items.as_mut().into_iter().flatten() { normalize_item(item, 52.); }
+-        if let Some(pilot) = state.pilot.as_mut() { normalize_actor(pilot); }
++        for item in state.carried_items.as_mut().into_iter().flatten() { normalize_item_with_policy(item,52.,modern); }
++        if let Some(pilot) = state.pilot.as_mut() { normalize_actor(pilot,modern); }
+     }
+ }
+ /// Boundary-only O(A+B+I+K+P) scan, A actors (including pilots), B reserve entries,
+@@ -63,20 +67,21 @@ fn normalize_actor(actor: &mut Actor) {
+ /// Future anchors stay immutable and normalize when restored, not recursively.
+ pub fn normalize_run(run: &mut Run) -> Result<(), String> {
+     if run.simulation_revision.value_or(29.) < 52. { return Ok(()); }
+-    check_actor(&run.player)?;
+-    for actors in run.actors.values() { for actor in actors.iter() { check_actor(actor)?; } }
+-    for item in &run.inventory { check_item(item)?; }
+-    for items in run.ground.values() { for item in items.iter() { check_item(&item.item)?; } }
++    let modern=crate::revision52_amulet_tiers::alternating(run);
++    check_actor(&run.player,modern)?;
++    for actors in run.actors.values() { for actor in actors.iter() { check_actor(actor,modern)?; } }
++    for item in &run.inventory { check_item(item,modern)?; }
++    for items in run.ground.values() { for item in items.iter() { check_item(&item.item,modern)?; } }
+     for items in run.remembered_items.as_ref().into_iter().flat_map(|m| m.values()) {
+-        for item in items { check_item(&item.item)?; }
++        for item in items { check_item(&item.item,modern)?; }
+     }
+     for items in run.detected_items.as_ref().into_iter().flat_map(|m| m.values()) {
+-        for item in items { check_item(&item.item)?; }
++        for item in items { check_item(&item.item,modern)?; }
+     }
+     if let Some(profile) = run.playtest.as_ref() {
+-        for item in &profile.candidates { check_item(item)?; }
++        for item in &profile.candidates { check_item(item,modern)?; }
+         if let Some(debug) = &profile.debug {
+-            for reward in debug.pending.iter().chain(&debug.stash) { check_item(&reward.item)?; }
++            for reward in debug.pending.iter().chain(&debug.stash) { check_item(&reward.item,modern)?; }
+         }
+     }
+     // Older/debug checkpoints could own Future without its bookkeeping reserve.
+@@ -87,28 +92,28 @@ pub fn normalize_run(run: &mut Run) -> Result<(), String> {
+         abilities::initialize_reserve(&mut run.player, abilities::FUTURE_ID, CAPACITY, 0.)
+             .map_err(|e| format!("Invalid Future reserve migration: {e:?}"))?;
+     }
+-    normalize_actor(&mut run.player);
++    normalize_actor(&mut run.player,modern);
+     for actors in run.actors.values_mut() {
+-        if actors.iter().any(actor_needs_normalize) {
+-            for actor in crate::mutation_journal::make_mut(actors) { normalize_actor(actor); }
++        if actors.iter().any(|a|actor_needs_normalize(a,modern)) {
++            for actor in crate::mutation_journal::make_mut(actors) { normalize_actor(actor,modern); }
+         }
+     }
+-    for item in &mut run.inventory { normalize_item(item, 52.); }
++    for item in &mut run.inventory { normalize_item_with_policy(item,52.,modern); }
+     for items in run.ground.values_mut() {
+-        if items.iter().any(|item| item_needs_normalize(&item.item)) {
+-            for item in crate::mutation_journal::make_mut(items) { normalize_item(&mut item.item, 52.); }
++        if items.iter().any(|item| item_needs_normalize(&item.item,modern)) {
++            for item in crate::mutation_journal::make_mut(items) { normalize_item_with_policy(&mut item.item,52.,modern); }
+         }
+     }
+     for items in run.remembered_items.as_mut().into_iter().flat_map(|m| m.values_mut()) {
+-        for item in items { normalize_item(&mut item.item, 52.); }
++        for item in items { normalize_item_with_policy(&mut item.item,52.,modern); }
+     }
+     for items in run.detected_items.as_mut().into_iter().flat_map(|m| m.values_mut()) {
+-        for item in items { normalize_item(&mut item.item, 52.); }
++        for item in items { normalize_item_with_policy(&mut item.item,52.,modern); }
+     }
+     if let Some(profile) = run.playtest.as_mut() {
+-        for item in &mut profile.candidates { normalize_item(item, 52.); }
++        for item in &mut profile.candidates { normalize_item_with_policy(item,52.,modern); }
+         if let Some(debug) = &mut profile.debug {
+-            for reward in debug.pending.iter_mut().chain(&mut debug.stash) { normalize_item(&mut reward.item, 52.); }
++            for reward in debug.pending.iter_mut().chain(&mut debug.stash) { normalize_item_with_policy(&mut reward.item,52.,modern); }
+         }
+     }
+     crate::borge::repair_hostile_occupancy(run)?;
+diff --git a/crates/corpse-core/src/snapshot_clone.rs b/crates/corpse-core/src/snapshot_clone.rs
+index c9e4d1d..036e957 100644
+--- a/crates/corpse-core/src/snapshot_clone.rs
++++ b/crates/corpse-core/src/snapshot_clone.rs
+@@ -162,7 +162,9 @@ fn clone_snapshot_state(run:&Run)->Run {
+         clay_displace_from: Default::default(),
+         clay_half_damage_from: Default::default(),
+         ally_chronicle_from: Default::default(),
+-        unlimited_control_amulets_from: Default::default(),
++        // The detached snapshot has no ledger. Keep only the active rule
++        // so captured amulet reserves/statuses validate in that snapshot.
++        unlimited_control_amulets_from: if crate::revision52_amulet_tiers::alternating(run) {0usize.into()} else {Default::default()},
+             future_floor: run.future_floor.clone(),
+             metrics: run.metrics.clone(),
+             dev: run.dev.clone(),
+diff --git a/crates/corpse-core/src/validation.rs b/crates/corpse-core/src/validation.rs
+index d173275..9615670 100644
+--- a/crates/corpse-core/src/validation.rs
++++ b/crates/corpse-core/src/validation.rs
+@@ -150,7 +150,7 @@ pub fn validate_value(v: &Value) -> Result<()> {
+     if let Some(phase)=v.get("fastActionPhase").filter(|v|!v.is_null()) {
+         req(revision>=52. && one(phase,&["haste","normal"]) && v["phase"]=="normal", "Fast action phase")?;
+     }
+-    req(revision_ability_fields(v, revision, if revision==52. && v["compressedDepths"]==true && v["lootRedesignBirth"]==true {crate::revision52_amulet_tiers::UPGRADE_MAX_TIER} else {crate::revision52_amulet_tiers::MAX_TIER}, v["linearAmuletDamageBirth"]==true), "revision-specific ability, reserve or trail")?;
++    req(revision_ability_fields(v, revision, if revision==52. && v["compressedDepths"]==true && v["lootRedesignBirth"]==true {crate::revision52_amulet_tiers::UPGRADE_MAX_TIER} else {crate::revision52_amulet_tiers::MAX_TIER}, v["linearAmuletDamageBirth"]==true, v["unlimitedControlAmuletsFrom"].as_u64().is_some() && v.get("amuletRulesFrom").is_none_or(|policy|!policy.is_null())), "revision-specific ability, reserve or trail")?;
+     req(
+         optional(v, "veridianSapHarvested", Value::is_boolean),
+         "Veridian sap flag",
+@@ -477,7 +477,7 @@ fn item(i: &Value, quantity: bool, revision: f64) -> Result<()> {
+     req(optional(i, "amuletState", |state| i["kind"] == "amulet"
+         && state.is_object() && state.as_object().unwrap().keys().all(|k|["instance_id","energy","ready_at_half_tick"].contains(&k.as_str()))
+         && count(&state["instance_id"]) && num(&state["instance_id"]) == num(&i["id"])
+-        && nonnegative(&state["energy"]) && num(&state["energy"]).is_some_and(|n|n<=50.0)
++        && nonnegative(&state["energy"]) && num(&state["energy"]).is_some_and(|n|n<=crate::revision50_amulets::MAX_UPGRADED_CAPACITY)
+         && optional(state,"ready_at_half_tick",|v|v.as_u64().is_some())), "R50 amulet state")?;
+     req(optional(i,"blessed",Value::is_boolean) && (i.get("blessed").is_none() || i["kind"]=="heart"),"Blessed heart flag")?;
+     if quantity {
+@@ -1138,7 +1138,7 @@ mod creature_identity_admission_tests {
+ /// S=Value nodes, G=grant/reserve IDs, A=72 catalog rows, L=ID bytes, K=max
+ /// additional grants on one item (prefix duplicate checks). No serialization.
+ /// Covers nested carried items/pilots/planes without treating arbitrary text as IDs.
+-fn revision_ability_fields(v: &Value, revision: f64, amulet_limit:u8, linear_damage:bool) -> bool {
++fn revision_ability_fields(v: &Value, revision: f64, amulet_limit:u8, linear_damage:bool, modern:bool) -> bool {
+     /// O(ID bytes), exact identifier tests only.
+     fn admitted(id: &str, revision: f64) -> bool {
+         (id != crate::progression::WEAVE_ID || revision >= 41.0)
+@@ -1146,6 +1146,16 @@ fn revision_ability_fields(v: &Value, revision: f64, amulet_limit:u8, linear_dam
+     }
+     match v {
+         Value::Object(map) => map.iter().all(|(key,value)| {
++            if key=="amuletState" {
++                let tier=map.get("amuletTier").and_then(Value::as_f64).unwrap_or(1.) as u8;
++                let rank=tier.clamp(1,crate::revision52_amulet_tiers::UPGRADE_MAX_TIER)-1;
++                let cap=if revision==52. && modern {match map.get("effect").and_then(Value::as_str) {
++                    Some("beckoning")=>10.+10.*f64::from(rank),
++                    Some("teleportation")=>10.+10.*crate::revision52_amulet_tiers::upgraded_steps(rank),
++                    _=>50.,
++                }}else{50.};
++                if !value["energy"].as_f64().is_some_and(|n|n<=cap.max(50.)) {return false;}
++            }
+             // Canonical actor/item fields can also occur in initial-player,
+             // copied-inventory, remembered-item, pilot and debug-stash payloads.
+             // Visit them in the existing boundary traversal, never during turns.
+@@ -1188,7 +1198,7 @@ fn revision_ability_fields(v: &Value, revision: f64, amulet_limit:u8, linear_dam
+                     crate::balance52::condition_key(k) && (revision != 52.
+                         || !v.as_f64().is_some_and(|n|crate::balance52::valid_condition(k,n))))) {return false;}
+                 if value.as_object().is_some_and(|conditions|conditions.iter().any(|(k,v)|
+-                    !v.as_f64().is_some_and(|n|crate::revision52_amulet_tiers::valid_condition_with_limit(k,n,revision,amulet_limit,linear_damage)))) {return false;}
++                    !v.as_f64().is_some_and(|n|crate::revision52_amulet_tiers::valid_condition_with_limit(k,n,revision,amulet_limit,linear_damage,modern)))) {return false;}
+                 if revision==52. && value.as_object().is_some_and(|conditions|conditions.iter().any(|(k,v)|
+                     crate::revision52_enemy_followups::condition_key(k)
+                         && !v.as_f64().is_some_and(|n|crate::revision52_enemy_followups::valid_condition(k,n)))) {return false;}
+@@ -1196,9 +1206,9 @@ fn revision_ability_fields(v: &Value, revision: f64, amulet_limit:u8, linear_dam
+                     ["acquired:","unequipped:","remembered:"].iter().any(|prefix| k.strip_prefix(prefix).is_some_and(|id|!admitted(id,revision)))
+                 })) { return false; }
+             }
+-            revision_ability_fields(value,revision,amulet_limit,linear_damage)
++            revision_ability_fields(value,revision,amulet_limit,linear_damage,modern)
+         }),
+-        Value::Array(values) => values.iter().all(|x|revision_ability_fields(x,revision,amulet_limit,linear_damage)),
++        Value::Array(values) => values.iter().all(|x|revision_ability_fields(x,revision,amulet_limit,linear_damage,modern)),
+         _ => true,
+     }
+ }
+diff --git a/crates/corpse-desktop/src/debug_floor_ui.rs b/crates/corpse-desktop/src/debug_floor_ui.rs
+index cab5ac8..6f35952 100644
+--- a/crates/corpse-desktop/src/debug_floor_ui.rs
++++ b/crates/corpse-desktop/src/debug_floor_ui.rs
+@@ -24,7 +24,7 @@ pub(crate) fn item_row(r: &Run, item: &corpse_core::Item, depth: Option<u32>) ->
+         } else { item.equipped.as_ref().map_or("carry".into(),Clone::clone) }
+     });
+     let reserve=if r.simulation_revision.value_or(29.)==52. {
+-        corpse_core::revision50_amulet_effects::item_spec_for_revision(item,r.simulation_revision.value_or(29.)).map(|spec|
++        corpse_core::revision50_amulet_effects::item_spec_for_run(r,item).map(|spec|
+             format!(" · {}/{} energy",item.amulet_state.as_ref().map_or(spec.capacity,|s|s.energy.min(spec.capacity)),spec.capacity)).unwrap_or_default()
+     } else {String::new()};
+     format!("{}{}{reserve} · {source}",corpse_core::revision50_item_knowledge::display_name(r,item),
+diff --git a/crates/corpse-desktop/src/game_hud.rs b/crates/corpse-desktop/src/game_hud.rs
+index eb14368..e043c26 100644
+--- a/crates/corpse-desktop/src/game_hud.rs
++++ b/crates/corpse-desktop/src/game_hud.rs
+@@ -132,7 +132,7 @@ pub fn observe(run: &Run) -> PackHud {
+             };
+             let tier=if bow {None} else {crate::pack::floor_panel_amulet_tier(run,i)};
+             out.items.push(ItemAction{source:QuickSource::Item(i.id),label,amulet:!bow,arrows:bow.then_some(arrows as u32),
+-                reserve:resource_ui::amulet_reserve(i,revision),tier,
++                reserve:resource_ui::amulet_reserve_with_policy(i,revision,corpse_core::revision52_amulet_tiers::alternating(run)),tier,
+                 hint:None});
+         }
+     }
+diff --git a/crates/corpse-desktop/src/loot_choice_ui.rs b/crates/corpse-desktop/src/loot_choice_ui.rs
+index 4405dbb..406e795 100644
+--- a/crates/corpse-desktop/src/loot_choice_ui.rs
++++ b/crates/corpse-desktop/src/loot_choice_ui.rs
+@@ -34,7 +34,7 @@ impl Dialog {
+             ("Potion of Magick","Choose an amulet to raise by one tier.",
+                 run.inventory.iter().filter(|i|loot_redesign::amulet_upgradeable(run,i)).map(|i|{
+                     let name=pack::ground_name(run,i);
+-                    let cap=corpse_core::revision50_amulet_effects::item_spec_for_revision(i,run.simulation_revision.value_or(29.))
++                    let cap=corpse_core::revision50_amulet_effects::item_spec_for_run(run,i)
+                         .map_or(0.,|spec|spec.capacity);
+                     let charge=i.amulet_state.as_ref().map_or(cap,|s|s.energy.min(cap));
+                     let t=tier(i);
+diff --git a/crates/corpse-desktop/src/pack.rs b/crates/corpse-desktop/src/pack.rs
+index f568728..04e791f 100644
+--- a/crates/corpse-desktop/src/pack.rs
++++ b/crates/corpse-desktop/src/pack.rs
+@@ -145,6 +145,7 @@ struct Group {
+ #[derive(Clone, PartialEq)]
+ struct Stamp {
+     revision: f64,
++    alternating_amulet_tiers:bool,
+     category_summary: String,
+     category_headers: Vec<String>,
+     amulets_on_rail: bool,
+@@ -174,6 +175,7 @@ impl Stamp {
+             amulets_on_rail: corpse_core::loot_redesign::current(run),
+             category_headers,
+             revision: run.simulation_revision.value_or(29.),
++            alternating_amulet_tiers:corpse_core::revision52_amulet_tiers::alternating(run),
+             run_id: run.run_id.clone(),
+             seed: run.seed.clone(),
+             player: run.player.id,
+@@ -1270,7 +1272,7 @@ impl PackView {
+                 (y + self.layout.row).min(self.layout.list.1 + self.layout.list.3)
+                     - y.max(self.layout.list.1),
+             ));
+-            let reserve=crate::render::resource_ui::amulet_reserve(&g.item,self.stamp.revision);
++            let reserve=crate::render::resource_ui::amulet_reserve_with_policy(&g.item,self.stamp.revision,self.stamp.alternating_amulet_tiers);
+             let right_pad=if self.read_only||self.request.is_some(){6}else{58};
+             let meter_width=if reserve.is_some(){((self.layout.list.2-right_pad)/3).clamp(60,100)}else{0};
+             let available = (self.layout.list.2-right_pad-if reserve.is_some(){meter_width+8}else{0}-4).max(1);
+@@ -1640,7 +1642,7 @@ fn item_actions(run: &Run, item: &Item) -> Vec<Button> {
+     if run.simulation_revision.value_or(29.)>=50. && corpse_core::revision50_amulet_effects::is_amulet(item)
+         && !corpse_core::revision52_amulet_tiers::retired(run,item) {
+         let blocker=corpse_core::revision50_amulets::plan_item_activation(run,item.id,
+-            corpse_core::revision50_amulet_effects::item_spec_for_revision(item,run.simulation_revision.value_or(29.)).as_ref()).err()
++            corpse_core::revision50_amulet_effects::item_spec_for_run(run,item).as_ref()).err()
+             .map(corpse_core::revision50_amulet_effects::admission_message);
+         push("Apply",ButtonAction::Target(PackTarget::UseAt(item.id)),blocker,
+             "Choose a target for this amulet.".into());
+@@ -2206,7 +2208,7 @@ fn append_named_jewelry(run: &Run, i: &Item, lines: &mut Vec<String>) -> bool {
+     if let Some(description) = corpse_core::revision52_amulet_tiers::description(run, i) {
+         lines.push(description);
+         if corpse_core::revision52_amulet_tiers::retired(run,i) {return true;}
+-        let spec=corpse_core::revision50_amulet_effects::item_spec_for_revision(i,run.simulation_revision.value_or(29.)).unwrap();
++        let spec=corpse_core::revision50_amulet_effects::item_spec_for_run(run,i).unwrap();
+         let energy=i.amulet_state.as_ref().map_or(spec.capacity,|s|s.energy.min(spec.capacity));
+         let base=spec.activation_cost;
+         let cost=(base-if run.player.abilities.iter().any(|a|a=="kative-appropriate"){10.}else{0.}).max(0.);
+diff --git a/crates/corpse-desktop/src/resource_ui.rs b/crates/corpse-desktop/src/resource_ui.rs
+index 63e89ec..e6a6f57 100644
+--- a/crates/corpse-desktop/src/resource_ui.rs
++++ b/crates/corpse-desktop/src/resource_ui.rs
+@@ -130,7 +130,11 @@ pub fn bar_fractions(value:f64,maximum:f64,upcoming:f64)->(f64,f64) {
+ 
+ /// Read the same physical amulet pool/capacity used by its existing description.
+ pub fn amulet_reserve(item:&corpse_core::Item,revision:f64)->Option<(f64,f64)> {
++    amulet_reserve_with_policy(item,revision,false)
++}
++pub fn amulet_reserve_with_policy(item:&corpse_core::Item,revision:f64,modern:bool)->Option<(f64,f64)> {
+     if revision<50. {return None;}
+-    let spec=corpse_core::revision50_amulet_effects::item_spec_for_revision(item,revision)?;
+-    Some((item.amulet_state.as_ref().map_or(spec.capacity,|s|s.energy.min(spec.capacity)).max(0.),spec.capacity))
++    corpse_core::revision50_amulet_effects::item_spec_for_revision(item,revision)?;
++    let cap=corpse_core::revision52_amulet_tiers::reserve_capacity(item,revision,modern);
++    Some((item.amulet_state.as_ref().map_or(cap,|s|s.energy.min(cap)).max(0.),cap))
+ }
+diff --git a/docs/complexity-ledger.md b/docs/complexity-ledger.md
+index d8995b4..0526a35 100644
+--- a/docs/complexity-ledger.md
++++ b/docs/complexity-ledger.md
+@@ -3002,3 +3002,14 @@ for V tiles and O(D) result space. Final landmark reconciliation visits only the
+ accepted doors, O(D K) with K digit length for stored cell keys. No random
+ draws, path search, or terrain carving is added. Lighting, loot, and monster
+ visibility use the admitted doors; late landmarks can only invalidate a door.
++
++## Alternating Magick tiers
++
++At visible rank +N, there are N paid upgrades and floor(N/2) even upgrades.
++Combat profiles, displayed descriptions, and reserve caps compute the total
++with constant-size arithmetic; they do not scan tiers or change existing
++reserve charge. A Wall cast adds floor(N/2) to base length 3 and floor(N/4)
++to base width 1. Wall placement enumerates at most L×W cells before the
++existing bounds, terrain, fixture and actor rules admit each candidate;
++the tier cap bounds this rectangle to 52×25. No new gameplay RNG or
++serialized upgrade counters are needed.
