@@ -10,6 +10,7 @@ mod objectives;
 mod rng;
 mod stairs;
 mod wire;
+mod waterfalls;
 
 use super::History;
 use geometry::{N, pos};
@@ -23,13 +24,21 @@ pub(super) fn generate(seed:&str,depth:u32,history:Option<&History>,extras:&[Val
     generate_with_everdark(seed,depth,history,extras,teeth_disks,false)
 }
 
+#[cfg(test)]
 pub(super) fn generate_with_everdark(seed:&str,depth:u32,history:Option<&History>,extras:&[Value],teeth_disks:bool,everdark:bool)->Result<Value,String>{
+    generate_with_terrain_options(seed,depth,history,extras,teeth_disks,everdark,false)
+}
+pub(super) fn generate_with_terrain_options(seed:&str,depth:u32,history:Option<&History>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool)->Result<Value,String>{
+    generate_with_population_check(seed,depth,history,extras,teeth_disks,everdark,waterfall_slots,|_|Ok(true))
+}
+pub(super) fn generate_with_population_check(seed:&str,depth:u32,history:Option<&History>,extras:&[Value],
+    teeth_disks:bool,everdark:bool,waterfall_slots:bool,mut accept:impl FnMut(&Value)->Result<bool,String>)->Result<Value,String>{
     let anchor=history.and_then(|h|h.next_up_anchor).map(|[x,y]|(x as i16,y as i16));
     let first=history.and_then(|h|h.sphinx_first_depth);
     let mut failures=Vec::new();
     for attempt in 0..16 {
         let terrain_seed=if attempt==0{seed.into()}else{format!("{seed}:horde-layout-retry:{attempt}")};
-        let Some(pre)=wire::prepare_with_everdark(seed,&terrain_seed,depth,anchor,first,extras,teeth_disks,everdark)else{
+        let Some(pre)=wire::prepare_with_terrain_options(seed,&terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots)else{
             failures.push("no compatible layout, objective or loot placement".to_owned());
             continue;
         };
@@ -62,8 +71,10 @@ pub(super) fn generate_with_everdark(seed:&str,depth:u32,history:Option<&History
         }
         let horde=json!({"points":plan.points,"blessings":plan.blessings,"count":plan.count,
             "tier_match":plan.tier_match,"lair_match":plan.lair_match});
-        return wire::express(&pre,attempt,extras,mobs,horde,hordes::species_blessings)
-            .ok_or_else(||format!("Invalid loot or objective for native floor {depth}"));
+        let payload=wire::express(&pre,attempt,extras,mobs,horde,hordes::species_blessings)
+            .ok_or_else(||format!("Invalid loot or objective for native floor {depth}"))?;
+        if accept(&payload)? {return Ok(payload);}
+        failures.push("No safe rooms-first cell for Borge".to_owned());
     }
     failures.sort_unstable();
     failures.dedup();
@@ -127,4 +138,17 @@ fn native_layouts_cover_full_depths_and_keep_scripted_endgame(){
     samples.sort_by(f64::total_cmp);
     eprintln!("Native full plan: {} floors, {} geometry retries, median {:.2}ms, p95 {:.2}ms, max {:.2}ms; suite {:.2}s",
         samples.len(),retries,samples[samples.len()/2],samples[samples.len()*95/100],samples.last().unwrap(),begin.elapsed().as_secs_f64());
+}
+
+#[test]
+fn waterfall_borge_rejected_population_advances_the_layout_attempt()->Result<(),String>{
+    let mut attempts=vec![];
+    let p=generate_with_population_check("62",5,None,&[],true,true,true,|p|{
+        attempts.push(p["geometry_retry"].as_u64().expect("native attempt index"));
+        Ok(attempts.len()>1)
+    })?;
+    assert_eq!(attempts.len(),2);
+    assert!(attempts[1]>attempts[0]);
+    assert_eq!(p["geometry_retry"].as_u64(),Some(attempts[1]));
+    Ok(())
 }

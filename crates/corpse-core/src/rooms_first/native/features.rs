@@ -55,6 +55,7 @@ pub(super) struct Feature{
     pub destinations:BTreeMap<Point,Point>,
     pub flow:BTreeMap<Point,Point>,
     pub removed_doors:Cells,
+    pub waterfall:Vec<Point>,
 }
 #[derive(Clone)]
 pub(super) struct Vent{
@@ -68,6 +69,7 @@ pub(super) struct Vent{
 pub(super) struct Terrain{
     pub floor:Floor,
     pub features:Vec<Feature>,
+    pub waterfalls:Vec<(usize,Vec<Point>)>,
     pub goal:Vec<usize>,
     pub blank:BTreeSet<usize>,
     pub graph:Vec<BTreeSet<usize>>,
@@ -184,6 +186,7 @@ pub(super) struct Shore<'a>{
     pub tiles:&'a BTreeMap<Point,&'static str>,
     pub waterline:&'a BTreeMap<Point,&'static str>,
     pub diagonal_repairs:&'a BTreeMap<Point,&'static str>,
+    pub trees:&'a Cells,
 }
 impl Shore<'_>{
     fn protects(&self,p:&Point)->bool{
@@ -205,6 +208,9 @@ struct Features<'a>{
     extra:BTreeMap<Point,(usize,&'static str)>,
     actors:BTreeMap<Point,&'static str>,
     used:BTreeSet<usize>,
+    waterfall_rooms:BTreeSet<usize>,
+    waterfall_slots:bool,
+    waterfall_exits:Cells,
     count:Vec<usize>,
     milestone:Option<usize>,
 }
@@ -217,6 +223,7 @@ impl Features<'_>{
         if everdark && matches!(biome,10|13) {
             list.extend(["everdark vent","torture pit"]);
         }
+        if self.waterfall_slots && super::waterfalls::eligible(biome){list.push("waterfall");}
         list
     }
     fn adjacent_clean(&self,ids:&[usize])->bool{
@@ -264,6 +271,16 @@ impl Features<'_>{
     }
     fn fixture(&self,i:usize,kind:&'static str,teeth_disks:bool,portal_ok:impl Fn(usize,usize)->bool,rng:&mut Random)->Option<Feature>{
         let room=&self.f.rooms[i];
+        if kind=="waterfall" {
+            let shore=self.shore.as_ref()?;
+            let mut avoid=self.waterfall_exits.clone();
+            avoid.extend(self.paint.keys().chain(self.actors.keys()).copied());
+            avoid.extend(self.vent_faces());
+            avoid.extend(self.features.iter().flat_map(|f|f.waterfall.iter().copied()));
+            let trace=super::waterfalls::path(&room.tiles,|p|shore.tiles.get(&p).copied()
+                .unwrap_or(if shore.trees.contains(&p){"tree"}else{"wall"}),&avoid)?;
+            return Some(Feature{kind,rooms:vec![i],anchor:trace[0],waterfall:trace,..Default::default()});
+        }
         let free=self.ground(i);
         if free.is_empty(){return None;}
         let foreign:Cells=self.f.routes.owner.keys().filter(|p|!room.tiles.contains(p)).copied()
@@ -416,6 +433,10 @@ impl Features<'_>{
         }
     }
     fn install(&mut self,f:Feature){
+        if !f.waterfall.is_empty(){
+            self.fixed.extend(f.waterfall.iter().copied());
+            self.waterfall_rooms.extend(f.rooms.iter().copied());
+        }
         self.paint.extend(f.tiles.iter().map(|(&p,&t)|(p,t)));
         if let Some(kind)=f.actor{self.actors.insert(f.anchor,kind);}
         self.removed_doors.extend(&f.removed_doors);
@@ -434,18 +455,18 @@ impl Features<'_>{
 pub(super) fn decorate(f:Floor)->Option<Terrain>{decorate_with_everdark(f,false,false)}
 
 pub(super) fn decorate_with_everdark(f:Floor,teeth_disks:bool,everdark:bool)->Option<Terrain>{
-    decorate_inner(f,teeth_disks,everdark,None)
+    decorate_inner(f,teeth_disks,everdark,None,false)
 }
 pub(super) fn bare(floor:Floor)->Option<Terrain>{
     let extra=BTreeMap::new();
     let control=biomes::classify(&floor,&extra)?;
-    Some(Terrain{floor,control,extra,features:vec![],goal:vec![],blank:BTreeSet::new(),graph:vec![],
+    Some(Terrain{floor,control,extra,features:vec![],waterfalls:vec![],goal:vec![],blank:BTreeSet::new(),graph:vec![],
         kept_free:Cells::new(),removed_doors:Cells::new(),paint:BTreeMap::new(),actors:BTreeMap::new(),milestone:None})
 }
-pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>)->Option<Terrain>{
-    decorate_inner(f,teeth_disks,true,Some(shore))
+pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>,waterfall_slots:bool)->Option<Terrain>{
+    decorate_inner(f,teeth_disks,true,Some(shore),waterfall_slots)
 }
-fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>)->Option<Terrain>{
+fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>,waterfall_slots:bool)->Option<Terrain>{
     let mut rng=Random::from_str(&format!("{}:{}:meaningful-terrain",f.seed,f.depth));
     let (graph,by_room,chains)=geometry(&f);
     let goal:Vec<_>=f.biomes.iter().map(|_|1+rng.below(2)).collect();
@@ -455,10 +476,11 @@ fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>
         fixed.insert(q);
         if f.biomes[room.part]==5 {fixed.extend(shallow_entrance(&room.tiles,p,q));}
     }
+    let waterfall_exits=if waterfall_slots{fixed.clone()}else{Cells::new()};
     if let Some(z)=&shore {fixed.extend(z.waterline.keys().chain(z.diagonal_repairs.keys()).copied());}
     let mut s=Features{f:&f,shore,features:vec![],blank:BTreeSet::new(),graph,by_room,chains,fixed,
         removed_doors:Cells::new(),paint:BTreeMap::new(),extra:BTreeMap::new(),actors:BTreeMap::new(),
-        used:BTreeSet::new(),count:vec![0;goal.len()],goal,milestone:None};
+        used:BTreeSet::new(),waterfall_rooms:BTreeSet::new(),waterfall_slots,waterfall_exits,count:vec![0;goal.len()],goal,milestone:None};
     let mut order:Vec<_>=(0..f.biomes.len()).collect();
     rng.shuffle(&mut order);
     for _ in 0..2{
@@ -491,11 +513,12 @@ fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>
         rng.shuffle(&mut ids);
         'stacking:for stacking in [false,true]{
             for &i in &ids {
-                let admits=|rooms:&[usize]|rooms.iter().all(|&i|actual[i]<=usize::from(stacking))&&s.adjacent_clean(rooms);
+                let admits=|rooms:&[usize]|rooms.iter().all(|&i|!s.waterfall_rooms.contains(&i)&&actual[i]<=usize::from(stacking))&&s.adjacent_clean(rooms);
                 if !admits(&[i])||(stacking&&actual[i]==0){continue;}
                 let mut options=s.options(i,everdark);
                 rng.shuffle(&mut options);
                 for kind in options {
+                    if kind=="waterfall" && actual[i]>0{continue;}
                     if let Some(feature)=s.fixture(i,kind,teeth_disks,|a,b|admits(&[a,b]),&mut rng){
                         s.blank.retain(|i|!feature.rooms.contains(i));
                         s.milestone=Some(s.features.len());
@@ -508,7 +531,8 @@ fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>
     }
     let control=biomes::classify(&f,&s.extra)?;
     let Features{features,goal,blank,graph,fixed,removed_doors,paint,extra,actors,milestone,..}=s;
-    Some(Terrain{floor:f,features,goal,blank,graph,kept_free:fixed,removed_doors,paint,extra,actors,control,milestone})
+    let waterfalls=features.iter().filter(|f|!f.waterfall.is_empty()).map(|f|(f.rooms[0],f.waterfall.clone())).collect();
+    Some(Terrain{floor:f,features,waterfalls,goal,blank,graph,kept_free:fixed,removed_doors,paint,extra,actors,control,milestone})
 }
 
 #[test]

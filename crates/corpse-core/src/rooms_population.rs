@@ -269,6 +269,19 @@ fn place_linked_mechs(r: &mut Run, f: &Floor, actors: &mut Vec<Actor>, ground: &
 /// rooms-first implementation notes). No gameplay RNG draws, no resampling a
 /// chosen horde or item coordinate, and no legacy ordinary population pass.
 pub(crate) fn install(r: &mut Run, f: &mut Floor, payload: &Value) -> Result<(), String> {
+    install_classified(r,f,payload).map_err(|e|e.to_string())
+}
+
+#[derive(Debug)]
+pub(crate) enum InstallError { BorgeLayout, Other(String) }
+impl From<String> for InstallError { fn from(s:String)->Self { Self::Other(s) } }
+impl From<&str> for InstallError { fn from(s:&str)->Self { Self::Other(s.to_owned()) } }
+impl std::fmt::Display for InstallError {
+    fn fmt(&self, f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{
+        match self { Self::BorgeLayout=>f.write_str("No safe rooms-first cell for Borge"), Self::Other(s)=>f.write_str(s) }
+    }
+}
+pub(crate) fn install_classified(r: &mut Run, f: &mut Floor, payload: &Value) -> Result<(), InstallError> {
     let Placement {mobs, loot, objective, rooms, sphinx, partitions} = serde_json::from_value(payload.clone()).map_err(|e|e.to_string())?;
     let revision = r.simulation_revision.value_or(52.);
     let mut rng = crate::population::population_random(&format!("{}:floor:{}:rooms-first-birth",r.seed,f.depth));
@@ -280,7 +293,7 @@ pub(crate) fn install(r: &mut Run, f: &mut Floor, payload: &Value) -> Result<(),
     for m in mobs {
         let at = cell(f,m.at)?;
         if !blocked.insert(at) || matches!(f.tiles[at].as_str(), "up"|"down"|"wall"|"tree"|"pit") {
-            return Err(format!("Illegal rooms-first position for {}: {:?}",m.species,m.at));
+            return Err(format!("Illegal rooms-first position for {}: {:?}",m.species,m.at).into());
         }
         let (x,y) = xy(f,at);
         let mut a = if m.species == crate::finale::BOSS_KIND {
@@ -289,9 +302,9 @@ pub(crate) fn install(r: &mut Run, f: &mut Floor, payload: &Value) -> Result<(),
             crate::population::create_population_actor_revision(&mut r.next_id,f,&m.species,at,false,&mut rng,revision)?
         };
         if let Some(reward) = species_blessings(&m.species) {
-            if reward != m.blessings { return Err(format!("Incorrect rooms-first heart payout for {}",m.species)); }
+            if reward != m.blessings { return Err(format!("Incorrect rooms-first heart payout for {}",m.species).into()); }
             a.conditions.insert(REWARD.into(),f64::from(reward));
-        } else if !m.scripted { return Err(format!("Missing rooms-first heart payout for {}",m.species)); }
+        } else if !m.scripted { return Err(format!("Missing rooms-first heart payout for {}",m.species).into()); }
         if m.species == "sphinx" {
             let k = crate::population::create_actor_revision("killspawn",0.,0.,0.,false,revision)?;
             a.stats.offense = k.stats.offense;
@@ -311,7 +324,7 @@ pub(crate) fn install(r: &mut Run, f: &mut Floor, payload: &Value) -> Result<(),
     for p in loot {
         let at = cell(f,p.at)?;
         if !blocked.insert(at) || !matches!(f.tiles[at].as_str(),"floor"|"grass"|"shallow-water") {
-            return Err(format!("Illegal rooms-first loot position: {:?}",p.at));
+            return Err(format!("Illegal rooms-first loot position: {:?}",p.at).into());
         }
         let i = item(&p,assign_id(r),revision)?;
         if p.id == "composite-bow" { r.composite_bow_generated = true.into(); }
@@ -413,23 +426,31 @@ fn dry(f: &Floor, at: usize) -> bool {
         && !f.hellfire.as_ref().is_some_and(|v|v.get(at)==Some(&true))
 }
 
-/// Reserve only the already-open neighborhood around a landmark. Borge's
-/// existing 5×5 body may fit around existing walls; no corridor is rerouted.
-fn install_godbeast(r: &mut Run, f: &mut Floor, actors: &mut Vec<Actor>,
-    ground: &mut Vec<GroundItem>, blocked: &mut HashSet<usize>) -> Result<(),String> {
-    let Some(slot) = crate::fast_mode::apollyon_boss_depth(f.depth as u32) else { return Ok(()) };
+pub(crate) fn godbeast_kind(r:&Run, depth:u32)->Option<String> {
+    let slot = crate::fast_mode::apollyon_boss_depth(depth)?;
     let revision = r.simulation_revision.value_or(52.);
     let plan = crate::generation::domain_plan_revision(crate::rng::seed_hash(&r.seed),revision);
     let mut kinds: Vec<_> = plan.iter().take(5).map(|s|s.godbeast_kind.as_str()).collect();
     // Do not generate a route that never grants the Dreamwalking ritual under
     // the shortened five-Godbeast schedule; all other draws remain untouched.
     if !kinds.contains(&"Phantasmii") { kinds[4] = "Phantasmii"; }
-    let kind = kinds[(slot as usize / 5) - 1];
+    Some(kinds[(slot as usize / 5) - 1].to_owned())
+}
+
+/// Reserve only the already-open neighborhood around a landmark. Borge's
+/// existing 5×5 body may fit around existing walls; no corridor is rerouted.
+fn install_godbeast(r: &mut Run, f: &mut Floor, actors: &mut Vec<Actor>,
+    ground: &mut Vec<GroundItem>, blocked: &mut HashSet<usize>) -> Result<(),InstallError> {
+    let Some(kind)=godbeast_kind(r,f.depth as u32) else {return Ok(());};
+    let kind=kind.as_str();
+    let revision=r.simulation_revision.value_or(52.);
     let (w,h) = (f.width(),f.height());
     let up = f.tiles.iter().position(|t|t=="up").ok_or("Rooms-first godbeast floor lacks an entrance")?;
     let dist = |at:usize| (at%w).abs_diff(up%w)+(at/w).abs_diff(up/w);
     let reach = crate::generation::reachable_without_braziers(f,None);
-    let clear = |at| reach.contains(&at) && dry(f,at) && !blocked.contains(&at);
+    let waterfall_conflict = |at| kind=="Borge" && r.rooms_first_waterfall_slots_birth.value_or(false)
+        && f.rooms_first_waterfalls.as_ref().is_some_and(|v|v.contains_key(&at));
+    let clear = |at| reach.contains(&at) && dry(f,at) && !blocked.contains(&at) && !waterfall_conflict(at);
     let mut choices:Vec<_> = reach.iter().copied().filter(|&at|clear(at)).collect();
     choices.sort_unstable_by_key(|&at|(std::cmp::Reverse(dist(at)),at));
     let mut choice = None;
@@ -444,7 +465,7 @@ fn install_godbeast(r: &mut Run, f: &mut Floor, actors: &mut Vec<Actor>,
             let altar = at+3*w;
             if !clear(altar) { continue; }
             footprint = (y-2..=y+2).flat_map(|yy|(x-2..=x+2).map(move |xx|yy*w+xx)).collect();
-            if footprint.iter().any(|p| blocked.contains(p) ||
+            if footprint.iter().any(|p| blocked.contains(p) || waterfall_conflict(*p) ||
                 !matches!(f.tiles[*p].as_str(),"floor"|"grass"|"wall")) { continue; }
             landmark_cells = footprint.clone();
             landmark_cells.push(altar);
@@ -466,7 +487,8 @@ fn install_godbeast(r: &mut Run, f: &mut Floor, actors: &mut Vec<Actor>,
         choice = Some((at,landmark_cells,footprint));
         break;
     }
-    let (at, fixture, footprint) = choice.ok_or_else(||format!("No safe rooms-first cell for {kind}"))?;
+    let (at, fixture, footprint) = choice.ok_or_else(||if kind=="Borge"{InstallError::BorgeLayout}
+        else{format!("No safe rooms-first cell for {kind}").into()})?;
     let (x,y) = xy(f,at);
     let tap = |p| { let (x,y) = xy(f,p); crate::GodbeastEventTap{x,y} };
     let mut e = crate::GodbeastEvent{kind:kind.into(),x,y,
@@ -495,7 +517,7 @@ fn install_godbeast(r: &mut Run, f: &mut Floor, actors: &mut Vec<Actor>,
             actors.push(a);
         },
         "Ahvamitt" => actors.push(crate::ahvamitt::actor_revision(assign_id(r),x,y,revision)),
-        _ => return Err(format!("Unknown rooms-first Godbeast {kind}")),
+        _ => return Err(format!("Unknown rooms-first Godbeast {kind}").into()),
     }
     for p in footprint { f.tiles[p] = if kind=="Veridian" {"tree"} else {"wall"}.into(); }
     blocked.extend(fixture);

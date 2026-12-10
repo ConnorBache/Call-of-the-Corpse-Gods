@@ -1,12 +1,12 @@
 //! Cosmetic, orthogonal waterfalls over final room terrain; does not repaint or
 //! claim any tile for simulation. One wall source per qualifying room.
-use super::super::{geometry::{Cells,Point,inside,neighbors},lakes,stairs::{self,Ground,Stairs}};
-use std::collections::{BTreeMap,VecDeque};
+use super::{geometry::{Cells,Point,inside,neighbors},lakes,stairs::{self,Ground,Stairs}};
+use std::collections::{BTreeMap,BTreeSet,VecDeque};
 
 /// Stable cardinal order also defines the saved four edge bits.
 const EDGES:[Point;4]=[(0,-1),(1,0),(0,1),(-1,0)];
 
-fn path(room:&Cells,tile:impl Fn(Point)->&'static str, reserved:&Cells)->Option<Vec<Point>>{
+pub(super) fn path(room:&Cells,tile:impl Fn(Point)->&'static str, reserved:&Cells)->Option<Vec<Point>>{
     let mut unvisited:Cells=room.iter().copied().filter(|&p|tile(p)=="chasm").collect();
     let mut qualifying=Cells::new();
     while let Some(seed)=unvisited.pop_first(){
@@ -52,7 +52,9 @@ fn encode(path:&[Point])->impl Iterator<Item=(Point,u8)>+'_{
     })
 }
 
-pub(super) fn plan(stairs:&Stairs,occupied:&Cells)->Vec<(Point,u8)> {
+pub(super) fn eligible(biome:usize)->bool{lakes::lake_options(biome,true).contains(&"chasm")}
+
+pub(super) fn plan(stairs:&Stairs,occupied:&Cells,count_slots:bool)->(Vec<(Point,u8)>,BTreeSet<usize>) {
     let floor=&stairs.terrain().floor;
     let mut reserved:Cells=occupied.iter().chain(&stairs.doors).chain(&stairs.reserved).copied()
         .chain(stairs.fixtures.iter().map(|t|t.at))
@@ -60,14 +62,24 @@ pub(super) fn plan(stairs:&Stairs,occupied:&Cells)->Vec<(Point,u8)> {
         .chain(stairs.terrain().features.iter().filter_map(|f|f.vent.as_ref().and_then(|v|v.face)))
         .collect();
     let mut marks=Vec::new();
-    for room in &floor.rooms {
-        if !lakes::lake_options(floor.biomes[room.part],true).contains(&"chasm"){continue;}
+    let mut rooms=BTreeSet::new();
+    if count_slots {
+        for (i,trace) in &stairs.terrain().waterfalls {
+            marks.extend(encode(trace));
+            reserved.extend(trace.iter().copied());
+            rooms.insert(*i);
+        }
+        return (marks,rooms);
+    }
+    for (i,room) in floor.rooms.iter().enumerate() {
+        if !eligible(floor.biomes[room.part]){continue;}
         if let Some(trace)=path(&room.tiles,|p|stairs.tile_at(p),&reserved){
             marks.extend(encode(&trace));
             reserved.extend(trace);
+            rooms.insert(i);
         }
     }
-    marks
+    (marks,rooms)
 }
 
 #[test]
@@ -88,7 +100,7 @@ fn waterfall_needs_five_contiguous_chasm_tiles_and_chooses_shortest_wall_path(){
 fn waterfall_exists_in_actual_new_floors_without_changes_to_tiles(){
     let mut count=0;
     for depth in [7,12,17,22,26,33,37,40]{
-        let prepared=super::prepare_with_everdark("waterfall-test","waterfall-test",depth,None,None,&[],true,true).unwrap();
+        let prepared=super::wire::prepare_with_everdark("waterfall-test","waterfall-test",depth,None,None,&[],true,true).unwrap();
         for &(p,mark) in &prepared.waterfalls{
             if mark&crate::rooms_first::WATERFALL_SOURCE!=0{assert_eq!(prepared.stairs.tile_at(p),"wall");}
             else if mark&crate::rooms_first::WATERFALL_DROP!=0{assert_eq!(prepared.stairs.tile_at(p),"chasm");count+=1;}
@@ -96,4 +108,24 @@ fn waterfall_exists_in_actual_new_floors_without_changes_to_tiles(){
         }
     }
     assert!(count>0,"expected a waterfall in the actual floor generator");
+}
+
+#[test]
+fn waterfall_takes_the_regular_feature_slot() {
+    let mut checked=0;
+    for seed in ["waterfall-test","waterfall-slots","62"] {
+        for depth in [7,12,17,22,26,33,37,40]{
+            let prepared=super::wire::prepare_with_terrain_options(seed,seed,depth,None,None,&[],true,true,true).unwrap();
+            let terrain=prepared.stairs.terrain();
+            for (room,path) in &terrain.waterfalls {
+                assert_eq!(terrain.features.iter().filter(|f|f.rooms.contains(room)).map(|f|f.kind).collect::<Vec<_>>(),["waterfall"],
+                    "a selected waterfall must spend this room's ordinary feature slot");
+                assert!(prepared.waterfalls.iter().any(|&(p,_)|p==path[0]));
+                assert_eq!(prepared.stairs.tile_at(path[0]),"wall");
+                assert_eq!(prepared.stairs.tile_at(*path.last().unwrap()),"chasm");
+                checked+=1;
+            }
+        }
+    }
+    assert!(checked>0);
 }
