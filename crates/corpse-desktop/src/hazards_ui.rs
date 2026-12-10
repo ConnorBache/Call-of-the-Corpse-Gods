@@ -15,6 +15,11 @@ fn standing_in_steam(f: &corpse_core::Floor, a: &Actor) -> bool {
         corpse_core::environment::gas_kind_at_tile(f,at) == Some("steam")
     })
 }
+fn flight_ends(r: &Run, moving: bool) -> bool {
+    crate::travel_ui::finite_flight_ticks(r)
+        .is_some_and(|remaining| crate::travel_ui::action_world_ticks(r, moving) >= remaining)
+}
+
 fn exposure(r: &Run, x: f64, y: f64, verb: &str, entering: bool) -> Option<String> {
     let f = r.floor()?;
     let at=corpse_core::portals::cell(f,x,y)?;
@@ -24,8 +29,15 @@ fn exposure(r: &Run, x: f64, y: f64, verb: &str, entering: bool) -> Option<Strin
         else { None };
     // Lava is terrain, not a fire effect. Do not suppress this warning while
     // already burning, and never inspect the live state of an unseen tile.
-    if tile.is_some_and(|t|t=="lava") {
-        return Some(format!("{verb} in lava? It can be lethal."));
+    let airborne = corpse_core::environment::airborne_ground_immunity(r, &r.player);
+    let landing = airborne && flight_ends(r, entering);
+    if tile.is_some_and(|t| t == "lava") {
+        if landing {
+            return Some("Your flight will end over lava. Land there?".into());
+        }
+        if !airborne {
+            return Some(format!("{verb} in lava? It can be lethal."));
+        }
     }
     if !visible { return None; }
     let h = corpse_core::hazard_memory::observed_hazards_at_revision(
@@ -36,11 +48,12 @@ fn exposure(r: &Run, x: f64, y: f64, verb: &str, entering: bool) -> Option<Strin
     if entering && condition(p, "burning") > 0. {
         return None;
     }
-    if h.razorleaves.value_or(false) {
+    if h.razorleaves.value_or(false) && (!airborne || landing) {
         let rounding = if corpse_core::combat::nearest_damage_enabled(r) { "rounded to the nearest whole number" } else { "rounded up" };
         return Some(format!("{verb} amid razorleaves? Ending your turn there costs 2% of your maximum health ({rounding})."));
     }
     if (h.fire.as_ref().is_some_and(|kind| kind != "embers") || h.permanent_fire.value_or(false))
+        && (!airborne || landing || corpse_core::environment::airborne_fire_at(f, at))
         && !has(p, "anavani-star-power")
         && !has(p, "enemy:beast:fire-immunity")
     {
@@ -561,6 +574,18 @@ mod gas_entry_tests {
         assert_eq!((r.floor().unwrap().width(), r.floor().unwrap().height()), (9, 9));
         r
     }
+    #[test]
+    fn lava_warns_when_flight_will_end_but_not_when_crossing() {
+        let mut r = room();
+        r.unlimited_control_amulets_from = 0usize.into();
+        r.floor_mut().unwrap().tiles[3 * 9 + 3] = "lava".into();
+        let step = Command::Move { dx: 1., dy: 0. };
+        r.player.conditions.insert("flying".into(), 2.);
+        assert_eq!(intentional(&r, &step), None);
+        r.player.conditions.insert("flying".into(), 1.);
+        assert!(intentional(&r, &step).unwrap().contains("flight will end"));
+    }
+
     #[test]
     fn lava_warning_treats_lava_as_terrain_even_when_already_burning() {
         let mut r=room();

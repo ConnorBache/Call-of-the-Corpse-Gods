@@ -3042,3 +3042,16 @@ actor checks one tile in O(1) and uses the existing sticky-ground departure
 receipt; flight and forced departure follow existing movement exemptions.
 Each visible marker contributes one bounded tile-local sprite and dirties its
 existing retained bounds as it wiggles. No animation data enters saves.
+
+### Airborne ground contact (native)
+- Lava entry, lava/acid exposure, ordinary fire, and razorleaves use an O(1)
+  flight-policy gate plus the existing flight predicate per contact; no new
+  world scans, RNG, or persistent allocation. Across A active actors the added
+  per-world-turn work is O(A) flight predicates, outside existing gas diffusion.
+- Known-lava travel retains the existing elapsed-flight search state and
+  flight-tick bound. The extra terrain check is O(1) per candidate edge.
+  Warning projection clones the avatar once for a finite-flight check only
+  when considering a visible or remembered hazardous tile, O(avatar size).
+- No measured latency claim; use the native movement fixtures and turn timing
+  if comparing runtime. Shipped replay records without the unreleased command
+  marker and offscreen proxy turns preserve prior contact behavior.

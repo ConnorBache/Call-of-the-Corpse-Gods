@@ -1479,6 +1479,31 @@ fn resolve_bursts_inner(
     }
     Ok(())
 }
+/// Unreleased command policy; shipped historical replays omit this marker.
+pub fn ground_contact_rules_enabled(r: &Run) -> bool {
+    crate::amulet_rules::unlimited_control(r)
+}
+
+pub fn airborne_ground_immunity(r: &Run, a: &crate::Actor) -> bool {
+    // Offscreen simulation uses a proxy with player id -1.
+    r.player.id != -1. && ground_contact_rules_enabled(r) && crate::travel::flying(r, a)
+}
+
+pub fn lava_safe_on_ground(r: &Run, a: &crate::Actor) -> bool {
+    crate::terrain_runtime::lava_safe(r, a)
+}
+
+pub fn airborne_fire_at(f: &Floor, i: usize) -> bool {
+    f.environment.as_ref().and_then(|e| e.fire_kind.as_ref())
+        .and_then(|kinds| kinds.get(i))
+        .is_some_and(|kind| matches!(kind.as_deref(), Some("gas" | "gas-explosion")))
+        || crate::terrain_runtime::hellfire_at(f, i)
+}
+
+#[cfg(test)]
+#[path = "flight_ground_tests.rs"]
+mod flight_ground_tests;
+
 pub fn refresh_burning_from_fire(r: &mut Run, id: f64) -> Result<(), String> {
     let revision = r.simulation_revision.value_or(29.);
     if crate::engine::actor(r, id)
@@ -1499,6 +1524,7 @@ pub fn refresh_burning_from_fire(r: &mut Run, id: f64) -> Result<(), String> {
         return Ok(());
     };
     if !burns_on_contact(r, e, i)
+        || (airborne_ground_immunity(r, a) && !airborne_fire_at(f, i))
         || fire_immune(r, a)
         || cond(a, "underwater") > 0.
         || ((f.tiles[i] == "water" || f.tiles[i] == "shallow-water")
@@ -1804,6 +1830,7 @@ pub fn tick_environment_options_with_falls(
             .as_ref()
             .is_some_and(|v| v[i] > 0.)
             && !a.abilities.iter().any(|v| v == "enemy:beast:razorleaves")
+            && !airborne_ground_immunity(r, &a)
         {
             let current = crate::engine::actor(r, id).unwrap();
             crate::engine::damage_environment(
@@ -2090,7 +2117,8 @@ pub fn creature_hazard_at(r: &Run, a: &crate::Actor, i: usize) -> bool {
     if wet && !is_flying_in(r, a) && !has("etill-drown") && !has("enemy:beast:aquatic") {
         return true;
     }
-    if f.tiles[i] == "lava" && !crate::terrain_runtime::lava_safe(r,a) || f.tiles[i] == "acid" { return true; }
+    let airborne = airborne_ground_immunity(r, a);
+    if !airborne && (f.tiles[i] == "lava" && !crate::terrain_runtime::lava_safe(r,a) || f.tiles[i] == "acid") { return true; }
     let env = f.environment.as_ref();
     let fire = env.is_some_and(|e| burns_on_contact(r, e, i))
         || (crate::terrain_runtime::enabled(r) && crate::terrain_runtime::hellfire_at(f,i))
@@ -2107,6 +2135,7 @@ pub fn creature_hazard_at(r: &Run, a: &crate::Actor, i: usize) -> bool {
             && !f.ichor.as_ref().is_some_and(|v| v[i] != 0.));
     if !a.dead.value_or(false)
         && fire
+        && (!airborne || gas_flame || crate::terrain_runtime::hellfire_at(f, i))
         && !fire_immune(r, a)
         && !(gas_immune(a) && !crate::corpses::is_bastidion(a) && gas_flame)
         && !underwater
@@ -2121,6 +2150,7 @@ pub fn creature_hazard_at(r: &Run, a: &crate::Actor, i: usize) -> bool {
         .unwrap_or(0.)
         > 0.
         && !has("enemy:beast:razorleaves")
+        && !airborne
     {
         return true;
     }

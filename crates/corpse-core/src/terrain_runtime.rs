@@ -252,6 +252,7 @@ fn lava_contact(r: &mut Run,id:f64) -> Result<(),crate::engine::EngineError> {
     let Some(a) = crate::engine::actor(r,id) else { return Ok(()); };
     if crate::environment::fire_immune(r,a) || crate::revision50_nightmares::is_decoy(a)
         || crate::ahvamitt::is_actor(a) || a.dead.value_or(false) || a.hp <= 0. { return Ok(()); }
+    if crate::environment::airborne_ground_immunity(r, a) { return Ok(()); }
     let safe=lava_safe(r,a);
     let a=a.clone();
     let victim=crate::engine::actor_mut_trusted(r,id).unwrap();
@@ -305,7 +306,7 @@ pub(crate) fn rooms_exposure(r:&mut Run,id:f64) -> Result<bool,crate::engine::En
     let Some(a)=crate::engine::actor(r,id) else { return Ok(false); };
     let Some(i)=contact_cell(r,a) else { return Ok(false); };
     match r.floor().unwrap().tiles[i].as_str() {
-        "acid" => {
+        "acid" if !crate::environment::airborne_ground_immunity(r, a) => {
             let raw=2. * a.max_hp * (1. / 15.) * (1. + crate::engine::condition(a,"gasVulnerable").max(0.));
             crate::engine::damage_environment(r,id,raw,None,"acid",true)?;
         }

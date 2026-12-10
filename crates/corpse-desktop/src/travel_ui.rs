@@ -100,6 +100,18 @@ pub(crate) fn action_world_ticks(r: &Run, moving: bool) -> usize {
     } else {0}
 }
 
+/// Countdown for temporary flight only; permanent flight survives potion expiry.
+pub(crate) fn finite_flight_ticks(r: &Run) -> Option<usize> {
+    let p=&r.player;
+    if r.simulation_revision.value_or(29.) < 52. || c(p,"flying") <= 0. || !travel::flying(r,p) {
+        return None;
+    }
+    let mut without_levitation=p.clone();
+    without_levitation.conditions.shift_remove("flying");
+    (!travel::flying(r,&without_levitation)).then(||
+        (c(p,"flying").ceil() as usize).saturating_add(usize::from(c(p,"flyingFresh") != 0.)))
+}
+
 fn component_root(parents: &mut [usize], mut at: usize) -> usize {
     while parents[at]!=at {parents[at]=parents[parents[at]];at=parents[at];} at
 }
@@ -249,6 +261,8 @@ struct Knowledge {
     swimming_haste: bool,
     chill: Vec<bool>,
     airborne: bool,
+    ground_contact_rules: bool,
+    lava_ground_unsafe: bool,
     // None is the ordinary fixed flight state. Finite levitation adds elapsed
     // normal ticks to the search; zero-world Fast/Haste steps spend no flight.
     flight_ticks: Option<usize>,
@@ -280,12 +294,7 @@ impl Knowledge {
         let duration = |status, fresh| {
             (c(p, status).ceil() as usize).saturating_add(usize::from(c(p, fresh) != 0.))
         };
-        let flight_ticks = (revised_actions && airborne && c(p, "flying") > 0.).then(|| {
-            let mut without_levitation = p.clone();
-            without_levitation.conditions.shift_remove("flying");
-            (!travel::flying(r, &without_levitation))
-                .then(|| duration("flying", "flyingFresh").min(n * 16 + 1))
-        }).flatten();
+        let flight_ticks = finite_flight_ticks(r).map(|ticks|ticks.min(n * 16 + 1));
         let mut out = Self {
             width,
             height: f.height(),
@@ -320,6 +329,8 @@ impl Knowledge {
                 && corpse_core::revision50_rings::has_effect(r,p,corpse_core::revision50_rings::SWIMMING),
             chill: vec![false;n],
             airborne,
+            ground_contact_rules: corpse_core::environment::ground_contact_rules_enabled(r),
+            lava_ground_unsafe: !corpse_core::environment::lava_safe_on_ground(r,p),
             flight_ticks,
             haste_ticks: duration("hasted", "hastedFresh"),
             ongoing_haste: flight_ticks.is_some() && crate::statuses_ui::has_non_water_haste(r, p),
@@ -518,8 +529,12 @@ impl Knowledge {
             || (!self.airborne_at(state) && self.swimming_haste && self.known[at]
                 && self.ichor[at] == 0. && matches!(self.tiles[at].as_str(), "water" | "shallow-water"))
     }
+    fn unsafe_grounded_lava(&self, at: usize) -> bool {
+        self.lava_ground_unsafe && self.tiles[at]=="lava"
+    }
     fn needs_flight(&self, at: usize) -> bool {
         self.deep(at) || matches!(self.tiles[at].as_str(), "chasm" | "mouth")
+            || self.unsafe_grounded_lava(at)
     }
     fn finish_step(&self, at: usize, state: usize, next_phase: usize, ticks: usize) -> Option<(usize, usize)> {
         let Some(limit) = self.flight_ticks else { return Some((at, next_phase)); };
@@ -527,7 +542,8 @@ impl Knowledge {
         let next_elapsed = elapsed.saturating_add(ticks).min(limit);
         // Flight protects entry before the turn, but chasm settling and currents
         // use the state after the normal-turn condition countdown.
-        if elapsed < limit && next_elapsed == limit && self.needs_flight(at) {
+        let terrain_landing = self.ground_contact_rules && matches!(self.tiles[at].as_str(),"acid"|"teeth");
+        if elapsed < limit && next_elapsed == limit && (self.needs_flight(at) || terrain_landing) {
             return None;
         }
         Some((at, next_elapsed * self.action_phases() + next_phase))
@@ -595,6 +611,7 @@ impl Knowledge {
         if (entered != target && matches!(self.tiles[entered].as_str(), "up" | "down" | "pit"))
             || !self.known[entered]
             || (self.deep(entered) && !(self.revised_actions && airborne))
+            || (!(airborne && self.ground_contact_rules) && self.unsafe_grounded_lava(entered))
             || !self.diagonal(from, entered)
             || (!self.traversable(from, entered, airborne)
                 && !self.doors[entered]
@@ -614,6 +631,7 @@ impl Knowledge {
         let crossed = if self.ordered_pairs.contains(&(from,entered)) { entered } else if self.portal_entries.contains(&entered) {
             let mate = self.portals[entered]?;
             if !self.known[mate] || (self.deep(mate) && !(self.revised_actions && airborne)) || !self.habitat(mate)
+                || (!(airborne && self.ground_contact_rules) && self.unsafe_grounded_lava(mate))
                 || (!self.wall_phase && (matches!(self.tiles[mate].as_str(), "wall" | "tree") || self.grates[mate]))
                 || (matches!(self.tiles[mate].as_str(), "chasm" | "mouth") && !airborne)
                 || (self.occupied.contains(&mate) && entered != target && mate != target) {
@@ -644,7 +662,8 @@ impl Knowledge {
         let arrival = if airborne { crossed } else {
             self.current(crossed).filter(|at| !self.occupied.contains(at)).unwrap_or(crossed)
         };
-        if !self.known[arrival] || (self.deep(arrival) && !(self.revised_actions && airborne)) {
+        if !self.known[arrival] || (self.deep(arrival) && !(self.revised_actions && airborne))
+            || (!(airborne && self.ground_contact_rules) && self.unsafe_grounded_lava(arrival)) {
             return None;
         }
         self.finish_step(arrival, state, 0, 1 + usize::from(slowed || chilled))
@@ -964,7 +983,8 @@ pub fn start(r: &Run, x: usize, y: usize) -> Start {
             // convert a known failed flight crossing into an unsafe direct move.
             let entered = y * k.width + x;
             if k.transition(k.start, entered, k.phase, entered)
-                .is_some_and(|(at, _)| k.needs_flight(at) || k.stochastic.contains(&entered))
+                .is_some_and(|(at, _)| (k.needs_flight(at) && !k.unsafe_grounded_lava(at))
+                    || k.stochastic.contains(&entered))
             {
                 return Start::NoPath;
             }

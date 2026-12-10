@@ -115,3 +115,21 @@ fn portal_arrival_requires_enough_flight_to_remain_over_its_exit() {
     }
     assert_eq!(c(&r.player,"flying"),0.);
 }
+
+#[test]
+fn lava_route_requires_airborne_crossing_and_never_plans_to_land_in_lava() {
+    let mut r=bridge(&["lava","lava"]);
+    r.unlimited_control_amulets_from=0usize.into();
+    assert!(route(&r,4).is_empty());
+    let Start::Direct(command)=start(&r,2,4) else { panic!("adjacent lava click must reach the confirmation"); };
+    assert!(crate::hazards_ui::intentional(&r,&command).unwrap().contains("lava"));
+    r.player.conditions.insert("flying".into(),2.);
+    assert!(route(&r,4).is_empty());
+    r.player.conditions.insert("flying".into(),3.);
+    assert_eq!(route(&r,4).iter().map(|s|s.x).collect::<Vec<_>>(),[2,3,4]);
+    for (x,tile) in [(3,"acid"),(3,"teeth")] {
+        set_tile(&mut r,x,4,tile);
+        r.player.conditions.insert("flying".into(),2.);
+        assert!(route(&r,4).is_empty(),"do not land on {tile} when flight runs out");
+    }
+}
