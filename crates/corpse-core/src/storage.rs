@@ -241,6 +241,10 @@ pub fn validate(run: &Run) -> Result<()> {
             && run.rooms_first_birth == crate::Field::Value(true)) {
         return Err(StorageError("Invalid rooms-first cyclic vents birth policy".into()));
     }
+    if !run.rooms_first_everdark_birth.is_missing() && !(run.rooms_first_everdark_birth == crate::Field::Value(true)
+        && run.rooms_first_native_birth == crate::Field::Value(true) && run.rooms_first_cyclic_vents_birth == crate::Field::Value(true)) {
+        return Err(StorageError("Invalid Everdark generation birth policy".into()));
+    }
     if !run.rooms_first_native_birth.is_missing() &&
         !(run.rooms_first_native_birth == crate::Field::Value(true)
             && run.rooms_first_birth == crate::Field::Value(true)) {

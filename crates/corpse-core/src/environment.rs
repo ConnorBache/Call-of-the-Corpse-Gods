@@ -3,7 +3,9 @@ use crate::propagation::{self, Dissipation, GasGrid, GridSize, RandomInt};
 use crate::{EnvironmentalState, EnvironmentalStateProvenanceEntry, Field, Floor, Run};
 use indexmap::IndexMap;
 use crate::death_gas_rules::GAS as DEATH_GAS;
-pub const GAS_TYPES: [&str; 11] = [
+pub const EVERDARK: &str = "everdark";
+pub const GAS_TYPES: [&str; 12] = [
+    EVERDARK,
     "caustic",
     "breather",
     "paralysis",
@@ -16,8 +18,15 @@ pub const GAS_TYPES: [&str; 11] = [
     "bloodMist",
     DEATH_GAS,
 ];
+pub(crate) fn cyclic_vent_gas(gas: &str) -> bool { matches!(gas, "caustic"|"paralysis"|EVERDARK) }
+
+pub fn everdark_at(f: &Floor, at: usize) -> bool {
+    gas_kind_at_tile(f, at) == Some(EVERDARK)
+}
+
 fn channel<'a>(e: &'a EnvironmentalState, gas: &str) -> &'a [f64] {
     match gas {
+        EVERDARK => e.everdark.as_ref().map(Vec::as_slice).unwrap_or(&[]),
         DEATH_GAS => e.death_gas.as_ref().map(Vec::as_slice).unwrap_or(&[]),
         "bloodMist" => e.blood_mist.as_ref().map(Vec::as_slice).unwrap_or(&[]),
         "caustic" => &e.caustic,
@@ -114,7 +123,7 @@ pub fn refresh_gas_views(e: &mut EnvironmentalState) {
     for gas in GAS_TYPES {
         // Optional native channel must not alter legacy save/trace bytes.
         if ((gas == "hallucinogenic" && e.hallucinogenic.is_missing()) || (gas == "bloodMist" && e.blood_mist.is_missing())
-            || (gas == DEATH_GAS && e.death_gas.is_missing()))
+            || (gas == DEATH_GAS && e.death_gas.is_missing()) || (gas == EVERDARK && e.everdark.is_missing()))
             && !e.gas_type.as_ref().unwrap().iter().any(|g| g.as_deref() == Some(gas))
         { continue; }
         let values = (0..n)
@@ -127,6 +136,7 @@ pub fn refresh_gas_views(e: &mut EnvironmentalState) {
             })
             .collect();
         match gas {
+            EVERDARK => e.everdark = Field::Value(values),
             DEATH_GAS => e.death_gas = Field::Value(values),
             "bloodMist" => e.blood_mist = Field::Value(values),
             "caustic" => e.caustic = values,
@@ -279,6 +289,12 @@ pub fn initialize(f: &mut Floor) -> Result<&mut EnvironmentalState, String> {
     }
     if hallucinations {
         p.entry("hallucinogenic".into()).or_insert_with(|| EnvironmentalStateProvenanceEntry {
+            owner: vec![-1.; n], player: vec![0.; n],
+        });
+    }
+    if e.everdark.as_ref().is_some() || e.gas_type.as_ref().unwrap().iter().any(|g| g.as_deref() == Some(EVERDARK)) {
+        e.everdark.get_or_insert_with(|| vec![0.; n]);
+        e.provenance.as_mut().unwrap().entry(EVERDARK.into()).or_insert_with(|| EnvironmentalStateProvenanceEntry{
             owner: vec![-1.; n], player: vec![0.; n],
         });
     }
@@ -725,6 +741,13 @@ pub fn add_gas(
 /// Caller has checked gas, bounds, blockers and amount. An eruption prepares
 /// the V-cell environmental layers once, not once per cell of its cloud.
 fn deposit_initialized_gas(e:&mut EnvironmentalState,depth_bits:u64,i:usize,gas:&str,amount:f64,source:f64) {
+    if gas == EVERDARK {
+        let n = e.fire.len();
+        e.everdark.get_or_insert_with(|| vec![0.; n]);
+        e.provenance.as_mut().unwrap().entry(EVERDARK.into()).or_insert_with(|| EnvironmentalStateProvenanceEntry{
+            owner: vec![-1.; n], player: vec![0.; n],
+        });
+    }
     if matches!(gas, "hallucinogenic" | DEATH_GAS) {
         let n = e.fire.len();
         let view = if gas == DEATH_GAS { &mut e.death_gas } else { &mut e.hallucinogenic };
@@ -758,6 +781,7 @@ fn deposit_initialized_gas(e:&mut EnvironmentalState,depth_bits:u64,i:usize,gas:
     for kind in GAS_TYPES {
         let value = if kind == gas { volume } else { 0. };
         match kind {
+            EVERDARK => { if let Some(v) = e.everdark.as_mut() { v[i] = value; } },
             DEATH_GAS => { if let Some(v) = e.death_gas.as_mut() { v[i] = value; } },
             "bloodMist" => {if let Some(v)=e.blood_mist.as_mut(){v[i]=value;}},
             "caustic" => e.caustic[i] = value,
@@ -917,7 +941,7 @@ fn nearby_paralysis_gas(f: &Floor, at: usize) -> bool {
 /// Wait for the last relevant gas tile, not just the source, to clear naturally.
 fn early_vent_air_has_gas(f: &Floor) -> bool {
     f.environment.as_ref().is_some_and(|e| {
-        (0..f.tiles.len()).any(|at|matches!(gas_kind_at(e,at),Some("caustic"|"paralysis")))
+        (0..f.tiles.len()).any(|at|gas_kind_at(e,at).is_some_and(cyclic_vent_gas))
     })
 }
 
@@ -959,7 +983,7 @@ fn tick_depth_paced_vents(f: &mut Floor, gas_ready: &mut bool, cells: &mut Vec<u
         });
         if emit {
             let gas=v.gas.clone();
-            if !matches!(gas.as_str(),"caustic"|"paralysis") {return Err(format!("Invalid paced vent gas: {gas}"));}
+            if !cyclic_vent_gas(&gas) {return Err(format!("Invalid paced vent gas: {gas}"));}
             emit_cyclic_vent_gas(f,at,&gas,spec.radius,pressure,gas_ready)?;
         }
         let v=&mut f.vents.as_mut().unwrap()[i];
@@ -1059,7 +1083,7 @@ fn tick_vents_with_policy(f: &mut Floor, disperse: bool, scaled: bool) -> Result
         if let Some(spec) = f.rooms_hazard_state.as_ref().and_then(|s|s.vents.get(&at)).copied() {
             if !GAS_TYPES.contains(&gas.as_str()) { return Err(format!("Unknown gas type: {gas}")); }
             if spec.cyclic && disperse {
-                if !matches!(gas.as_str(), "caustic" | "paralysis") {
+                if !cyclic_vent_gas(&gas) {
                     return Err(format!("Invalid cyclic vent gas: {gas}"));
                 }
                 // A confined plume can take longer to clear. Let the source
@@ -1080,7 +1104,7 @@ fn tick_vents_with_policy(f: &mut Floor, disperse: bool, scaled: bool) -> Result
             }
             let cloud=crate::terrain_runtime::vent_cells(f,at,spec.radius);
             if spec.cyclic {
-                if !matches!(gas.as_str(),"caustic"|"paralysis") { return Err(format!("Invalid cyclic vent gas: {gas}")); }
+                if !cyclic_vent_gas(&gas) { return Err(format!("Invalid cyclic vent gas: {gas}")); }
                 f.rooms_hazard_state.as_mut().unwrap().vent_clouds.insert(at,cloud);
             } else {
                 let depth_bits=f.depth.to_bits();
@@ -1586,6 +1610,7 @@ pub fn tick_environment_options_with_falls(
                 .clone();
             let label = match gas.as_str() {
                 "steam" | "hydrogen" => gas.clone(),
+                EVERDARK => "Everdark".into(),
                 _ => format!("{gas} gas"),
             };
             crate::engine::log(
@@ -2925,4 +2950,56 @@ mod dispersing_vent_tests {
         assert!(exposed && rested, "a renewable vent must leave a window to act");
     }
 
+}
+
+#[cfg(test)]
+mod everdark_tests {
+    use super::*;
+    #[test]
+    fn everdark_is_absolute_through_save_spread_and_fire() {
+        let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        r.simulation_revision=52.0.into();
+        let w=r.floor().unwrap().width(); let at=8*w+8;
+        {
+            let f=r.floor_mut().unwrap();
+            f.tiles.fill("floor".into());
+            f.lights.fill(80.);
+            f.environment=Field::Missing;
+        }
+        assert!(crate::vision::tile_light(&r,8,8)>0.);
+        add_gas(r.floor_mut().unwrap(),at,EVERDARK,160.,-1.).unwrap();
+        assert_eq!(crate::vision::tile_light(&r,8,8),-100.);
+        assert_eq!(crate::lighting_cache::LightingProjection::new(&r).in_plane(crate::movement::Point{x:8,y:8},false),-100.);
+        let raw=crate::storage::serialize(&r).unwrap();
+        let mut r=crate::storage::deserialize(&raw).unwrap();
+        assert_eq!(crate::vision::tile_light(&r,8,8),-100.);
+        let f=r.floor_mut().unwrap();
+        let mut rng=37;
+        propagate_gas(f,&mut rng,&[]).unwrap();
+        assert!(everdark_at(f,at+1));
+        assert_eq!(crate::vision::tile_light(&r,9,8),-100.);
+        let mut fire=crate::fire_adapter::FireAdapter::new(&mut r, vec![]).unwrap();
+        fire.ignite_creature(at,-1.,0.);
+        assert!(fire.resolve().unwrap().is_empty(),"flammable, not explosive");
+        drop(fire);
+        assert!(!everdark_at(r.floor().unwrap(),at));
+        assert!(crate::vision::tile_light(&r,8,8)>0.);
+    }
+
+    #[test]
+    fn everdark_vent_pulses_as_primary_gas_and_persists(){
+        let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        let f=r.floor_mut().unwrap();
+        f.depth=30.;
+        f.tiles.fill("floor".into());
+        let at=8*f.width()+8;
+        f.vents=vec![crate::GasVent { at:at as f64,gas:EVERDARK.into(),countdown:1.,phase:"waiting".into(),..Default::default() }].into();
+        f.rooms_hazard_state.get_or_insert_with(Default::default).vents.insert(at,
+            crate::terrain_runtime::RoomsVent { radius:4,period:17,cyclic:true });
+        assert_eq!(tick_vents_with_policy(f,true,true).unwrap(),vec![at]);
+        assert!(everdark_at(f,at));
+        assert!(crate::terrain_runtime::validate_vent_clouds(f,true));
+        let f:Floor=serde_json::from_str(&serde_json::to_string(f).unwrap()).unwrap();
+        assert!(everdark_at(&f,at));
+    }
 }

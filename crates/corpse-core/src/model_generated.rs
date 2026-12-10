@@ -1172,6 +1172,8 @@ pub struct EnvironmentalState {
     pub hallucinogenic: Field<Vec<f64>>,
     #[serde(rename = "deathGas", default, skip_serializing_if = "Field::is_missing")]
     pub death_gas: Field<Vec<f64>>,
+    #[serde(rename = "everdark", default, skip_serializing_if = "Field::is_missing")]
+    pub everdark: Field<Vec<f64>>,
     #[serde(rename = "steam", default, skip_serializing_if = "Field::is_missing")]
     pub steam: Field<Vec<f64>>,
     #[serde(
@@ -1850,6 +1852,8 @@ pub struct Run {
     pub rooms_first_cyclic_vents_birth: Field<bool>,
     #[serde(rename = "roomsFirstNativeBirth", default, skip_serializing_if = "Field::is_missing")]
     pub rooms_first_native_birth: Field<bool>,
+    #[serde(rename = "roomsFirstEverdarkBirth", default, skip_serializing_if = "Field::is_missing")]
+    pub rooms_first_everdark_birth: Field<bool>,
     #[serde(rename = "normalAlliesBirth", default, skip_serializing_if = "Field::is_missing")]
     pub normal_allies_birth: Field<bool>,
     #[serde(rename = "apollyonRouteBirth", default, skip_serializing_if = "Field::is_missing")]

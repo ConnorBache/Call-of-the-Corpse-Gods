@@ -271,6 +271,12 @@ pub(super) fn install(m:Terrain)->Option<Lakes>{
         }
         if let Some(face)=feature.vent.as_ref().and_then(|v|v.face){reserved.insert(face);}
     }
+    // Everdark fixtures must keep a complete acid basin (if present) and their vent inlet.
+    for feature in &m.features {
+        if matches!(feature.kind,"everdark vent"|"torture pit") {
+            reserved.extend(feature.tiles.keys().copied());
+        }
+    }
     let open:[bool;N]=std::array::from_fn(|i|m.control.source[i]==point(i));
     let mut wet_route:[bool;N]=std::array::from_fn(|i|geometry.get(&point(i)).is_some_and(|&t|!blocked(t)));
     let mut dry_route:[bool;N]=std::array::from_fn(|i|wet_route[i]&&geometry[&point(i)]!="deep water");

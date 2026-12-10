@@ -30,7 +30,7 @@ fn options(b:usize)->&'static [&'static str]{
         })
     })[b]
 }
-fn hazardous(t:&str)->bool {matches!(t,"chasm"|"mouth"|"hellfire river"|"acid river")}
+fn hazardous(t:&str)->bool {matches!(t,"chasm"|"mouth"|"hellfire river"|"acid river"|"acid")}
 fn safe(t:&str)->bool {
     matches!(t,"chiseled stone"|"rocky earth"|"flesh"|"grass"|"sand"|"uneven stone"|
         "honeycomb"|"Extradimensional Space"|"snow"|"ice"|"contorted flesh"|
@@ -200,7 +200,14 @@ struct Features<'a>{
 impl Features<'_>{
     fn part(&self,i:usize)->usize{self.f.rooms[i].part}
     fn biome(&self,i:usize)->usize{self.f.biomes[self.part(i)]}
-    fn options(&self,i:usize)->&'static[&'static str]{options(self.biome(i))}
+    fn options(&self,i:usize,everdark:bool)->Vec<&'static str>{
+        let biome=self.biome(i);
+        let mut list=options(biome).to_vec();
+        if everdark && matches!(biome,10|13) {
+            list.extend(["everdark vent","torture pit"]);
+        }
+        list
+    }
     fn adjacent_clean(&self,ids:&[usize])->bool{
         self.used.iter().copied().chain(ids.iter().copied()).all(|i|
             self.graph[i].iter().any(|j|!self.used.contains(j)&&!ids.contains(j)))
@@ -249,6 +256,21 @@ impl Features<'_>{
                 if candidates.is_empty(){return None;}
                 let p=pick(&candidates,rng);
                 Some(Feature{actor:Some(FUNGUS_KIND),..new(BTreeMap::new(),p)})
+            }
+            "everdark vent"=>{
+                let p=pick(&free,rng);
+                Some(Feature{vent:Some(self.vent(p,"everdark",None,None)),
+                    ..new(BTreeMap::from([(p,"ground vent")]),p)})
+            }
+            "torture pit"=>{
+                let candidates:Cells=free.iter().copied().filter(|&p|{
+                    let area=disk(p);
+                    area.is_subset(&free)&&self.keeps_exits(i,&area)
+                }).collect();
+                if candidates.is_empty(){return None;}
+                let p=pick(&candidates,rng);
+                Some(Feature{vent:Some(self.vent(p,"everdark",None,None)),
+                    ..new(paint(&disk(p),"acid"),p)})
             }
             "ground vent"=>{
                 let p=pick(&free,rng);
@@ -381,9 +403,9 @@ impl Features<'_>{
 /// milestone. Candidate scans are bounded by map cells, room count, and the
 /// authored river/spread limits (24 attempts and 10 generations respectively).
 #[cfg(test)]
-pub(super) fn decorate(f:Floor)->Option<Terrain>{decorate_with_teeth(f,false)}
+pub(super) fn decorate(f:Floor)->Option<Terrain>{decorate_with_everdark(f,false,false)}
 
-pub(super) fn decorate_with_teeth(f:Floor,teeth_disks:bool)->Option<Terrain>{
+pub(super) fn decorate_with_everdark(f:Floor,teeth_disks:bool,everdark:bool)->Option<Terrain>{
     let mut rng=Random::from_str(&format!("{}:{}:meaningful-terrain",f.seed,f.depth));
     let (graph,by_room,chains)=geometry(&f);
     let goal:Vec<_>=f.biomes.iter().map(|_|1+rng.below(2)).collect();
@@ -405,7 +427,7 @@ pub(super) fn decorate_with_teeth(f:Floor,teeth_disks:bool)->Option<Terrain>{
             rng.shuffle(&mut ids);
             let mut found=None;
             'room:for &i in &ids{
-                let mut options=s.options(i).to_vec();
+                let mut options=s.options(i,everdark);
                 rng.shuffle(&mut options);
                 for kind in options {
                     found=s.fixture(i,kind,teeth_disks,|a,b|s.count[s.part(b)]<s.goal[s.part(b)]&&s.can_mark(&[a,b]),&mut rng);
@@ -430,7 +452,7 @@ pub(super) fn decorate_with_teeth(f:Floor,teeth_disks:bool)->Option<Terrain>{
             for &i in &ids {
                 let admits=|rooms:&[usize]|rooms.iter().all(|&i|actual[i]<=usize::from(stacking))&&s.adjacent_clean(rooms);
                 if !admits(&[i])||(stacking&&actual[i]==0){continue;}
-                let mut options=s.options(i).to_vec();
+                let mut options=s.options(i,everdark);
                 rng.shuffle(&mut options);
                 for kind in options {
                     if let Some(feature)=s.fixture(i,kind,teeth_disks,|a,b|admits(&[a,b]),&mut rng){
@@ -491,5 +513,37 @@ fn matches_shipped_meaningful_features() {
         assert_eq!(t.floor.seed,seed);
         assert_eq!(t.tile_at((0,0)),"wall");
         assert!(t.control.distance.iter().all(|&x|x>=0));
+    }
+}
+
+#[test]
+fn everdark_sites_are_biome_gated_and_pits_survive_lakes(){
+    for b in [0,10,13] {
+        let mut sites=[0usize;2];
+        for seed in 200..216 {
+            let Some(f)=biomes::build(seed,26,Some(vec![b;2+Random::from_u64(seed).below(5)])) else {continue;};
+            let Some(t)=decorate_with_everdark(f,true,true).and_then(super::lakes::install) else {continue;};
+            for feat in &t.terrain.features {
+                let Some(vent)=feat.vent.as_ref().filter(|v|v.gas=="everdark") else {continue;};
+                assert!(matches!(b,10|13));
+                assert!(vent.grate.is_none() && vent.face.is_none());
+                match feat.kind {
+                    "everdark vent"=>{
+                        assert_eq!(feat.tiles.len(),1);
+                        assert_eq!(t.tile_at(feat.anchor),"ground vent");
+                        sites[0]+=1;
+                    }
+                    "torture pit"=>{
+                        let area=disk(feat.anchor);
+                        assert_eq!(area.len(),13);
+                        assert_eq!(feat.tiles.len(),13);
+                        for p in area {assert_eq!(t.tile_at(p),"acid");}
+                        sites[1]+=1;
+                    }
+                    name=>panic!("Unexpected Everdark source: {name}"),
+                }
+            }
+        }
+        if matches!(b,10|13) {assert!(sites.iter().all(|&n|n>0),"biome {b}: {sites:?}");}
     }
 }

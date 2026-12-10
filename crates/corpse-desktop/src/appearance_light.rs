@@ -188,7 +188,7 @@ pub fn light_field(
                     if source.kind == "potion-darkness" {
                         potion_darkness[i] = (potion_darkness[i] as f64 + strength) as f32;
                     }
-                    if source.kind == "potion-darkness-override" {absolute_darkness[i]=true;}
+                    if matches!(source.kind.as_str(),"potion-darkness-override"|"everdark-override") {absolute_darkness[i]=true;}
                 }
             }
             continue;
@@ -393,7 +393,7 @@ pub(crate) fn player_facing_field(observation: &TerrainObservation, profile: &Pr
     if width==0 || height==0 {return light;}
     let mut observed=vec![None;light.len()];
     let mut absolutely_dark=vec![false;light.len()];
-    for source in observation.light_sources.iter().filter(|s|s.kind=="potion-darkness-override") {
+    for source in observation.light_sources.iter().filter(|s|matches!(s.kind.as_str(),"potion-darkness-override"|"everdark-override")) {
         for &at in &source.cells {
             if let Some(slot)=absolutely_dark.get_mut(at) {*slot=true;}
         }

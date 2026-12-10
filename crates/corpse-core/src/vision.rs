@@ -1215,6 +1215,19 @@ pub fn observe_terrain(r: &Run) -> Option<TerrainObservation> {
             }
         }
     }
+    // Observe the same absolute mask as the simulation without leaking unseen gas.
+    for (plane, &(floor, _)) in floors.iter().enumerate() {
+        if !floor.environment.as_ref().is_some_and(|e|e.everdark.as_ref().is_some()) { continue; }
+        let affected: Vec<_>=(0..cells.len()).filter(|&i|cells[i].current && cell_planes[i]==plane
+            && crate::environment::everdark_at(floor,i)).collect();
+        if !affected.is_empty() {
+            sources.push((plane, ObservedLightSource {
+                origin_known:false, emission_group:0, x:-1., y:-1., kind:"everdark-override".into(),
+                color_role:"darkness".into(),power:100.,falloff:0.,actor_id:None,
+                strengths:vec![100.;affected.len()],cells:affected,
+            }));
+        }
+    }
     Some(TerrainObservation {
         all_seeing,
         width: w,
