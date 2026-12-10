@@ -3017,6 +3017,10 @@ impl Painter {
             let passive=ragelight||(a.mode.eq_ignore_ascii_case("passive")&&!selecting);
             let reserve=crate::game_hud::divine_reserve(a,passive);
             let mut slot=crate::game_hud::right_slot(bounds);
+            if reserve.is_some() && matches!(a.indicator,Some(crate::ability_ui::CustomIndicator::SurrenderShield{..})) {
+                slot.0+=crate::game_hud::DR_SHIELD_METER_INSET;
+                slot.2-=crate::game_hud::DR_SHIELD_METER_INSET;
+            }
             let extra=crate::game_hud::nightmare_extra_width(a.indicator);
             slot.0-=extra;slot.2+=extra;
             let has_metadata=reserve.is_some()||a.indicator.is_some()||a.fortunes.is_some()||!passive;
