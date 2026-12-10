@@ -3,8 +3,8 @@ set -euo pipefail
 publisher=$(cd "$(dirname "$0")" && pwd)
 
 mode=${1:?build or publish}
-commit=2f32dc087b4f20045eb2889b353b1813e6a7234d
-tree=4b9a7e8e26a9b5c25a0796cb57ee19a2a742e16d
+commit=05c5c09d9d270928a7191b829f672cb84004136b
+tree=d05335c29da316cc90393d8695f8a4e19454d89e
 tag=r52-apollyon-20261210-soul-stone
 asset=Call-of-the-Corpse-Gods-R52-Soul-Stone-Windows-x64.zip
 sdk="${RUNNER_TEMP:?}/corpse-r52-sdk"
