@@ -3024,3 +3024,12 @@ chooses the existing arrow or its raised position in O(V+F) expected time.
 Painting collects at most T visible raised arrows and draws them after the map
 layers, O(T) extra scratch and bounded per-cell raster work for the selected
 cell dimensions. No paint or cache decision reads hidden entities or game state.
+
+## One-shot impact traps
+
+Armed traps use the existing Rooms First terrain vector; presence checks and
+disarming are O(1) indexed work (plus the floor's existing COW detachment on
+its first write). Arrival and projectile impact perform one lookup at their
+resolved destination, not along the traced path. AI uses its existing hazard
+mask and route weighting. Triggering uses the existing potion-area or gas
+spread costs; no additional map passes occur at trigger time.
