@@ -11,6 +11,24 @@ mod timeweave_ui;
 mod ground_compiled;
 use corpse_core::model::Run;
 pub(crate) const FLESH_ENTRANCE: &str = "Flesh Entrance";
+pub(crate) const TRAP_GLYPH: &str = "▪";
+
+/// Live Rooms First fixtures are not part of fog memory. Shape and inspector
+/// use the same directly observed marker and never consult a hidden floor.
+pub(crate) fn observed_trap(o: &corpse_core::vision::ObservedCell)
+    -> Option<(&'static str, &'static str, Rgb)>
+{
+    if !o.current || !o.direct || o.dream_plane || o.tile.as_deref() != Some("floor")
+        || o.door_open.is_some() || o.grate || o.bridge || o.entrance {
+        return None;
+    }
+    use corpse_core::impact_traps::Trap;
+    Some(match Trap::from_terrain(o.rooms_first_terrain.as_deref()?)? {
+        Trap::Incineration => ("Incineration trap", "An incineration trap is here.", [254, 132, 70]),
+        Trap::Everdark => ("Everdark trap", "An everdark trap is here.", [160, 120, 238]),
+        Trap::DeathGas => ("Death gas trap", "A death gas trap is here.", [148, 216, 143]),
+    })
+}
 fn hex(s: &str) -> Rgb {
     corpse_core::timing::count(corpse_core::timing::Count::HexParse,1);
     if s.len() == 7 && s.starts_with('#') {
@@ -817,6 +835,7 @@ fn observe_palette(run: &Run, profile: &crate::appearance_profile::Profile, fles
                 let o = &observation.cells[cell.y * width + cell.x];
                 cell.timeweave_superscript = occupied.contains(&(cell.x, cell.y))
                     || cell.italic || cell.non_euclidean || cell.waterfall != 0
+                    || cell.glyph == TRAP_GLYPH
                     || !cell.arrow.is_empty() || !cell.subscript.is_empty()
                     || o.door_open.is_some() || o.grate
                     || matches!(o.tile.as_deref(), Some("up" | "down" | "mouth" | "teeth" | "brush"))
@@ -1657,6 +1676,7 @@ fn terrain_frame_palette(
         let ground=prepared[o.index].as_ref().expect("known cell prepared");
         let (mut glyph,fg,mut bg,fixture,stone)=(ground.glyph.clone(),ground.fg,ground.bg,ground.fixture,ground.stone);
         drop(ground_span);
+        let trap = observed_trap(o);
         let mut important = matches!(tile, "up" | "down" | "pit" | "chasm" | "lava" | "acid") || fixture;
         let ctx = crate::color::Context {
             knowledge,
@@ -2199,7 +2219,7 @@ fn terrain_frame_palette(
                 },
             );
         }
-        let fg = crate::color::composite(
+        let mut fg = crate::color::composite(
             bg,
             fg,
             crate::color::ink_alpha(tile, important)
@@ -2211,6 +2231,11 @@ fn terrain_frame_palette(
                     profile.number("fog.rememberedOpacity")
                 },
         );
+        if let Some((_, _, color)) = trap {
+            glyph = TRAP_GLYPH.into();
+            fg = crate::world_features::tone(profile, color, source_material_background, bg,
+                ctx, o.chance, observation.all_seeing, None, false, true, false);
+        }
         let (fg,bg)=if flesh && tile == "chasm" && !fixture && !o.snow && !o.ice && !o.hellfire
             && glyph_opacity == 1. && flesh_palette::brogue_palette_enabled(profile) {
             let ink=if profile.is_default("terrain.chasm.color") {
@@ -2227,7 +2252,7 @@ fn terrain_frame_palette(
             bottom_aligned: tile == "grass" && glyph == "\"" && !fixture && !o.snow
                 && !o.ice && !o.puddles && !o.hellfire && !o.flowers,
             glyph,
-            label: if o.hellfire { "Hellfire".into() } else if o.ice { "Ice".into() } else if o.puddles { "Puddle".into() } else if tile == "wall" && o.hazards.as_ref().is_some_and(|h|h.bloody_wall.value_or(false)) { "Bloody wall".into() } else { o.rooms_first_terrain.as_ref().filter(|_|finish.is_some()).or(o.tile.as_ref()).cloned().unwrap_or_default() },
+            label: if let Some((name, _, _)) = trap { name.into() } else if o.hellfire { "Hellfire".into() } else if o.ice { "Ice".into() } else if o.puddles { "Puddle".into() } else if tile == "wall" && o.hazards.as_ref().is_some_and(|h|h.bloody_wall.value_or(false)) { "Bloody wall".into() } else { o.rooms_first_terrain.as_ref().filter(|_|finish.is_some()).or(o.tile.as_ref()).cloned().unwrap_or_default() },
             emphasis: glyph_emphasis,
             underlays,
             material_background: Some(source_material_background),

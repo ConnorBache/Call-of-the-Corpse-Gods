@@ -2906,6 +2906,12 @@ impl Painter {
             } else if cell.italic && cell.glyph == "0" {
                 self.map_glyph_placed('0', x + (cw - gw) / 2 + gw / 8,
                     y + (ch - gh) / 2, (gw * 3 / 4).max(1), gh, ink, 1., true, None)
+            } else if cell.glyph == crate::observe::TRAP_GLYPH {
+                // Paint the little square directly; no font fallback can turn
+                // it into a missing character, dot, or tile-sized box.
+                let side = (cw.min(ch) / 3).max(1);
+                self.rect(x + (cw - side) / 2, y + (ch - side) / 2, side, side, ink);
+                None
             } else if cell.non_euclidean && cell.bottom_aligned && cell.glyph.parse::<usize>().is_ok() {
                 // A small ground marker, not an actor-sized identity. Keep its baseline
                 // at the same lower tile padding as grass, including multi-digit links.

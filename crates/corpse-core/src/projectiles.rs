@@ -365,6 +365,7 @@ pub fn command(r: &mut Run, c: &Command) -> Result<Option<bool>, EngineError> {
             }),
             Some(glyph(&item)),
         );
+        crate::impact_traps::item_impact(r,&item,landing.x,landing.y)?;
         if crate::borge::accept_thrown_heart(r, index, &item, landing)? {
             return Ok(Some(true));
         }

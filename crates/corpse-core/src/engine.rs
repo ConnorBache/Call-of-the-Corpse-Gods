@@ -1486,7 +1486,9 @@ fn move_actor_step(
             other.x = a.x;
             other.y = a.y;
             crate::travel::enemy_moved(r, oid).map_err(EngineError)?;
-            crate::terrain_runtime::rooms_arrival(r,oid,swapped_from)?;
+            if !crate::terrain_runtime::rooms_arrival(r,oid,swapped_from)? {
+                crate::impact_traps::actor_arrival(r,oid,swapped_from)?;
+            }
             if actor(r, oid).is_some_and(crate::half_here::is_clone) {
                 crate::divine_environment::leave_black_pit(r, oid, swapped_from);
             }
@@ -1553,6 +1555,12 @@ pub(crate) fn finish_actor_arrival(
     }
     crate::travel::enemy_moved(r, id).map_err(EngineError)?;
     if crate::terrain_runtime::rooms_arrival(r,id,old)? { return Ok(()); }
+    if r.rooms_first_shifting_pits_birth.value_or(false) {
+        let depth=r.depth;
+        crate::impact_traps::actor_arrival(r,id,old)?;
+        if r.depth!=depth || r.status!="playing"
+            || actor(r,id).is_none_or(|a|a.dead.value_or(false) || a.hp<=0.) {return Ok(());}
+    }
     settle_doors(r);
     if id == r.player.id {
         stomp(r, true);
@@ -1643,7 +1651,7 @@ fn path_step_cached(r: &mut Run, id: f64, target: Point, cache: &mut PathCache) 
         .tiles
         .iter()
         .enumerate()
-        .map(|(i, _)| crate::environment::creature_hazard_at(r, &a, i))
+        .map(|(i, _)| crate::impact_traps::creature_hazard_at(r, &a, i))
         .collect();
         (allowed, harmful)
     };
@@ -1669,7 +1677,7 @@ fn path_step_cached(r: &mut Run, id: f64, target: Point, cache: &mut PathCache) 
     if let Some(d) = step {
         let at = (a.y as i32 + d.y) as usize * f.width() + (a.x as i32 + d.x) as usize;
         if !field.harmful.as_ref().is_some_and(|h| h[at])
-            && crate::environment::creature_hazard_at(r, &a, at)
+            && crate::impact_traps::creature_hazard_at(r, &a, at)
         {
             let (allowed, harmful) = build_masks();
             let field = movement::distance_field_ordered(
@@ -1823,7 +1831,7 @@ pub(crate) fn fast_followup(r: &mut Run, id: f64, before: &Actor, cache: &mut Pa
     else if a.state=="wandering" {
         let (dx,dy)=((a.x-before.x).signum(),(a.y-before.y).signum());
         if can_traverse(r,&a,a.x+dx,a.y+dy)
-            && !crate::environment::creature_hazard_at(r,&a,(a.y+dy)as usize*r.floor().unwrap().width()+(a.x+dx)as usize) {
+            && !crate::impact_traps::creature_hazard_at(r,&a,(a.y+dy)as usize*r.floor().unwrap().width()+(a.x+dx)as usize) {
             move_actor(r,id,dx,dy,true)?;
         }
     }
@@ -2135,7 +2143,7 @@ fn actor_action_inner(r: &mut Run, id: f64, bonus: bool, paralyzed: &[f64], cach
                 let x = a.x + d.x as f64;
                 let y = a.y + d.y as f64;
                 can_traverse(r, &a, x, y)
-                    && !crate::environment::creature_hazard_at(
+                    && !crate::impact_traps::creature_hazard_at(
                         r,
                         &a,
                         y as usize * r.floor().unwrap().width() + x as usize,
@@ -2152,7 +2160,7 @@ fn actor_action_inner(r: &mut Run, id: f64, bonus: bool, paralyzed: &[f64], cach
             };
             let step = if safe(desired) {
                 Some(desired)
-            } else if crate::environment::creature_hazard_at(
+            } else if crate::impact_traps::creature_hazard_at(
                 r,
                 &a,
                 a.y as usize * r.floor().unwrap().width() + a.x as usize,
@@ -4210,11 +4218,11 @@ fn idle_ally_target(r: &mut Run, a: &Actor) -> Option<Point> {
     let safe: Vec<_> = choices
         .iter()
         .copied()
-        .filter(|p| !crate::environment::creature_hazard_at(r, a, p.y as usize * w + p.x as usize))
+        .filter(|p| !crate::impact_traps::creature_hazard_at(r, a, p.y as usize * w + p.x as usize))
         .collect();
     let preferred = if !safe.is_empty() {
         safe
-    } else if crate::environment::creature_hazard_at(r, a, a.y as usize * w + a.x as usize) {
+    } else if crate::impact_traps::creature_hazard_at(r, a, a.y as usize * w + a.x as usize) {
         choices
     } else {
         vec![]
@@ -4537,7 +4545,7 @@ fn choose_commitment(r: &mut Run, id: f64) -> Result<(), EngineError> {
             })
             .collect();
         let harmful: Vec<_> = (0..f.tiles.len())
-            .map(|i| crate::environment::creature_hazard_at(r, &a, i))
+            .map(|i| crate::impact_traps::creature_hazard_at(r, &a, i))
             .collect();
         let field = movement::distance_field_ordered(
             &f.tiles,

@@ -60,7 +60,7 @@ pub fn retreat_step(r: &Run, a: &Actor, b: Option<&Actor>) -> Option<Point> {
             && crate::dreamwalking::same_plane(r, a, other))
         .map(|o| o.y as usize * w + o.x as usize)
         .collect();
-    let mut hazard = crate::environment::creature_hazard_at(r, a, a.y as usize * w + a.x as usize);
+    let mut hazard = crate::impact_traps::creature_hazard_at(r, a, a.y as usize * w + a.x as usize);
     let mut distance = crate::portals::actor_distance(r, &a, &b);
     let mut result = None;
     for step in DIRECTIONS {
@@ -76,7 +76,7 @@ pub fn retreat_step(r: &Run, a: &Actor, b: Option<&Actor>) -> Option<Point> {
         let arrivals=crate::portals::step_options(r,a,candidate.x,candidate.y);
         if !arrivals.iter().all(|&(x,y)|engine::actor_passable(r,a,x,y)){continue}
         // Rank the worst possible retreat, not an imaginary chosen branch.
-        let h=arrivals.iter().any(|&(x,y)|crate::environment::creature_hazard_at(r,a,y as usize*w+x as usize));
+        let h=arrivals.iter().any(|&(x,y)|crate::impact_traps::creature_hazard_at(r,a,y as usize*w+x as usize));
         let d=arrivals.iter().map(|&(x,y)|{candidate.x=x;candidate.y=y;crate::portals::actor_distance(r,&candidate,b)}).fold(f64::INFINITY,f64::min);
         if h < hazard || (h == hazard && d > distance) {
             hazard = h;
