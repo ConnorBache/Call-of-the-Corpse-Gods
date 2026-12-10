@@ -104,7 +104,11 @@ pub const FUTURE_FLOOR_DESCRIPTION:&str="Whenever you activate this ability or d
 pub const NEVER_SURRENDER_DR: &str = "Add DR equal to 1/6 your max HP only the first damage you are dealt each turn.";
 pub const BLEED_THEM_COPY: &str = "Hit an enemy to cause them to bleed for 1 HP per turn for turns equal to your damage bonus.";
 const HARDENED_BLOOD_DR: &str = "Gain 1 DR per 10 missing HP, rounded down.";
+const CLAY_OTHER_TARGETS_DESCRIPTION:&str="When activated, spend 20 energy and move one tile. Where you were standing becomes a Clay Soldier which will attack anyone else who is adjacent to it at the end of a turn with your damage and accuracy.";
 pub fn display_description<'a>(run: &Run, id: &str, original: &'a str) -> &'a str {
+    if id==corpse_core::revision50_terrain::CLAY_ARMY&&corpse_core::revision50_terrain::clay_rules_current(run){
+        return CLAY_OTHER_TARGETS_DESCRIPTION;
+    }
     if corpse_core::divine_combat::dr_rules_current(run) {
         match id {
             "pelian-never-surrender" => return NEVER_SURRENDER_DR,
@@ -412,11 +416,12 @@ pub fn observe_detail(r: &Run, id: &str) -> AbilityView {
         let copy = COPY.get_or_init(|| serde_json::from_str(
             include_str!("../assets/ability-right-click-copy-r52.json")
         ).expect("authored R52 ability right-click text"));
-        if let Some(new) = copy.get(id) {
+        let updated = id==corpse_core::revision50_terrain::CLAY_ARMY&&corpse_core::revision50_terrain::clay_rules_current(r);
+        if let Some(new) = if updated {Some(CLAY_OTHER_TARGETS_DESCRIPTION)} else {copy.get(id).map(String::as_str)} {
             let notice = row.description.rsplit_once("\nUnavailable: ").map(|(_, notice)| notice);
             row.description = if let Some(notice) = notice {
                 format!("{new}\nUnavailable: {notice}")
-            } else { new.clone() };
+            } else { new.to_owned() };
         }
     }
     row
@@ -1798,6 +1803,13 @@ fn short_ability_names_fit_in_the_hud_without_changing_canonical_identity() {
 
 #[cfg(test)] mod approved_copy_cuts_tests {
     use super::*;
+    #[test] fn clay_current_copy_says_anyone_else_in_right_click(){
+        let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        r.simulation_revision=52.0.into();
+        r.clay_displace_from=0usize.into();
+        r.player.abilities.push(corpse_core::revision50_terrain::CLAY_ARMY.into());
+        assert_eq!(observe_detail(&r,corpse_core::revision50_terrain::CLAY_ARMY).description,CLAY_OTHER_TARGETS_DESCRIPTION);
+    }
     #[test] fn clay_and_tinker_keep_rules_without_repeated_tutorial() {
         let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
         r.simulation_revision=52.0.into();

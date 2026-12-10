@@ -48,6 +48,7 @@ fn clay_plan_for_run(r:&crate::Run,x:f64,y:f64,known_only:bool)->Result<Placemen
     clay_preview(r.simulation_revision.value_or(29.),from,to,legal)
 }
 
+pub fn clay_rules_current(r:&crate::Run)->bool{r.simulation_revision.value_or(29.)>=52.&&r.clay_displace_from.as_ref().is_some()}
 pub(crate) fn valid_clay_displace(from:&crate::Field<usize>,revision:f64,len:usize)->bool{
     from.is_missing()||matches!(from,crate::Field::Value(n) if revision>=52.&&*n<=len)
 }
@@ -92,11 +93,16 @@ fn displace_clay_contents(r:&mut crate::Run,from:Cell)->bool{
     occupied.extend([key_for(source.0,source.1),key_for(r.player.x,r.player.y)]);
     occupied.extend(f.revision50_terrain.as_ref().into_iter().flatten().flat_map(|m|&m.cells)
         .map(|c|key_for(f64::from(c.x),f64::from(c.y))));
+    let raised:HashSet<_>=r.actors_at(depth).iter()
+        .filter(|a|crate::engine::condition(a,"raisedWallExpires")>0.
+            && a.conditions.get("raisedWallPlane").copied().map(|p|p==1.)
+                .unwrap_or_else(||dream_actor(r,a))==crate::dreamwalking::context_dream(r))
+        .filter_map(|a|a.conditions.get("raisedWallIndex").map(|&i|i as usize)).collect();
     let mut destinations:Vec<_>=f.tiles.iter().enumerate().filter_map(|(at,tile)|{
         let x=at%w;let y=at/w;
         if matches!(tile.as_str(),"wall"|"tree"|"pit"|"chasm"|"lava"|"acid"|"hellfire"|"mouth"|"teeth"|"grate"|"wall vent")
             || occupied.contains(&(at as f64).to_bits())
-            || raised_wall_at(r,Cell{x:x as i32,y:y as i32})
+            || raised.contains(&at)||crate::stone_seal_rules::contains(f,at)
             || crate::terrain_runtime::hellfire_at(f,at)
             || f.environment.as_ref().and_then(|e|e.fire.get(at)).is_some_and(|&fire|fire>0.) {return None;}
         let d=(x as i64-i64::from(from.x)).pow(2)+(y as i64-i64::from(from.y)).pow(2);
@@ -144,7 +150,7 @@ pub fn activate_clay(r:&mut crate::Run,x:f64,y:f64)->Result<bool,crate::engine::
         && crate::portals::same_position(r,a,departure.x as f64,departure.y as f64)) {
         *r=before;return Ok(false);
     }
-    if r.clay_displace_from.as_ref().is_some() && !displace_clay_contents(r,departure) {
+    if clay_rules_current(r) && !displace_clay_contents(r,departure) {
         *r=before;return Ok(false);
     }
     let revision=r.simulation_revision.value_or(29.);
@@ -405,6 +411,7 @@ fn clay_end_turn_inner(r:&mut crate::Run,player_stats:Option<&crate::Stats>)->Re
             for cell in cells {
                 if r.depth!=turn_depth || r.status!="playing" {break;}
                 let targets:Vec<f64>=std::iter::once(&r.player).chain(r.actors_at(r.depth))
+                    .filter(|a|!clay_rules_current(r)||(a.id!=r.player.id&&!crate::dreamwalking::is_body(a)))
                     .filter(|a|a.hp>0. && !a.dead.value_or(false) && !is_soldier(a)
                         && crate::dreamwalking::dream_actor(r,a)==dream
                         && adjacent(cell,Cell{x:a.x as i32,y:a.y as i32}))
@@ -814,6 +821,26 @@ mod tests {
         assert!(r.player.hp<1000.);assert!(r.actors_at(r.depth)[0].hp<1000.);
         assert_eq!(r.actors_at(r.depth).iter().map(|a|a.id).collect::<Vec<_>>(),ids);
         assert!(!r.actors_at(r.depth).iter().any(is_soldier));
+    }
+    #[test]
+    fn clay_soldier_spares_player_and_sleeping_body_but_strikes_other_adjacent_creatures(){
+        let mut r=run();r.simulation_revision=52.0.into();
+        r.player.abilities.push(CLAY_ARMY.into());r.player.stats.accuracy=100.;
+        admit_clay_displace(&mut r).unwrap();
+        assert!(activate_clay(&mut r,13.,14.).unwrap());
+        r.player.hp=1000.;r.player.max_hp=1000.;
+        let depth=r.depth;
+        let mut body=r.actors_at(depth)[0].clone();
+        body.id=r.next_id;r.next_id+=1.;
+        body.x=12.;body.y=13.;body.hp=1000.;body.max_hp=1000.;
+        body.conditions.insert("phantasmiiBody".into(),1.);
+        r.actors_at_mut(depth).push(body.clone());
+        let enemy=&mut r.actors_at_mut(depth)[0];
+        enemy.x=11.;enemy.y=14.;enemy.hp=1000.;enemy.max_hp=1000.;enemy.state="ally".into();
+        clay_end_turn(&mut r).unwrap();
+        assert_eq!(r.player.hp,1000.);
+        assert_eq!(r.actors_at(depth).iter().find(|a|a.id==body.id).unwrap().hp,1000.);
+        assert!(r.actors_at(depth)[0].hp<1000.);
     }
     #[test]
     fn cogworks_cannot_remove_clay_soldiers() {
