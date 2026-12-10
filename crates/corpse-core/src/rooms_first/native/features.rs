@@ -71,6 +71,26 @@ fn ground_arms_patch(free:&Cells,rng:&mut Random)->Option<(Point,Cells)>{
     Some((p,OFFSETS[..area].iter().copied().map(|d|add(p,d)).collect()))
 }
 
+
+const PUDDLE:&str="puddle";
+fn puddle_eligible(biome:usize)->bool {matches!(biome,1|6|9)}
+
+/// Requires a full Euclidean circle; no door mouths or existing features.
+fn puddle_patch(free:&Cells,rng:&mut Random)->Option<(Point,Cells)>{
+    let roll=2+rng.below(2) as i16;
+    for r in [roll,5-roll] {
+        let offsets:Vec<_>=(-r..=r).flat_map(|dy|
+            (-r..=r).filter_map(move |dx|(dx*dx+dy*dy<=r*r).then_some((dx,dy)))).collect();
+        let centers:Vec<_>=free.iter().copied().filter(|&p|
+            offsets.iter().all(|&d| free.contains(&add(p,d)))).collect();
+        if !centers.is_empty() {
+            let center=centers[rng.below(centers.len())];
+            return Some((center,offsets.iter().map(|&d|add(center,d)).collect()));
+        }
+    }
+    None
+}
+
 fn hazardous(t:&str)->bool {matches!(t,"chasm"|"mouth"|"hellfire river"|"acid river"|"acid")}
 fn safe(t:&str)->bool {
     matches!(t,"chiseled stone"|"rocky earth"|"flesh"|"grass"|"sand"|"uneven stone"|
@@ -264,6 +284,7 @@ struct Features<'a>{
     plant_groves:bool,
     blizzards:bool,
     shifting_pits:bool,
+    puddles:bool,
     blizzard_shapes:std::cell::OnceCell<Vec<super::lakes::Blob>>,
     waterfall_exits:Cells,
     count:Vec<usize>,
@@ -280,6 +301,7 @@ impl Features<'_>{
         }
         if self.waterfall_slots && waterfall_option(biome,self.blizzards){list.push("waterfall");}
         if self.plant_groves && matches!(biome,3|4){list.push(PLANT_GROVE);}
+        if self.puddles && puddle_eligible(biome) {list.push(PUDDLE);}
         if self.shifting_pits && matches!(biome,10|12|13) {list.push("shifting pit");}
         list.extend(traps_for(biome,self.shifting_pits));
         if ground_arms_eligible(biome,self.shifting_pits){list.push(GROUND_ARMS);}
@@ -381,6 +403,16 @@ impl Features<'_>{
                 }).collect();
                 if candidates.is_empty(){return None;}
                 Some(new(BTreeMap::new(),pick(&candidates,rng)))
+            },
+            PUDDLE=>{
+                let shore=self.shore.as_ref()?;
+                let dry:Cells=free.into_iter().filter(|p|
+                    shore.tiles.get(p).is_some_and(|&tile|safe(tile))).collect();
+                let (p,patch)=puddle_patch(&dry,rng)?;
+                // Walkable shallows around the eel always leave a bypass.
+                let mut roll=Random::from_str(&format!("{}:{}:puddle-eel:{p:?}",self.f.seed,self.f.depth));
+                let actor=(roll.below(2)==0).then_some("eel");
+                Some(Feature{actor,..new(patch.into_iter().map(|q|(q,"shallow water")).collect(),p)})
             },
             FUNGUS=>{
                 let candidates:Cells=free.iter().copied().filter(|&p|self.keeps_exits(i,&Cells::from([p]))).collect();
@@ -577,7 +609,7 @@ impl Features<'_>{
 pub(super) fn decorate(f:Floor)->Option<Terrain>{decorate_with_everdark(f,false,false)}
 
 pub(super) fn decorate_with_everdark(f:Floor,teeth_disks:bool,everdark:bool)->Option<Terrain>{
-    decorate_inner(f,teeth_disks,everdark,None,false,false,false,false)
+    decorate_inner(f,teeth_disks,everdark,None,false,false,false,false,false)
 }
 pub(super) fn bare(floor:Floor)->Option<Terrain>{
     let extra=BTreeMap::new();
@@ -585,10 +617,10 @@ pub(super) fn bare(floor:Floor)->Option<Terrain>{
     Some(Terrain{floor,control,extra,features:vec![],waterfalls:vec![],goal:vec![],blank:BTreeSet::new(),graph:vec![],
         kept_free:Cells::new(),removed_doors:Cells::new(),paint:BTreeMap::new(),actors:BTreeMap::new(),milestone:None})
 }
-pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool)->Option<Terrain>{
-    decorate_inner(f,teeth_disks,true,Some(shore),waterfall_slots,plant_groves,blizzards,shifting_pits)
+pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool)->Option<Terrain>{
+    decorate_inner(f,teeth_disks,true,Some(shore),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles)
 }
-fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool)->Option<Terrain>{
+fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool)->Option<Terrain>{
     let mut rng=Random::from_str(&format!("{}:{}:meaningful-terrain",f.seed,f.depth));
     let (graph,by_room,chains)=geometry(&f);
     let goal:Vec<_>=f.biomes.iter().map(|_|1+rng.below(2)).collect();
@@ -602,7 +634,7 @@ fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>
     if let Some(z)=&shore {fixed.extend(z.waterline.keys().chain(z.diagonal_repairs.keys()).copied());}
     let mut s=Features{f:&f,shore,features:vec![],blank:BTreeSet::new(),graph,by_room,chains,fixed,
         removed_doors:Cells::new(),paint:BTreeMap::new(),extra:BTreeMap::new(),actors:BTreeMap::new(),
-        used:BTreeSet::new(),waterfall_rooms:BTreeSet::new(),waterfall_slots,plant_groves,blizzards,shifting_pits,blizzard_shapes:Default::default(),waterfall_exits,count:vec![0;goal.len()],goal,milestone:None};
+        used:BTreeSet::new(),waterfall_rooms:BTreeSet::new(),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,blizzard_shapes:Default::default(),waterfall_exits,count:vec![0;goal.len()],goal,milestone:None};
     let mut order:Vec<_>=(0..f.biomes.len()).collect();
     rng.shuffle(&mut order);
     for _ in 0..2{
@@ -612,7 +644,7 @@ fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>
             rng.shuffle(&mut ids);
             let mut found=None;
             let may_pair=|a,b|s.count[s.part(b)]<s.goal[s.part(b)]&&s.can_mark(&[a,b]);
-            if (waterfall_slots && f.biomes[g]==6) || (plant_groves && matches!(f.biomes[g],3|4)) || (blizzards && matches!(f.biomes[g],6|9)) {
+            if (waterfall_slots && f.biomes[g]==6) || (plant_groves && matches!(f.biomes[g],3|4)) || (blizzards && matches!(f.biomes[g],6|9)) || (puddles && puddle_eligible(f.biomes[g])) {
                 // Roll the feature before the room. Otherwise easy-to-place
                 // fungus can win before a valid waterfall, grove or blizzard is tried.
                 if let Some(&first)=ids.first(){
@@ -973,4 +1005,21 @@ fn ground_arms_generation_respects_real_post_lake_placement(){
         assert!(found,"biome {b} should generate at least one patch");
     }
     assert_eq!(sizes,BTreeSet::from([5,13]),"sample must exercise both radii");
+}
+
+#[test]
+fn puddle_footprint_needs_complete_circles_and_rolls_both_radii() {
+    let allowed:Cells=(5..=17).flat_map(|y|(5..=17).map(move |x|(x,y))).collect();
+    let mut rng=Random::from_str("puddle-radii");
+    let mut sizes=BTreeSet::new();
+    for _ in 0..40 {
+        let (p,patch)=puddle_patch(&allowed,&mut rng).unwrap();
+        sizes.insert(patch.len());
+        let r=if patch.len()==13 {2} else {3};
+        assert!(patch.is_subset(&allowed) && patch.iter().all(|&q|{let (x,y)=sub(q,p);x*x+y*y<=r*r}));
+    }
+    assert_eq!(sizes,BTreeSet::from([13,29]));
+    assert_eq!((0..14).filter(|&b|puddle_eligible(b)).collect::<Vec<_>>(),vec![1,6,9]);
+    let undersize:Cells=(5..9).flat_map(|y|(5..9).map(move |x|(x,y))).collect();
+    assert!(puddle_patch(&undersize,&mut rng).is_none());
 }

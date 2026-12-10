@@ -193,6 +193,7 @@ impl Stairs{
 
 fn candidates(z:&Lakes)->Vec<Niche>{
     let f=&z.terrain.floor;
+    let puddles:Cells=z.terrain.features.iter().filter(|f|f.kind=="puddle").flat_map(|f|f.tiles.keys().copied()).collect();
     let walk:[bool;N]=std::array::from_fn(|i|z.tiles.get(&point(i)).is_some_and(|&v|!lakes::blocked(v)));
     let rooms=lakes::components(&walk,&z.terrain);
     let common:BTreeSet<_>=rooms.first().into_iter().flatten().copied()
@@ -203,7 +204,7 @@ fn candidates(z:&Lakes)->Vec<Niche>{
     for p@(x,y) in interior(){
         if z.tile_at(p)!="wall"{continue;}
         for q@(a,b) in neighbors(p){
-            if !approach(z.tile_at(q))||!common.contains(&labels[pos(q)])||z.doors.contains(&q)||z.terrain.actors.contains_key(&q){
+            if !approach(z.tile_at(q))||!common.contains(&labels[pos(q)])||z.doors.contains(&q)||z.terrain.actors.contains_key(&q)||puddles.contains(&q){
                 continue;
             }
             let (dx,dy)=(a-x,b-y);
@@ -321,6 +322,12 @@ pub(super) fn generate_with_everdark(
 }
 pub(super) fn generate_with_shifting(
     seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,
+    admit:impl FnMut(&mut Stairs)->bool,
+)->Option<(Stairs,usize)>{
+    generate_with_puddles(seed,depth,anchor,reserved,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,admit)
+}
+pub(super) fn generate_with_puddles(
+    seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,
     mut admit:impl FnMut(&mut Stairs)->bool,
 )->Option<(Stairs,usize)>{
     let mut roll=Random::from_str(&format!("{seed}:{depth}:stair-layout"));
@@ -330,7 +337,7 @@ pub(super) fn generate_with_shifting(
             // All new native starts use the new terrain pipeline; historical
             // seeds keep their exact room-feature-before-lake layout.
             features::bare(f).and_then(|t|lakes::install_before_doors(t,true,shifting_pits))
-                .and_then(|z|lakes::finish_features_with_shifting(z,teeth_disks,waterfall_slots,plant_groves,blizzards,shifting_pits))
+                .and_then(|z|lakes::finish_features_with_puddles(z,teeth_disks,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles))
         } else {
             features::decorate_with_everdark(f,teeth_disks,false).and_then(|t|lakes::install_current(t,false))
         });
@@ -441,4 +448,34 @@ fn final_door_native_stairs_admits_only_surviving_finished_mouths(){
         }
     }
     assert!(admitted>0,"sample must exercise actual doors");
+}
+
+#[test]
+fn puddles_in_the_native_entry_use_shallows_and_scripted_eels() {
+    let mut biomes=std::collections::BTreeSet::new();
+    let mut has_eel=false;
+    let mut empty=false;
+    for (depth,limit) in [(3,18),(9,14),(12,14),(16,14)] {
+        for i in 0..limit {
+            let seed=format!("puddle-entry-{depth}-{i}");
+            let Some((s,_))=generate_with_puddles(&seed,depth,None,&Cells::new(),true,true,true,true,true,true,true,|_|true) else {continue};
+            let terrain=s.terrain();
+            for f in terrain.features.iter().filter(|f|f.kind=="puddle") {
+                let biome=terrain.floor.biomes[terrain.floor.rooms[f.rooms[0]].part];
+                assert!(matches!(biome,1|6|9));
+                biomes.insert(biome);
+                assert!(matches!(f.tiles.len(),13|29));
+                assert!(f.tiles.keys().all(|&p|s.tile_at(p)=="shallow water" && !s.doors.contains(&p)));
+                assert!(!f.tiles.contains_key(&s.up.approach));
+                assert!(s.down.as_ref().is_none_or(|d|!f.tiles.contains_key(&d.approach)));
+                match f.actor {
+                    Some("eel")=>{assert_eq!(terrain.actors.get(&f.anchor),Some(&"eel"));has_eel=true;},
+                    None=>{assert!(!terrain.actors.contains_key(&f.anchor));empty=true;},
+                    _=>panic!("unexpected puddle actor")
+                }
+            }
+            if biomes.len()==3 && has_eel && empty {return;}
+        }
+    }
+    panic!("missing coverage: {biomes:?}, eel={has_eel}, empty={empty}");
 }
