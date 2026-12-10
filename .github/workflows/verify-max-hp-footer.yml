@@ -1,4 +1,4 @@
-name: Verify real max-HP HUD footer
+name: Verify Max HP minus 100 in the HUD footer
 on:
   push:
     branches: [qa/r52-real-max-hp-20261210]
@@ -26,7 +26,7 @@ jobs:
         run: |
           git apply --index ../review/verification/max-hp-footer.patch
           git diff --cached --check
-          test "$(git write-tree)" = "d0c0ff0b6015ab878a2e57764c59d3cab11d763c"
+          test "$(git write-tree)" = "4afe050b9e9c43984956bb5ecf5e7cde87637192"
       - run: sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev
-      - run: cargo test --locked -p corpse-desktop --bin corpse-desktop footer_max_hp_matches_the_health_bar
+      - run: cargo test --locked -p corpse-desktop --bin corpse-desktop footer_hp_bonus_uses_max_hp_minus_100
         working-directory: source

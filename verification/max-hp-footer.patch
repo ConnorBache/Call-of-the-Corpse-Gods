@@ -1,5 +1,5 @@
 diff --git a/crates/corpse-desktop/src/game_hud.rs b/crates/corpse-desktop/src/game_hud.rs
-index 44afd5a..009040c 100644
+index 44afd5a..eb14368 100644
 --- a/crates/corpse-desktop/src/game_hud.rs
 +++ b/crates/corpse-desktop/src/game_hud.rs
 @@ -436,8 +436,7 @@ pub fn paint_footer(p:&mut Painter,v:&View,t:Tracks,notice:&str) {
@@ -16,8 +16,8 @@ index 44afd5a..009040c 100644
          paint_supply(p,t.potions,POTIONS,"Potions",pack.potions,pack.potion_capacity);
      }
  }
-+fn player_stat_labels([damage,max_hp,dr,acc,dodge]:[f64;5])->[String;2] {
-+    [format!("DMG {damage:+}  Max HP {}  DR {dr}",crate::render::resource_max_label(max_hp)),
++fn player_stat_labels([damage,hp_bonus,dr,acc,dodge]:[f64;5])->[String;2] {
++    [format!("DMG {damage:+}  HP {hp_bonus:+.0}  DR {dr}"),
 +        format!("ACC {acc}  DODGE {dodge}")]
 +}
  fn ring_count_label(pack:&PackHud)->String {
@@ -27,7 +27,7 @@ index 44afd5a..009040c 100644
      use super::*;
      use corpse_core::Field;
      #[test]
-+    fn footer_max_hp_matches_the_health_bar_at_zero_defense() {
++    fn footer_hp_bonus_uses_max_hp_minus_100_even_at_zero_defense() {
 +        let mut r=sample();
 +        r.player.stats.defense=0.;
 +        r.player.hp=168.;
@@ -36,9 +36,9 @@ index 44afd5a..009040c 100644
 +        p.try_resize(1920,1080).unwrap();
 +        p.set_responsive_canvas(true);
 +        let v=crate::observe::observe(&r);
-+        assert_eq!(v.player_stats[1],v.max_hp);
++        assert_eq!(v.player_stats[1],v.max_hp-100.);
 +        let labels=player_stat_labels(v.player_stats);
-+        assert!(labels[0].contains("Max HP 236"));
++        assert!(labels[0].contains("HP +136"));
 +        let width=Tracks::resolve(&p).stats.2-16;
 +        assert_eq!(p.fit_text_role(crate::typography_ui::Role::Primary,&labels[0],width,DENSE_LABEL_SIZE),labels[0]);
 +    }
@@ -47,7 +47,7 @@ index 44afd5a..009040c 100644
          for focus in [None,Some(7)] {
              let mut p=Painter::new();
 diff --git a/crates/corpse-desktop/src/observe.rs b/crates/corpse-desktop/src/observe.rs
-index 6ac8276..43c5123 100644
+index 6ac8276..a3e0c6c 100644
 --- a/crates/corpse-desktop/src/observe.rs
 +++ b/crates/corpse-desktop/src/observe.rs
 @@ -1029,7 +1029,7 @@ fn observe_palette(run: &Run, profile: &crate::appearance_profile::Profile, fles
@@ -55,7 +55,7 @@ index 6ac8276..43c5123 100644
          resource_changes: crate::render::resource_ui::player_changes(run),
          pending_energy_loss: corpse_core::abilities::projected_player_upkeep(run),
 -        player_stats:[crate::stat_presentation::damage_bonus(run,player_stats.offense),6.*player_stats.defense,player_stats.dr,player_stats.accuracy,player_stats.dodge],
-+        player_stats:[crate::stat_presentation::damage_bonus(run,player_stats.offense),run.player.max_hp,player_stats.dr,player_stats.accuracy,player_stats.dodge],
++        player_stats:[crate::stat_presentation::damage_bonus(run,player_stats.offense),run.player.max_hp-100.,player_stats.dr,player_stats.accuracy,player_stats.dodge],
          energy: run.player.energy,
          max_energy: if run
              .player
