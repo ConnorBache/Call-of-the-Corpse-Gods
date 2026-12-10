@@ -30,7 +30,7 @@ fn options(b:usize)->&'static [&'static str]{
         })
     })[b]
 }
-fn hazardous(t:&str)->bool {matches!(t,"chasm"|"mouth"|"hellfire river"|"acid river")}
+fn hazardous(t:&str)->bool {matches!(t,"chasm"|"mouth"|"hellfire river"|"acid river"|"acid")}
 fn safe(t:&str)->bool {
     matches!(t,"chiseled stone"|"rocky earth"|"flesh"|"grass"|"sand"|"uneven stone"|
         "honeycomb"|"Extradimensional Space"|"snow"|"ice"|"contorted flesh"|
@@ -180,8 +180,19 @@ fn river_geometry(f:&Floor,i:usize,free:&Cells,forbid:&Cells,rng:&mut Random)->O
     clipped.map(|p|p.1)
 }
 
+pub(super) struct Shore<'a>{
+    pub tiles:&'a BTreeMap<Point,&'static str>,
+    pub waterline:&'a BTreeMap<Point,&'static str>,
+    pub diagonal_repairs:&'a BTreeMap<Point,&'static str>,
+}
+impl Shore<'_>{
+    fn protects(&self,p:&Point)->bool{
+        self.waterline.contains_key(p)||self.diagonal_repairs.contains_key(p)
+    }
+}
 struct Features<'a>{
     f:&'a Floor,
+    shore:Option<Shore<'a>>,
     features:Vec<Feature>,
     goal:Vec<usize>,
     blank:BTreeSet<usize>,
@@ -200,7 +211,14 @@ struct Features<'a>{
 impl Features<'_>{
     fn part(&self,i:usize)->usize{self.f.rooms[i].part}
     fn biome(&self,i:usize)->usize{self.f.biomes[self.part(i)]}
-    fn options(&self,i:usize)->&'static[&'static str]{options(self.biome(i))}
+    fn options(&self,i:usize,everdark:bool)->Vec<&'static str>{
+        let biome=self.biome(i);
+        let mut list=options(biome).to_vec();
+        if everdark && matches!(biome,10|13) {
+            list.extend(["everdark vent","torture pit"]);
+        }
+        list
+    }
     fn adjacent_clean(&self,ids:&[usize])->bool{
         self.used.iter().copied().chain(ids.iter().copied()).all(|i|
             self.graph[i].iter().any(|j|!self.used.contains(j)&&!ids.contains(j)))
@@ -219,6 +237,20 @@ impl Features<'_>{
     fn keeps_exits(&self,i:usize,hazard:&Cells)->bool{
         let mouths:Cells=self.by_room[i].iter().map(|p|self.f.mouths[p]).collect();
         let Some(&first)=mouths.first()else{return true;};
+        if let Some(shore)=&self.shore {
+            let before:Cells=self.f.rooms[i].tiles.iter().copied().filter(|p|{
+                let tile=self.paint.get(p).or_else(||shore.tiles.get(p)).copied().unwrap_or("wall");
+                !super::lakes::blocked(tile)&&tile!="deep water"&&!self.actors.contains_key(p)
+            }).collect();
+            let after:Cells=before.difference(hazard).copied().collect();
+            let mouths:Vec<_>=mouths.intersection(&before).copied().collect();
+            return mouths.iter().all(|&p|{
+                if !after.contains(&p){return false;}
+                let old=geometry::distances(&before,p);
+                let new=geometry::distances(&after,p);
+                mouths.iter().all(|&q|old[pos(q)]<0||new[pos(q)]>=0)
+            });
+        }
         let legal:Cells=self.f.rooms[i].tiles.iter().copied().filter(|p|self.f.terrain[p]!="chasm"&&
             !self.paint.get(p).is_some_and(|t|hazardous(t))&&!self.actors.contains_key(p)&&!hazard.contains(p)).collect();
         if !mouths.is_subset(&legal){return false;}
@@ -250,6 +282,21 @@ impl Features<'_>{
                 let p=pick(&candidates,rng);
                 Some(Feature{actor:Some(FUNGUS_KIND),..new(BTreeMap::new(),p)})
             }
+            "everdark vent"=>{
+                let p=pick(&free,rng);
+                Some(Feature{vent:Some(self.vent(p,"everdark",None,None)),
+                    ..new(BTreeMap::from([(p,"ground vent")]),p)})
+            }
+            "torture pit"=>{
+                let candidates:Cells=free.iter().copied().filter(|&p|{
+                    let area=disk(p);
+                    area.is_subset(&free)&&self.keeps_exits(i,&area)
+                }).collect();
+                if candidates.is_empty(){return None;}
+                let p=pick(&candidates,rng);
+                Some(Feature{vent:Some(self.vent(p,"everdark",None,None)),
+                    ..new(paint(&disk(p),"acid"),p)})
+            }
             "ground vent"=>{
                 let p=pick(&free,rng);
                 let v=self.vent(p,gas_roll(rng),None,None);
@@ -274,10 +321,13 @@ impl Features<'_>{
                     ..new(BTreeMap::from([(p,"grate"),(v,kind)]),v)})
             }
             "teeth" if teeth_disks=>{
-                let candidates:Cells=free.iter().copied().filter(|&p|disk(p).is_subset(&free)).collect();
+                let fits=|p:&Point|free.contains(p)||self.shore.as_ref().is_some_and(|z|
+                    room.tiles.contains(p)&&z.waterline.contains_key(p));
+                let candidates:Cells=free.iter().copied().filter(|&p|disk(p).iter().all(fits)).collect();
                 if candidates.is_empty(){return None;}
                 let p=pick(&candidates,rng);
-                Some(new(paint(&disk(p),kind),p))
+                let teeth:Cells=disk(p).intersection(&free).copied().collect();
+                Some(new(paint(&teeth,kind),p))
             }
             "teeth"|"mouth"=>{
                 let safe:Cells=if kind=="teeth"{free}else{free.into_iter().filter(|&p|self.keeps_exits(i,&Cells::from([p]))).collect()};
@@ -317,7 +367,7 @@ impl Features<'_>{
             }
             "portal"=>{
                 let options:Vec<_>=(0..self.f.rooms.len()).filter(|&j|self.biome(j)!=self.biome(i)&&
-                    self.options(j).contains(&"portal")&&portal_ok(i,j)&&!self.ground(j).is_empty()).collect();
+                    self.options(j, false).contains(&"portal")&&portal_ok(i,j)&&!self.ground(j).is_empty()).collect();
                 if options.is_empty(){return None;}
                 let j=options[rng.below(options.len())];
                 let p=pick(&free,rng);
@@ -329,7 +379,7 @@ impl Features<'_>{
                 let faces=self.vent_faces();
                 let options:Vec<_>=self.chains[i].iter().filter(|chain|chain.iter().all(|p|
                     !self.paint.contains_key(p)&&!self.actors.contains_key(p)&&!faces.contains(p)&&
-                    self.f.biomes[self.f.owners[p]]!=5&&
+                    !self.shore.as_ref().is_some_and(|z|z.protects(p))&&self.f.biomes[self.f.owners[p]]!=5&&
                     self.f.mouths.get(p).is_none_or(|q|self.biome(self.f.routes.owner[q])!=5))).collect();
                 if options.is_empty(){return None;}
                 let chain=options[rng.below(options.len())];
@@ -381,9 +431,21 @@ impl Features<'_>{
 /// milestone. Candidate scans are bounded by map cells, room count, and the
 /// authored river/spread limits (24 attempts and 10 generations respectively).
 #[cfg(test)]
-pub(super) fn decorate(f:Floor)->Option<Terrain>{decorate_with_teeth(f,false)}
+pub(super) fn decorate(f:Floor)->Option<Terrain>{decorate_with_everdark(f,false,false)}
 
-pub(super) fn decorate_with_teeth(f:Floor,teeth_disks:bool)->Option<Terrain>{
+pub(super) fn decorate_with_everdark(f:Floor,teeth_disks:bool,everdark:bool)->Option<Terrain>{
+    decorate_inner(f,teeth_disks,everdark,None)
+}
+pub(super) fn bare(floor:Floor)->Option<Terrain>{
+    let extra=BTreeMap::new();
+    let control=biomes::classify(&floor,&extra)?;
+    Some(Terrain{floor,control,extra,features:vec![],goal:vec![],blank:BTreeSet::new(),graph:vec![],
+        kept_free:Cells::new(),removed_doors:Cells::new(),paint:BTreeMap::new(),actors:BTreeMap::new(),milestone:None})
+}
+pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>)->Option<Terrain>{
+    decorate_inner(f,teeth_disks,true,Some(shore))
+}
+fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>)->Option<Terrain>{
     let mut rng=Random::from_str(&format!("{}:{}:meaningful-terrain",f.seed,f.depth));
     let (graph,by_room,chains)=geometry(&f);
     let goal:Vec<_>=f.biomes.iter().map(|_|1+rng.below(2)).collect();
@@ -393,7 +455,8 @@ pub(super) fn decorate_with_teeth(f:Floor,teeth_disks:bool)->Option<Terrain>{
         fixed.insert(q);
         if f.biomes[room.part]==5 {fixed.extend(shallow_entrance(&room.tiles,p,q));}
     }
-    let mut s=Features{f:&f,features:vec![],blank:BTreeSet::new(),graph,by_room,chains,fixed,
+    if let Some(z)=&shore {fixed.extend(z.waterline.keys().chain(z.diagonal_repairs.keys()).copied());}
+    let mut s=Features{f:&f,shore,features:vec![],blank:BTreeSet::new(),graph,by_room,chains,fixed,
         removed_doors:Cells::new(),paint:BTreeMap::new(),extra:BTreeMap::new(),actors:BTreeMap::new(),
         used:BTreeSet::new(),count:vec![0;goal.len()],goal,milestone:None};
     let mut order:Vec<_>=(0..f.biomes.len()).collect();
@@ -405,7 +468,7 @@ pub(super) fn decorate_with_teeth(f:Floor,teeth_disks:bool)->Option<Terrain>{
             rng.shuffle(&mut ids);
             let mut found=None;
             'room:for &i in &ids{
-                let mut options=s.options(i).to_vec();
+                let mut options=s.options(i,everdark);
                 rng.shuffle(&mut options);
                 for kind in options {
                     found=s.fixture(i,kind,teeth_disks,|a,b|s.count[s.part(b)]<s.goal[s.part(b)]&&s.can_mark(&[a,b]),&mut rng);
@@ -430,7 +493,7 @@ pub(super) fn decorate_with_teeth(f:Floor,teeth_disks:bool)->Option<Terrain>{
             for &i in &ids {
                 let admits=|rooms:&[usize]|rooms.iter().all(|&i|actual[i]<=usize::from(stacking))&&s.adjacent_clean(rooms);
                 if !admits(&[i])||(stacking&&actual[i]==0){continue;}
-                let mut options=s.options(i).to_vec();
+                let mut options=s.options(i,everdark);
                 rng.shuffle(&mut options);
                 for kind in options {
                     if let Some(feature)=s.fixture(i,kind,teeth_disks,|a,b|admits(&[a,b]),&mut rng){
@@ -491,5 +554,37 @@ fn matches_shipped_meaningful_features() {
         assert_eq!(t.floor.seed,seed);
         assert_eq!(t.tile_at((0,0)),"wall");
         assert!(t.control.distance.iter().all(|&x|x>=0));
+    }
+}
+
+#[test]
+fn everdark_sites_are_biome_gated_and_pits_survive_lakes(){
+    for b in [0,10,13] {
+        let mut sites=[0usize;2];
+        for seed in 200..216 {
+            let Some(f)=biomes::build(seed,26,Some(vec![b;2+Random::from_u64(seed).below(5)])) else {continue;};
+            let Some(t)=decorate_with_everdark(f,true,true).and_then(super::lakes::install) else {continue;};
+            for feat in &t.terrain.features {
+                let Some(vent)=feat.vent.as_ref().filter(|v|v.gas=="everdark") else {continue;};
+                assert!(matches!(b,10|13));
+                assert!(vent.grate.is_none() && vent.face.is_none());
+                match feat.kind {
+                    "everdark vent"=>{
+                        assert_eq!(feat.tiles.len(),1);
+                        assert_eq!(t.tile_at(feat.anchor),"ground vent");
+                        sites[0]+=1;
+                    }
+                    "torture pit"=>{
+                        let area=disk(feat.anchor);
+                        assert_eq!(area.len(),13);
+                        assert_eq!(feat.tiles.len(),13);
+                        for p in area {assert_eq!(t.tile_at(p),"acid");}
+                        sites[1]+=1;
+                    }
+                    name=>panic!("Unexpected Everdark source: {name}"),
+                }
+            }
+        }
+        if matches!(b,10|13) {assert!(sites.iter().all(|&n|n>0),"biome {b}: {sites:?}");}
     }
 }

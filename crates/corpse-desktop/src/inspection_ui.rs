@@ -290,6 +290,7 @@ fn gas_label(kind: &str) -> &str {
         "hallucinogenic" => "Hallucinogenic gas",
         corpse_core::death_gas_rules::GAS => "Death Gas",
         "flammable" => "Flammable gas",
+        corpse_core::environment::EVERDARK => "Everdark",
         "explosive" => "Explosive gas",
         "steam" => "Steam",
         "hydrogen" => "Hydrogen",
@@ -298,7 +299,7 @@ fn gas_label(kind: &str) -> &str {
 }
 fn gas_in_sentence(kind: &str) -> String {
     let label = gas_label(kind);
-    if matches!(label, "Blood Mist" | "Death Gas") { label.into() } else { label.to_lowercase() }
+    if matches!(label, "Blood Mist" | "Death Gas" | "Everdark") { label.into() } else { label.to_lowercase() }
 }
 /// Every dynamic detail is sourced from the one observed snapshot.
 // Presentation only: remembered terrain and later feature-title overrides remain intact.
@@ -1281,6 +1282,9 @@ impl<'a> TileStack<'a> {
         let mut fixture=|phrase:String,supersedes_surface|fixtures.push(TileFixture{phrase,supersedes_surface});
         if let Some(h)=&o.hazards {
             if let Some(f)=h.feature.as_ref(){fixture(article(&f.name),false);}
+            if h.vent.as_ref().is_some_and(|v|v.gas==corpse_core::environment::EVERDARK) {
+                fixture("an Everdark vent".into(),false);
+            }
             if let Some(source)=h.light_source.as_ref().filter(|_| flame != Some(TileFlame::Brazier)){fixture(match source.as_str(){
                 "beacon"=>"a magical beacon","torch"=>"a wall torch",_=>"a brazier",
             }.into(),false);}

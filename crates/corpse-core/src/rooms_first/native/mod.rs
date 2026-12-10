@@ -18,13 +18,18 @@ use stairs::{Ground, point};
 
 /// Generate a single native-policy floor. As before, try at most 16
 /// population layouts, each with up to 20 deterministic scaffold retries.
+#[cfg(test)]
 pub(super) fn generate(seed:&str,depth:u32,history:Option<&History>,extras:&[Value], teeth_disks:bool)->Result<Value,String>{
+    generate_with_everdark(seed,depth,history,extras,teeth_disks,false)
+}
+
+pub(super) fn generate_with_everdark(seed:&str,depth:u32,history:Option<&History>,extras:&[Value],teeth_disks:bool,everdark:bool)->Result<Value,String>{
     let anchor=history.and_then(|h|h.next_up_anchor).map(|[x,y]|(x as i16,y as i16));
     let first=history.and_then(|h|h.sphinx_first_depth);
     let mut failures=Vec::new();
     for attempt in 0..16 {
         let terrain_seed=if attempt==0{seed.into()}else{format!("{seed}:horde-layout-retry:{attempt}")};
-        let Some(pre)=wire::prepare(seed,&terrain_seed,depth,anchor,first,extras,teeth_disks)else{
+        let Some(pre)=wire::prepare_with_everdark(seed,&terrain_seed,depth,anchor,first,extras,teeth_disks,everdark)else{
             failures.push("no compatible layout, objective or loot placement".to_owned());
             continue;
         };

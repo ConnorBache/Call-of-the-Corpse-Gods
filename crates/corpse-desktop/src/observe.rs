@@ -234,6 +234,7 @@ fn gas_color(kind: &str) -> Rgb {
         corpse_core::death_gas_rules::GAS => [171, 112, 238],
         "hallucinogenic" => [238, 108, 255],
         "flammable" => [255, 156, 69],
+        corpse_core::environment::EVERDARK => [96, 66, 150],
         "explosive" => [255, 214, 0],
         "steam" => [181, 239, 255],
         "hydrogen" => [255, 243, 109],
@@ -597,7 +598,7 @@ fn observe_palette(run: &Run, profile: &crate::appearance_profile::Profile, fles
                 let color=profile.value(&format!("terrain.gas:{}.color",vent.gas)).and_then(|v|v.as_str()).map(hex).unwrap_or_else(||gas_color(&vent.gas));
                 let style=crate::entity_profile::resolve(profile,"objects","vent",None,"=",color);
                 ground_entities.push(GroundEntity{hallucination:None,kind:GroundKind::Vent,x,y,id:o.index as u64,
-                    name:format!("{} vent",vent.gas),glyph:style.glyph,color:style.color,distance:distance(x,y)});
+                    name:if vent.gas == corpse_core::environment::EVERDARK {if o.tile.as_deref()==Some("acid") {"Torture Pit".into()}else{"Everdark vent".into()}}else{format!("{} vent",vent.gas)},glyph:style.glyph,color:style.color,distance:distance(x,y)});
             }
         }
         let mut items = Vec::new();

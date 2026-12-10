@@ -9,6 +9,16 @@ const LIQUIDS:[&[&str];14]=[
     &["water"],&["chasm"],&["honey"],&[],&["chasm","ice"],
     &["brimstone","lava","hellfire","chasm"],&["acid"],&[],&["hellfire","lava","chasm","acid"],
 ];
+fn lake_options(biome:usize, new_layout:bool)->&'static [&'static str] {
+    if new_layout {
+        match biome {
+            2 => return &["water","acid","chasm","teeth"], // Early Flesh
+            11 => return &["acid","teeth"], // Belly of the Beast
+            _ => {}
+        }
+    }
+    LIQUIDS[biome]
+}
 const STEP8:[Point;8]=[(1,0),(1,1),(0,1),(-1,1),(-1,0),(-1,-1),(0,-1),(1,-1)];
 pub(super) fn blocked(t:&str)->bool{
     matches!(t,"wall"|"tree"|"chasm"|"lava"|"hellfire"|"acid"|"hellfire river"|"acid river"|"mouth"|"grate"|"wall vent")
@@ -245,9 +255,11 @@ fn corner_ground(m:&Terrain,p:Point)->&'static str{
 /// blobs for each eligible partition. Each check floods a fixed map, i.e.
 /// O(B*T*(V + R²*C)) worst case, B candidates, T translations, V map cells,
 /// R rooms and C distinct components. Diagonal cleanup opens at most V cells.
-pub(super) fn install(m:Terrain)->Option<Lakes>{
+pub(super) fn install(m:Terrain)->Option<Lakes>{install_current(m,false)}
+
+pub(super) fn install_current(m:Terrain,new_layout:bool)->Option<Lakes>{
     let f=&m.floor;
-    let eligibility:Vec<_>=f.biomes.iter().enumerate().filter_map(|(g,&b)|(!LIQUIDS[b].is_empty()).then_some(g)).collect();
+    let eligibility:Vec<_>=f.biomes.iter().enumerate().filter_map(|(g,&b)|(!lake_options(b,new_layout).is_empty()).then_some(g)).collect();
     let mut roll_rng=Random::from_str(&format!("{}:{}:lake-count",f.seed,f.depth));
     let rolls:BTreeMap<_,_>=eligibility.iter().map(|&g|(g,roll_rng.random()<0.25)).collect();
     let requested=rolls.values().filter(|&&v|v).count();
@@ -271,6 +283,12 @@ pub(super) fn install(m:Terrain)->Option<Lakes>{
         }
         if let Some(face)=feature.vent.as_ref().and_then(|v|v.face){reserved.insert(face);}
     }
+    // Everdark fixtures must keep a complete acid basin (if present) and their vent inlet.
+    for feature in &m.features {
+        if matches!(feature.kind,"everdark vent"|"torture pit") {
+            reserved.extend(feature.tiles.keys().copied());
+        }
+    }
     let open:[bool;N]=std::array::from_fn(|i|m.control.source[i]==point(i));
     let mut wet_route:[bool;N]=std::array::from_fn(|i|geometry.get(&point(i)).is_some_and(|&t|!blocked(t)));
     let mut dry_route:[bool;N]=std::array::from_fn(|i|wet_route[i]&&geometry[&point(i)]!="deep water");
@@ -290,7 +308,7 @@ pub(super) fn install(m:Terrain)->Option<Lakes>{
         let g=remaining.remove(chosen.1);
         attempt_order.push(g);
         let mut rng=Random::from_str(&format!("{}:{}:lake-shape:{g}",f.seed,f.depth));
-        let liquids=LIQUIDS[f.biomes[g]];
+        let liquids=lake_options(f.biomes[g],new_layout);
         let liquid=liquids[rng.below(liquids.len())];
         let home=&controlled[&g];
         let x0=home.first()?.0;
@@ -371,6 +389,67 @@ pub(super) fn install(m:Terrain)->Option<Lakes>{
     Some(Lakes{terrain:m,lakes,overlay,currents,attempts,tiles,trees,doors,carved_walls,cleared_trees,rolls,requested,attempt_order,opened_diagonals})
 }
 
+/// Decorate surviving dry ground without moving or repainting a lake.
+/// Preserve every traversable route. Land-only routes may gain an ordinary
+/// swimmable river crossing, as before, but not another liquid or a chasm.
+/// Rocks newly carved by fixtures then get a second diagonal-only check.
+pub(super) fn finish_features(mut z:Lakes,teeth_disks:bool)->Option<Lakes>{
+    let walk=|tiles:&BTreeMap<Point,&'static str>,dry:bool|{
+        std::array::from_fn::<bool,N,_>(|i|tiles.get(&point(i)).is_some_and(|&t|
+            !blocked(t)&&(!dry||t!="deep water")))
+    };
+    let before= [false,true].map(|dry|reach_pairs(&components(&walk(&z.tiles,dry),&z.terrain)));
+    let m=super::features::decorate_on_lakes(z.terrain.floor,teeth_disks,
+        super::features::Shore{tiles:&z.tiles,waterline:&z.overlay,diagonal_repairs:&z.opened_diagonals})?;
+    if m.paint.keys().chain(m.actors.keys()).any(|p|z.overlay.contains_key(p)||z.opened_diagonals.contains_key(p)){return None;}
+    z.terrain=m;
+    z.tiles.extend(z.terrain.paint.iter().map(|(&p,&t)|(p,t)));
+    z.doors.retain(|p|!z.terrain.removed_doors.contains(p));
+    let opened=std::array::from_fn(|i|z.tiles.contains_key(&point(i))&&
+        !matches!(z.tiles[&point(i)],"wall"|"tree"|"grate"|"wall vent"));
+    let protected=z.terrain.paint.keys().chain(z.terrain.actors.keys())
+        .chain(z.overlay.keys()).chain(z.opened_diagonals.keys()).copied().collect();
+    let frames=z.doors.iter().flat_map(|p|z.terrain.floor.routes.doors[p]).collect();
+    let diagonals=open_diagonals(opened,&mut z.tiles,|p|corner_ground(&z.terrain,p),&protected,&frames)?;
+    z.trees.retain(|p|!diagonals.contains_key(p));
+    z.opened_diagonals.extend(diagonals);
+    let wet=components(&walk(&z.tiles,false),&z.terrain);
+    if !all_reachable(&wet)||!before[0].is_subset(&reach_pairs(&wet)){return None;}
+    let mut dry=walk(&z.tiles,true);
+    for f in z.terrain.features.iter().filter(|f|f.kind=="river"){
+        for (&p,&t) in &f.tiles {
+            if t=="deep water"{dry[pos(p)]=true;}
+        }
+    }
+    if !before[1].is_subset(&reach_pairs(&components(&dry,&z.terrain))){return None;}
+    Some(z)
+}
+
+#[test]
+fn lakes_first_keeps_exact_footprints_and_places_complete_features(){
+    let mut completed=0;
+    let mut lake_count=0;
+    let mut feature_count=0;
+    for seed in 0..60 {
+        let depth=1+(seed%39) as u32;
+        let Some(layout)=super::biomes::build(seed+1,depth,None).and_then(super::features::bare)
+            .and_then(|t|install_current(t,true))else{continue;};
+        let footprint=layout.overlay.clone();
+        let Some(finalized)=finish_features(layout,true)else{continue;};
+        completed+=1;
+        lake_count+=finalized.lakes.len();
+        assert_eq!(finalized.overlay,footprint);
+        assert!(footprint.iter().all(|(&p,&t)|finalized.tile_at(p)==t));
+        for f in &finalized.terrain.features {
+            feature_count+=1;
+            assert!(f.tiles.iter().all(|(&p,&t)|finalized.tile_at(p)==t&&!footprint.contains_key(&p)));
+            if f.kind=="torture pit"{assert_eq!(f.tiles.len(),13);}
+        }
+    }
+    assert!(completed>=15&&lake_count>0&&feature_count>0,
+        "completed {completed}; lakes {lake_count}; features {feature_count}");
+}
+
 #[test]
 fn matches_shipped_lake_carving_currents_and_diagonals(){
     fn hash(data:&impl serde::Serialize)->u64 {
@@ -411,5 +490,32 @@ fn matches_shipped_lake_carving_currents_and_diagonals(){
             &z.attempt_order,z.opened_diagonals.iter().collect::<Vec<_>>())),expected,"lake output for {seed}:{depth}");
         assert_eq!(z.terrain.floor.seed,seed);
         assert_eq!(z.tile_at((0,0)),"wall");
+    }
+}
+
+#[test]
+fn ground_teeth_lake_only_added_to_early_flesh_and_belly() {
+    for (biome,previous) in LIQUIDS.iter().enumerate() {
+        let current=lake_options(biome,true);
+        assert_eq!(lake_options(biome,false),*previous);
+        assert_eq!(current.contains(&"teeth"),matches!(biome,2|11));
+        assert_eq!(&current[..previous.len()],*previous);
+    }
+    // Teeth remain a walkable physical hazard rather than a liquid.
+    assert!(!blocked("teeth"));
+    for biome in [2,11] {
+        let mut found=false;
+        for seed in 200..224 {
+            let Some(floor)=super::biomes::build(seed,22,Some(vec![biome;2+Random::from_u64(seed).below(5)])) else {continue};
+            let Some(lakes)=super::features::decorate_with_everdark(floor,true,true)
+                .and_then(|m|install_current(m,true)) else {continue};
+            if let Some(lake)=lakes.lakes.iter().find(|l|l.liquid=="teeth") {
+                assert!(lake.tiles.len()>=5 && lake.open_overlap.len()>=4);
+                assert!(lake.tiles.iter().all(|(&p,&terrain)|terrain=="teeth"&&lakes.tile_at(p)=="teeth"&&!lakes.currents.contains_key(&p)));
+                found=true;
+                break;
+            }
+        }
+        assert!(found,"no Ground Teeth lake generated for biome {biome}");
     }
 }

@@ -34,6 +34,16 @@ fn living(a: &Actor) -> bool {
 fn trait_(a: &Actor, s: &str) -> bool {
     a.abilities.iter().any(|v| v == &format!("enemy:beast:{s}"))
 }
+pub(crate) const LINKED_MECH: &str = "monsterLinkedMechId";
+pub(crate) const LINKED_INVENTOR: &str = "monsterLinkedInventorId";
+pub(crate) fn is_inventor(a: &Actor) -> bool {
+    a.creature_kind.as_ref().is_some_and(|kind| kind == "hemogoblin-inventor") || trait_(a, "inventor")
+}
+pub(crate) fn link(inventor: &mut Actor, mech: &mut Actor) {
+    inventor.conditions.insert(LINKED_MECH.into(), mech.id);
+    mech.conditions.insert(LINKED_INVENTOR.into(), inventor.id);
+}
+
 pub fn is_mech(a: &Actor) -> bool {
     a.creature_kind
         .as_ref()
@@ -128,7 +138,7 @@ pub fn turn(
         .iter()
         .find(|b| {
             living(b)
-                && Some(&b.id) == a.conditions.get("monsterLinkedMechId")
+                && Some(&b.id) == a.conditions.get(LINKED_MECH)
                 && is_mech(b)
                 && b.monster_state
                     .as_ref()
@@ -151,7 +161,7 @@ pub fn turn(
         let m = actor_mut_trusted(r, mech.id).unwrap();
         m.monster_state.get_or_insert_with(Default::default).pilot =
             Field::Value(Box::new(a.clone()));
-        m.conditions.insert("monsterLinkedInventorId".into(), id);
+        m.conditions.insert(LINKED_INVENTOR.into(), id);
         m.conditions.insert("monsterMountedTick".into(), tick);
         m.state = if a.state == "ally" { "ally" } else { "hunting" }.into();
         if a.last_seen.as_ref().is_some() {
@@ -284,7 +294,7 @@ pub fn actual_death(
         pilot.y = p.y as f64;
         pilot.hp = 0.0;
         pilot.dead = false.into();
-        pilot.conditions.shift_remove("monsterLinkedMechId");
+        pilot.conditions.shift_remove(LINKED_MECH);
         let id = pilot.id;
         if !r.actors_at(r.depth).iter().any(|a| a.id == id) {
             r.actors_at_mut(r.depth).push(pilot);

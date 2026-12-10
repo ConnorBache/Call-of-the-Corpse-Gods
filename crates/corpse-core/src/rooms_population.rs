@@ -2,7 +2,7 @@
 use crate::{Actor, EncounterRecord, Floor, GroundItem, Item, Run};
 use serde::Deserialize;
 use serde_json::Value;
-use std::{collections::{BTreeMap, HashSet}, sync::{Arc, OnceLock}};
+use std::{collections::{BTreeMap, HashSet, VecDeque}, sync::{Arc, OnceLock}};
 
 pub(crate) const BIRTH_HP: &str = "roomsFirstBirthHp";
 pub(crate) const REWARD: &str = "roomsFirstHeartBlessings";
@@ -179,6 +179,92 @@ fn install_objective(r: &mut Run, f: &mut Floor, objective: Option<Objective>,
     Ok(())
 }
 
+/// Shortest same-floor strides from this Inventor. Traverse closed doors,
+/// use the usual diagonal rule and spatial exits, and never rely on a
+/// lethal tile or on dropping to another floor. Temporary actors do not
+/// change the terrain distance. No simulation turns or RNG draws.
+fn inventor_walking_distances(r: &Run, f: &Floor, a: &Actor) -> Vec<usize> {
+    use crate::{movement::{diagonal_step_allowed, DIRECTIONS}, portals};
+    let w = f.width();
+    let n = f.tiles.len();
+    let start = a.y as usize * w + a.x as usize;
+    let mut dist = vec![usize::MAX; n];
+    let grates: HashSet<_> = f.grates.as_ref().into_iter().flatten().map(|&at| at as usize).collect();
+    let allowed: Vec<_> = (0..n).map(|at| {
+        let (x, y) = xy(f, at);
+        !matches!(f.tiles[at].as_str(), "wall" | "tree" | "grate" | "lava" | "chasm" | "mouth" | "pit")
+            && !grates.contains(&at)
+            && !crate::revision51_stairs::blocked_cell(r, a, f, at)
+            && !crate::borge::solid_at(f, x, y)
+            && !crate::epidite::solid_at(f, x, y)
+            && crate::ichor::habitat_path_allowed(f, a, at)
+    }).collect();
+    let exits: Vec<_> = (0..n).map(|at| portals::exits(f, at)).collect();
+    let ordered: HashSet<_> = portals::ordered_pairs(f).iter().flat_map(|&(a,b)| [(a,b),(b,a)]).collect();
+    let mut queue = VecDeque::from([start]);
+    dist[start] = 0;
+    while let Some(from) = queue.pop_front() {
+        let src = portals::point(f, from);
+        for delta in DIRECTIONS {
+            let dst = crate::movement::Point { x: src.x + delta.x, y: src.y + delta.y };
+            let Some(entry) = portals::cell(f, dst.x as f64, dst.y as f64) else { continue; };
+            if !allowed[entry] || !diagonal_step_allowed(&f.tiles, w, src, dst, false) { continue; }
+            let arrivals = if ordered.contains(&(from, entry)) {
+                std::slice::from_ref(&entry)
+            } else { exits[entry].as_slice() };
+            if arrivals.iter().any(|&at| !allowed[at]) { continue; }
+            for &at in arrivals {
+                if dist[at] == usize::MAX {
+                    dist[at] = dist[from] + 1;
+                    queue.push_back(at);
+                }
+            }
+        }
+    }
+    dist
+}
+
+fn place_linked_mechs(r: &mut Run, f: &Floor, actors: &mut Vec<Actor>, ground: &[GroundItem],
+    blocked: &mut HashSet<usize>, revision: f64) -> Result<(), String> {
+    use crate::{monster_inventor, portals};
+    let inventors: Vec<_> = actors.iter().enumerate()
+        .filter_map(|(i, a)| monster_inventor::is_inventor(a).then_some(i)).collect();
+    if inventors.is_empty() { return Ok(()); }
+    let fixture_cells = crate::spawn_heatmap::fixture_cells(f);
+    for at in actors.iter().filter(|a| !a.dead.value_or(false)
+        && crate::dreamwalking::physical(r, a)).filter_map(|a| portals::cell(f, a.x, a.y))
+        .chain(ground.iter().filter_map(|g| portals::cell(f, g.x, g.y)))
+        .chain(f.rooms_first_up_approach.as_ref().copied())
+        .chain(fixture_cells)
+        .collect::<Vec<_>>() {
+        blocked.extend(portals::aliases(f, at));
+    }
+    for i in inventors {
+        let dist = inventor_walking_distances(r, f, &actors[i]);
+        let at = (0..f.tiles.len()).filter(|&at| dist[at] != usize::MAX && dist[at] > 0
+            && !blocked.contains(&at)
+            && !matches!(f.tiles[at].as_str(), "mouth" | "acid" | "water" | "brimstone")
+            && !crate::terrain_runtime::hellfire_at(f, at))
+            // Take the smallest grid index when two cells have equal distance.
+            .max_by_key(|&at| (dist[at], std::cmp::Reverse(at)))
+            .ok_or("No free reachable cell for an Inventor's linked Mech")?;
+        blocked.extend(portals::aliases(f, at));
+        let (x, y) = xy(f, at);
+        let mut mech = crate::population::create_actor_revision("hemogoblin-mech", assign_id(r), x, y, false, revision)?;
+        crate::balance52::apply_new_actor_kind(&mut mech, "hemogoblin-mech", f.depth, revision);
+        crate::enemy_traits::apply_enemy_birth_rules(r, &mut mech);
+        crate::enemy_energy::initialize(r, &mut mech);
+        if let Some(reward) = species_blessings("hemogoblin-mech") {
+            mech.conditions.insert(REWARD.into(), f64::from(reward));
+        }
+        tune(&mut mech, "hemogoblin-mech");
+        mech.state = "neutral".into();
+        monster_inventor::link(&mut actors[i], &mut mech);
+        actors.push(mech);
+    }
+    Ok(())
+}
+
 /// Linear in placement payload plus native per-fixture initialization (see
 /// rooms-first implementation notes). No gameplay RNG draws, no resampling a
 /// chosen horde or item coordinate, and no legacy ordinary population pass.
@@ -291,6 +377,9 @@ pub(crate) fn install(r: &mut Run, f: &mut Floor, payload: &Value) -> Result<(),
     }
     if r.rooms_first_fungus_feasts_birth.value_or(false) {
         crate::fungus_feasts::populate_rooms_first(&seed, &mut r.next_id, f, &mut actors, &ground, &blocked, revision)?;
+    }
+    if r.rooms_first_linked_mechs_birth.value_or(false) {
+        place_linked_mechs(r, f, &mut actors, &ground, &mut blocked, revision)?;
     }
     let depth = f.depth.to_string();
     r.actors.insert(depth.clone(), Arc::new(actors));
@@ -476,6 +565,81 @@ mod tests {
         for i in 0..81 { if i%9==0 || i%9==8 || i/9==0 || i/9==8 {tiles[i]="wall".into();} }
         tiles[1]="up".into();
         Floor { depth,tiles,width:9.0.into(),height:9.0.into(),..Default::default() }
+    }
+
+    #[test]
+    fn linked_mechs_choose_the_farthest_reachable_free_cell() {
+        let mut r=run();
+        let mut f=floor(1.);
+        f.tiles.fill("wall".into());
+        for [x,y] in [[1,1],[2,1],[3,1],[4,1],[4,2],[4,3],[4,4],[4,5],[5,5],[6,5],[7,5],
+            [1,7],[2,7],[3,7]] { f.tiles[y*9+x]="floor".into(); }
+        f.rooms_first_up_approach=(5*9+6).into();
+        let spec=json!({
+            "mobs":[{"species":"hemogoblin-inventor","at":[1,1],"pack_instance":1,"scripted":false,
+              "blessings":species_blessings("hemogoblin-inventor").unwrap()}],
+            "loot":[{"kind":"potion","id":"power","at":[7,5]}],"objective":null
+        });
+        install(&mut r,&mut floor(1.),&spec).unwrap();
+        let old=r.actors_at(1.);
+        assert!(!old.iter().any(crate::monster_inventor::is_mech),
+            "an old native run keeps its original layout");
+        assert!(!old[0].conditions.contains_key(crate::monster_inventor::LINKED_MECH));
+
+        let mut r=run();
+        r.rooms_first_linked_mechs_birth=true.into();
+        let mut actors=vec![crate::population::create_actor_revision(
+            "hemogoblin-inventor",assign_id(&mut r),1.,1.,false,52.).unwrap()];
+        let ground=vec![on_floor(&f,5*9+7,Item::default())];
+        place_linked_mechs(&mut r,&f,&mut actors,&ground,&mut HashSet::new(),52.).unwrap();
+        let inventor=&actors[0];
+        let mech=actors.iter().find(|a|crate::monster_inventor::is_mech(a)).unwrap();
+        assert_eq!((mech.x,mech.y),(5.,5.));
+        assert_eq!(mech.state,"neutral");
+        assert_eq!((mech.max_hp, mech.stats.offense, mech.stats.dr), (268., 79., 33.));
+        assert_eq!(inventor.conditions.get(crate::monster_inventor::LINKED_MECH),Some(&mech.id));
+        assert_eq!(mech.conditions.get(crate::monster_inventor::LINKED_INVENTOR),Some(&inventor.id));
+        let dist=inventor_walking_distances(&r,&f,inventor);
+        assert_eq!(dist[5*9+5],8);
+        assert_eq!(dist[7*9+3],usize::MAX);
+    }
+
+    #[test]
+    fn linked_mechs_fresh_native_save_and_replay_keep_the_same_shells() -> Result<(),String> {
+        use crate::{replay::{ReplayRecord, ReplaySession}, startup, storage};
+        let mut r=startup::create_avatar_run_rooms_first_native("62")?;
+        assert_eq!(r.rooms_first_linked_mechs_birth,Field::Value(true));
+        let record=ReplayRecord::from_run(&r);
+        assert_eq!(record.rooms_first_linked_mechs_birth,Field::Value(true));
+        let replay=ReplaySession::create(record.clone(),true).map_err(|e|e.to_string())?;
+        let replayed=replay.engine.canonical_run().map_err(|e|e.to_string())?;
+        assert_eq!(replayed.rooms_first_linked_mechs_birth,Field::Value(true));
+        let mut old=record;
+        old.rooms_first_linked_mechs_birth=Field::Missing;
+        let replay=ReplaySession::create(old,true).map_err(|e|e.to_string())?;
+        let replayed=replay.engine.canonical_run().map_err(|e|e.to_string())?;
+        assert_eq!(replayed.rooms_first_linked_mechs_birth,Field::Missing);
+        crate::rooms_first::ensure_floors(&mut r, 10)?;
+        let mut pairs=0;
+        for f in &r.floors {
+            let actors=r.actors_at(f.depth);
+            let mut shell_ids=HashSet::new();
+            for a in actors.iter().filter(|a|crate::monster_inventor::is_inventor(a)) {
+                let id=a.conditions[crate::monster_inventor::LINKED_MECH];
+                assert!(shell_ids.insert(id.to_bits()));
+                let shell=actors.iter().find(|a|a.id==id && crate::monster_inventor::is_mech(a)).unwrap();
+                assert_eq!(shell.conditions[crate::monster_inventor::LINKED_INVENTOR],a.id);
+                assert_ne!((a.x,a.y),(shell.x,shell.y));
+                let dist=inventor_walking_distances(&r,f,a);
+                assert_ne!(dist[shell.y as usize*f.width()+shell.x as usize],usize::MAX);
+                pairs+=1;
+            }
+        }
+        assert!(pairs>0,"test seed must exercise at least one Inventor");
+        let restored=storage::deserialize(&storage::serialize(&r).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+        assert_eq!(restored.rooms_first_linked_mechs_birth,Field::Value(true));
+        assert_eq!(restored.actors,r.actors);
+        Ok(())
     }
 
     #[test]
