@@ -332,12 +332,19 @@ pub(crate) fn ensure_floors(r: &mut Run, to: u32) -> Result<(), String> {
     let from = draft.floors.last().map_or(1, |f| f.depth as u32 + 1);
     if from > to.min(40) { return Ok(()); }
     for depth in from..=to.min(40) {
-        let payload = planner(&draft, depth, draft.floors.last().and_then(|f| f.rooms_first_history.as_ref()))?;
-        let plan: Plan = serde_json::from_value(payload.clone())
-            .map_err(|e| format!("Invalid rooms-first layout for floor {depth}: {e}"))?;
-        let mut floor = floor_from_plan(plan, depth, draft.rooms_first_cyclic_vents_birth.value_or(false))?;
-        crate::rooms_population::install(&mut draft, &mut floor, &payload)
-            .map_err(|e| format!("Invalid rooms-first population for floor {depth}: {e}"))?;
+        let floor = if draft.rooms_first_waterfall_slots_birth.value_or(false)
+            && crate::rooms_population::godbeast_kind(&draft,depth).as_deref()==Some("Borge")
+        {
+            let (accepted,floor)=populate_borge(&draft,depth)?;
+            draft=accepted;
+            floor
+        } else {
+            let payload = planner(&draft, depth, draft.floors.last().and_then(|f| f.rooms_first_history.as_ref()))?;
+            let mut floor = floor_from_payload(&draft,depth,&payload)?;
+            crate::rooms_population::install(&mut draft, &mut floor, &payload)
+                .map_err(|e| format!("Invalid rooms-first population for floor {depth}: {e}"))?;
+            floor
+        };
         draft.floors.push(Arc::new(floor));
         crate::water_blood::register_kelpie_sources(&mut draft, depth as f64);
         crate::zillennia_ground::initialize_floor(&mut draft, depth as f64);
@@ -345,6 +352,51 @@ pub(crate) fn ensure_floors(r: &mut Run, to: u32) -> Result<(), String> {
     draft.actors.validate_allocator(draft.player.id,draft.depth,draft.next_id)?;
     draft.actors.adopt_epoch_from(&r.actors);
     *r = draft;
+    Ok(())
+}
+
+fn floor_from_payload(r:&Run,depth:u32,payload:&Value)->Result<Floor,String>{
+    let plan: Plan=serde_json::from_value(payload.clone())
+        .map_err(|e| format!("Invalid rooms-first layout for floor {depth}: {e}"))?;
+    floor_from_plan(plan,depth,r.rooms_first_cyclic_vents_birth.value_or(false))
+}
+
+/// Only Borge's geometry-specific failure retries. Candidate population is
+/// transactional, so a rejected layout cannot spend actor/item IDs.
+fn populate_borge(draft:&Run,depth:u32)->Result<(Run,Floor),String>{
+    let mut accepted=None;
+    native::generate_with_population_check(&draft.seed,depth,
+        draft.floors.last().and_then(|f|f.rooms_first_history.as_ref()),&crate::rooms_population::extras(draft,depth),
+        crate::finale::landing_and_teeth_current(draft),draft.rooms_first_everdark_birth.value_or(false),
+        true,|payload|{
+            let mut floor=floor_from_payload(draft,depth,payload)?;
+            let mut trial=draft.clone();
+            match crate::rooms_population::install_classified(&mut trial,&mut floor,payload) {
+                Ok(())=>{accepted=Some((trial,floor));Ok(true)}
+                Err(crate::rooms_population::InstallError::BorgeLayout)=>Ok(false),
+                Err(e)=>Err(format!("Invalid rooms-first population for floor {depth}: {e}")),
+            }
+        })?;
+    accepted.ok_or_else(||format!("Rooms-first Borge placement missing for floor {depth}"))
+}
+
+#[test]
+fn waterfall_borge_seed_retries_and_generates_all_40_floors()->Result<(),String>{
+    let mut run=crate::startup::create_avatar_run_rooms_first_native("terrain-census-r52-0077")?;
+    ensure_floors(&mut run,4)?;
+    let payload=planner(&run,5,run.floors.last().and_then(|f|f.rooms_first_history.as_ref()))?;
+    let mut rejected=run.clone();
+    let mut first=floor_from_payload(&rejected,5,&payload)?;
+    assert!(matches!(crate::rooms_population::install_classified(&mut rejected,&mut first,&payload),
+        Err(crate::rooms_population::InstallError::BorgeLayout)));
+    ensure_floors(&mut run,40)?;
+    assert_eq!(run.floors.len(),40);
+    let f=&run.floors[4];
+    let e=f.godbeast_event.as_ref().expect("the retry must install Borge");
+    assert_eq!(e.kind,"Borge");
+    assert!(e.altar.as_ref().is_some());
+    assert!(validate_waterfalls(f,true));
+    assert!(crate::storage::serialize(&run).is_ok());
     Ok(())
 }
 

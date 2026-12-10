@@ -29,6 +29,10 @@ pub(super) fn generate_with_everdark(seed:&str,depth:u32,history:Option<&History
     generate_with_terrain_options(seed,depth,history,extras,teeth_disks,everdark,false)
 }
 pub(super) fn generate_with_terrain_options(seed:&str,depth:u32,history:Option<&History>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool)->Result<Value,String>{
+    generate_with_population_check(seed,depth,history,extras,teeth_disks,everdark,waterfall_slots,|_|Ok(true))
+}
+pub(super) fn generate_with_population_check(seed:&str,depth:u32,history:Option<&History>,extras:&[Value],
+    teeth_disks:bool,everdark:bool,waterfall_slots:bool,mut accept:impl FnMut(&Value)->Result<bool,String>)->Result<Value,String>{
     let anchor=history.and_then(|h|h.next_up_anchor).map(|[x,y]|(x as i16,y as i16));
     let first=history.and_then(|h|h.sphinx_first_depth);
     let mut failures=Vec::new();
@@ -67,8 +71,10 @@ pub(super) fn generate_with_terrain_options(seed:&str,depth:u32,history:Option<&
         }
         let horde=json!({"points":plan.points,"blessings":plan.blessings,"count":plan.count,
             "tier_match":plan.tier_match,"lair_match":plan.lair_match});
-        return wire::express(&pre,attempt,extras,mobs,horde,hordes::species_blessings)
-            .ok_or_else(||format!("Invalid loot or objective for native floor {depth}"));
+        let payload=wire::express(&pre,attempt,extras,mobs,horde,hordes::species_blessings)
+            .ok_or_else(||format!("Invalid loot or objective for native floor {depth}"))?;
+        if accept(&payload)? {return Ok(payload);}
+        failures.push("No safe rooms-first cell for Borge".to_owned());
     }
     failures.sort_unstable();
     failures.dedup();
