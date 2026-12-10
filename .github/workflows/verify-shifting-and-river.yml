@@ -1,0 +1,42 @@
+name: Verify Shifting Pits and wall-to-wall rivers
+on:
+  push:
+    branches: ["qa/r52-combined-terrain-20261210"]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    env:
+      RUST_MIN_STACK: "33554432"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: "1e85434ecc45a4687a59cf10b38533a9482068be"
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: review
+          persist-credentials: false
+      - name: Validate exact reviewed terrain tree
+        working-directory: source
+        run: |
+          test "$(git rev-parse HEAD)" = "1e85434ecc45a4687a59cf10b38533a9482068be"
+          git apply --index --check ../review/verification/pit-and-river.patch
+          git apply --index ../review/verification/pit-and-river.patch
+          git diff --cached --check
+          test "$(git write-tree)" = "f834c59271978d8bb8992ee43c09a419310a2cc5"
+      - run: cargo test --locked -p corpse-core --lib water_rivers_have_wall_to_wall_currents -- --nocapture
+        working-directory: source
+      - run: cargo test --locked -p corpse-core --lib shifting_pit -- --nocapture
+        working-directory: source
+      - run: cargo test --locked -p corpse-core --lib current_hell -- --nocapture
+        working-directory: source
+      - run: cargo test --locked -p corpse-core --lib matches_shipped_wire_fields
+        working-directory: source
+      - run: sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev
+      - run: cargo test --locked -p corpse-desktop --bin corpse-desktop ice_hover_describes_ice
+        working-directory: source
