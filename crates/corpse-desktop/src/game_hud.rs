@@ -436,8 +436,7 @@ pub fn paint_footer(p:&mut Painter,v:&View,t:Tracks,notice:&str) {
             }
         }
         let z=t.stats;
-        let [damage,hp,dr,acc,dodge]=v.player_stats;
-        let stats=[format!("DMG {damage:+}  HP {hp:+}  DR {dr}"),format!("ACC {acc}  DODGE {dodge}")];
+        let stats=player_stat_labels(v.player_stats);
         let size=DENSE_LABEL_SIZE;
         for (i, label) in stats.iter().enumerate() {
             let label=p.fit_text_role(role,label,z.2-16,size);
@@ -452,6 +451,10 @@ pub fn paint_footer(p:&mut Painter,v:&View,t:Tracks,notice:&str) {
         paint_supply(p,t.hearts,HEARTS,"Hearts",pack.hearts,pack.heart_capacity);
         paint_supply(p,t.potions,POTIONS,"Potions",pack.potions,pack.potion_capacity);
     }
+}
+fn player_stat_labels([damage,hp_bonus,dr,acc,dodge]:[f64;5])->[String;2] {
+    [format!("DMG {damage:+}  HP {hp_bonus:+.0}  DR {dr}"),
+        format!("ACC {acc}  DODGE {dodge}")]
 }
 fn ring_count_label(pack:&PackHud)->String {
     let count=(pack.rings.len() as u32).saturating_sub(pack.pearl_in_rings as u32);
@@ -645,6 +648,22 @@ pub fn magick_nova_layout(p:&Painter,v:&View)->Option<(f64,Rect)> {
 mod tests {
     use super::*;
     use corpse_core::Field;
+    #[test]
+    fn footer_hp_bonus_uses_max_hp_minus_100_even_at_zero_defense() {
+        let mut r=sample();
+        r.player.stats.defense=0.;
+        r.player.hp=168.;
+        r.player.max_hp=236.;
+        let mut p=Painter::new();
+        p.try_resize(1920,1080).unwrap();
+        p.set_responsive_canvas(true);
+        let v=crate::observe::observe(&r);
+        assert_eq!(v.player_stats[1],v.max_hp-100.);
+        let labels=player_stat_labels(v.player_stats);
+        assert!(labels[0].contains("HP +136"));
+        let width=Tracks::resolve(&p).stats.2-16;
+        assert_eq!(p.fit_text_role(crate::typography_ui::Role::Primary,&labels[0],width,DENSE_LABEL_SIZE),labels[0]);
+    }
     #[test]
     fn bestiary_unread_badge_is_yellow_with_or_without_focus() {
         for focus in [None,Some(7)] {

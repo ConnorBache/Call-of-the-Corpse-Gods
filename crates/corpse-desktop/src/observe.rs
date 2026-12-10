@@ -1029,7 +1029,7 @@ fn observe_palette(run: &Run, profile: &crate::appearance_profile::Profile, fles
         max_hp: run.player.max_hp,
         resource_changes: crate::render::resource_ui::player_changes(run),
         pending_energy_loss: corpse_core::abilities::projected_player_upkeep(run),
-        player_stats:[crate::stat_presentation::damage_bonus(run,player_stats.offense),6.*player_stats.defense,player_stats.dr,player_stats.accuracy,player_stats.dodge],
+        player_stats:[crate::stat_presentation::damage_bonus(run,player_stats.offense),run.player.max_hp-100.,player_stats.dr,player_stats.accuracy,player_stats.dodge],
         energy: run.player.energy,
         max_energy: if run
             .player
