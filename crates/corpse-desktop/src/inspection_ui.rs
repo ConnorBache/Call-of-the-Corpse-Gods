@@ -3056,7 +3056,7 @@ mod tests {
             corpse_core::man_eating_plant::KIND, 901., 11., 12., false, 52.).unwrap();
         r.actors_at_mut(r.depth).push(plant);
         let report = observe_tile(&r, 11, 12);
-        assert_eq!(report.scene, "A man eating plant grows out of sand.");
+        assert_eq!(report.scene, "A man eating plant grows out of the sand.");
         let card = report.creature.unwrap().creature_card.unwrap();
         assert!(card.mechanics.iter().any(|s| s.contains("enters an adjacent tile")));
         assert!(card.enemy_melee.contains("HP/hit"));
