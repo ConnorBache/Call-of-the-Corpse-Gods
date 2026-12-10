@@ -171,11 +171,11 @@ pub(super) fn prepare_with_terrain_options(seed:&str,terrain_seed:&str,depth:u32
     prepare_with_shifting(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,false)
 }
 pub(super) fn prepare_with_shifting(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool)->Option<Prepared>{
-    prepare_with_puddles(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false,false)
+    prepare_with_puddles(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false,None,false)
 }
-pub(super) fn prepare_with_puddles(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_outposts:bool)->Option<Prepared>{
+pub(super) fn prepare_with_puddles(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,loot_pacing:bool)->Option<Prepared>{
     let mut primary=None;
-    let (stairs,_inner_attempt)=stairs::generate_with_puddles(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_outposts,|s|match objectives::primary(s){
+    let (stairs,_inner_attempt)=stairs::generate_with_puddles(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,|s|match objectives::primary(s){
         Ok(obj)=>{primary=obj;true}
         Err(())=>false,
     })?;
@@ -215,7 +215,7 @@ pub(super) fn prepare_with_puddles(seed:&str,terrain_seed:&str,depth:u32,anchor:
         pit_sites.push((pos(f.anchor),guards));
     }
     let g=if waterfall_slots{objectives::graph_with_waterfalls(&stairs,&occupied,&waterfall_rooms)}else{objectives::graph_for(&stairs,&occupied)};
-    let mut items=loot::deck(seed,depth);
+    let mut items=loot::deck(seed,depth,loot_pacing);
     items.extend((0..extras.len()).map(|i|format!("{PREFIX}{i}")));
     let draws=g.place(seed,items).ok()?;
     Some(Prepared{waterfalls,shifting_pits:pit_sites,stairs,objective,sphinx,sphinx_first_depth,occupied,draws})

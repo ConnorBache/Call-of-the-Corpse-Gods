@@ -3092,3 +3092,16 @@ A successful cage is a one-cell stone recess behind a single transparent grate, 
 ### Witch Coven outpost
 
 The native feature selector admits covens on the Witch's authored solo threat ceiling and biome mask, not the native adult eligibility of her summons. The garrison and amulet use the existing room-slot placement, and pickup releases only the matching reward's guard room. Admission scans the fixed deck during floor generation; ordinary turns add no new work.
+
+### Rooms First Magick pacing and Witch Coven debut
+For each floor-generation attempt, a seed and three-floor block determine one
+scheduled Potion of Magick using 1d3, then 1d2 on a miss, then the last floor.
+Recomputing the decision is independent of placement, pickup, or prior floors.
+One PRNG initialization costs O(seed byte length) time and scratch space plus
+fixed-size generator state; bounded die sizes use rejection sampling (constant
+expected draws, no fixed worst-case draw count). No extra floor state is kept.
+Floor 40 starts a final incomplete block and still uses the first-floor roll.
+Witch Covens can roll on floors 10–39 wherever the Witch habitat is active. The
+new debut check is constant work; the existing habitat lookup remains O(P)
+over P horde entries. Both changes are latched at run creation for replay and
+save compatibility; they do not change the previous rules for existing runs.
