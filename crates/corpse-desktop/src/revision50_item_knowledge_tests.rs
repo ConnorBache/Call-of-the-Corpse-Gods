@@ -169,6 +169,7 @@ fn r51_all_amulet_descriptions_keep_effects_costs_and_targeting() {
 #[test]
 fn audit_batch_three_blink_all_tiers_and_dagger_copy() {
  let mut r=run();r.simulation_revision=52.0.into();let p=Painter::new();
+ r.floor_mut().unwrap().lights.fill(100.);
  for tier in 1..=corpse_core::revision52_amulet_tiers::MAX_TIER {
   let mut item=Item{id:900.,kind:"amulet".into(),effect:"blinking".to_string().into(),amulet_tier:(tier as f64).into(),..Default::default()};
   corpse_core::revision50_amulets::initialize_item(&mut item).unwrap();
@@ -181,7 +182,8 @@ fn audit_batch_three_blink_all_tiers_and_dagger_copy() {
   assert!(r==before);
   r.ground.insert(r.depth.to_string(),vec![corpse_core::GroundItem{x:r.player.x,y:r.player.y,item:item.clone(),..Default::default()}].into());
   let report=crate::inspection_ui::observe_tile(&r,r.player.x as usize,r.player.y as usize);
-  assert!(serde_json::to_string(&report).unwrap().contains(&expected),"ground tier {tier}");
+  assert_eq!(report.item_hover,[format!("Blinking Amulet +{}",tier-1)],"ground tier {tier}");
+  assert!(!serde_json::to_string(&report).unwrap().contains(&expected),"ground hover remains name only");
  }
  let mut dagger=corpse_core::phantasmii_generation::dagger(12.);
  dagger.effect="With a drop of blood on the Altar of the Phantasmii, you can access amazing power.".to_string().into();
