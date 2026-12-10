@@ -227,7 +227,7 @@ impl Features<'_>{
         list
     }
     fn adjacent_clean(&self,ids:&[usize])->bool{
-        self.used.iter().copied().filter(|i|!self.waterfall_rooms.contains(i)).chain(ids.iter().copied()).all(|i|
+        self.used.iter().copied().chain(ids.iter().copied()).all(|i|
             self.graph[i].iter().any(|j|!self.used.contains(j)&&!ids.contains(j)))
     }
     fn can_mark(&self,ids:&[usize])->bool{
