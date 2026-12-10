@@ -5,6 +5,8 @@ use std::{collections::{BTreeMap, BTreeSet, VecDeque}, sync::OnceLock};
 
 const FUNGUS: &str = "corpse fungus";
 const FUNGUS_KIND: &str = "bastidion";
+const PLANT_GROVE: &str = "man eating plant grove";
+pub(super) const PLANT_KIND: &str = "man-eating-plant";
 const BASE_OPTIONS: [&[&str];14] = [
     &["ground vent","wall vent"], &["river","chasm","ground vent"],
     &["mouth","teeth"], &["river","brush"], &["river","brush"], &[],
@@ -51,6 +53,7 @@ pub(super) struct Feature{
     pub tiles:BTreeMap<Point,&'static str>,
     pub anchor:Point,
     pub actor:Option<&'static str>,
+    pub plants:Cells,
     pub vent:Option<Vent>,
     pub destinations:BTreeMap<Point,Point>,
     pub flow:BTreeMap<Point,Point>,
@@ -210,6 +213,7 @@ struct Features<'a>{
     used:BTreeSet<usize>,
     waterfall_rooms:BTreeSet<usize>,
     waterfall_slots:bool,
+    plant_groves:bool,
     waterfall_exits:Cells,
     count:Vec<usize>,
     milestone:Option<usize>,
@@ -224,6 +228,7 @@ impl Features<'_>{
             list.extend(["everdark vent","torture pit"]);
         }
         if self.waterfall_slots && super::waterfalls::eligible(biome){list.push("waterfall");}
+        if self.plant_groves && matches!(biome,3|4){list.push(PLANT_GROVE);}
         list
     }
     fn adjacent_clean(&self,ids:&[usize])->bool{
@@ -366,16 +371,29 @@ impl Features<'_>{
                 }
                 None
             }
-            "brush"|"wrongspace"=>{
-                let eligible:Cells=if kind=="brush"{free.iter().copied().filter(|p|self.f.terrain[p]=="grass").collect()}
+            "brush"|"wrongspace"|PLANT_GROVE=>{
+                let is_brush=kind!="wrongspace";
+                let eligible:Cells=if is_brush{free.iter().copied().filter(|p|self.f.terrain[p]=="grass").collect()}
                     else{free.iter().copied().chain(self.f.owners.iter().filter_map(|(&p,&g)|
                         (options(self.f.biomes[g]).contains(&"wrongspace")&&!self.fixed.contains(&p)&&!self.paint.contains_key(&p)).then_some(p))).collect()};
-                let candidates:Cells=if kind=="brush"{&eligible}else{&free}.iter().copied().filter(|&p|disk(p).is_subset(&eligible)).collect();
+                let candidates:Cells=if is_brush{&eligible}else{&free}.iter().copied().filter(|&p|disk(p).is_subset(&eligible)).collect();
                 if candidates.is_empty(){return None;}
                 let p=pick(&candidates,rng);
-                let area=spread(disk(p),&eligible,0.50,if kind=="brush"{5}else{10},rng);
-                let mut result=new(paint(&area,kind),p);
-                if kind=="wrongspace"{
+                let area=spread(disk(p),&eligible,0.50,if is_brush{5}else{10},rng);
+                let mut result=new(paint(&area,if is_brush{"brush"}else{kind}),p);
+                if kind==PLANT_GROVE {
+                    // Brush itself is walkable; its rooted occupants are not.
+                    // Keep the exact density or try another feature / room.
+                    let count=area.len()/5;
+                    let mut picks:Vec<_>=area.into_iter().collect();
+                    rng.shuffle(&mut picks);
+                    for q in picks {
+                        result.plants.insert(q);
+                        if !self.keeps_exits(i,&result.plants){result.plants.remove(&q);}
+                        if result.plants.len()==count{break;}
+                    }
+                    if result.plants.len()!=count{return None;}
+                }else if kind=="wrongspace"{
                     let mut order:Vec<_>=area.into_iter().collect();
                     rng.shuffle(&mut order);
                     result.destinations=order.iter().copied().zip(order.iter().copied().cycle().skip(1)).collect();
@@ -439,6 +457,7 @@ impl Features<'_>{
         }
         self.paint.extend(f.tiles.iter().map(|(&p,&t)|(p,t)));
         if let Some(kind)=f.actor{self.actors.insert(f.anchor,kind);}
+        self.actors.extend(f.plants.iter().map(|&p|(p,PLANT_KIND)));
         self.removed_doors.extend(&f.removed_doors);
         let part=self.part(f.rooms[0]);
         self.extra.extend(f.tiles.iter().filter_map(|(&p,&t)|(!self.f.terrain.contains_key(&p)).then_some((p,(part,t)))));
@@ -455,7 +474,7 @@ impl Features<'_>{
 pub(super) fn decorate(f:Floor)->Option<Terrain>{decorate_with_everdark(f,false,false)}
 
 pub(super) fn decorate_with_everdark(f:Floor,teeth_disks:bool,everdark:bool)->Option<Terrain>{
-    decorate_inner(f,teeth_disks,everdark,None,false)
+    decorate_inner(f,teeth_disks,everdark,None,false,false)
 }
 pub(super) fn bare(floor:Floor)->Option<Terrain>{
     let extra=BTreeMap::new();
@@ -463,10 +482,10 @@ pub(super) fn bare(floor:Floor)->Option<Terrain>{
     Some(Terrain{floor,control,extra,features:vec![],waterfalls:vec![],goal:vec![],blank:BTreeSet::new(),graph:vec![],
         kept_free:Cells::new(),removed_doors:Cells::new(),paint:BTreeMap::new(),actors:BTreeMap::new(),milestone:None})
 }
-pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>,waterfall_slots:bool)->Option<Terrain>{
-    decorate_inner(f,teeth_disks,true,Some(shore),waterfall_slots)
+pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>,waterfall_slots:bool,plant_groves:bool)->Option<Terrain>{
+    decorate_inner(f,teeth_disks,true,Some(shore),waterfall_slots,plant_groves)
 }
-fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>,waterfall_slots:bool)->Option<Terrain>{
+fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>,waterfall_slots:bool,plant_groves:bool)->Option<Terrain>{
     let mut rng=Random::from_str(&format!("{}:{}:meaningful-terrain",f.seed,f.depth));
     let (graph,by_room,chains)=geometry(&f);
     let goal:Vec<_>=f.biomes.iter().map(|_|1+rng.below(2)).collect();
@@ -480,7 +499,7 @@ fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>
     if let Some(z)=&shore {fixed.extend(z.waterline.keys().chain(z.diagonal_repairs.keys()).copied());}
     let mut s=Features{f:&f,shore,features:vec![],blank:BTreeSet::new(),graph,by_room,chains,fixed,
         removed_doors:Cells::new(),paint:BTreeMap::new(),extra:BTreeMap::new(),actors:BTreeMap::new(),
-        used:BTreeSet::new(),waterfall_rooms:BTreeSet::new(),waterfall_slots,waterfall_exits,count:vec![0;goal.len()],goal,milestone:None};
+        used:BTreeSet::new(),waterfall_rooms:BTreeSet::new(),waterfall_slots,plant_groves,waterfall_exits,count:vec![0;goal.len()],goal,milestone:None};
     let mut order:Vec<_>=(0..f.biomes.len()).collect();
     rng.shuffle(&mut order);
     for _ in 0..2{
@@ -490,9 +509,9 @@ fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>
             rng.shuffle(&mut ids);
             let mut found=None;
             let may_pair=|a,b|s.count[s.part(b)]<s.goal[s.part(b)]&&s.can_mark(&[a,b]);
-            if waterfall_slots && f.biomes[g]==6 {
-                // Roll for feature type before checking rooms. Otherwise fungus
-                // wins every dry room even if a waterfall fits elsewhere.
+            if (waterfall_slots && f.biomes[g]==6) || (plant_groves && matches!(f.biomes[g],3|4)) {
+                // Roll the feature before the room. Otherwise easy-to-place
+                // fungus can win before a valid waterfall or grove is tried.
                 if let Some(&first)=ids.first(){
                     let mut options=s.options(first,everdark);
                     rng.shuffle(&mut options);
@@ -626,5 +645,50 @@ fn everdark_sites_are_biome_gated_and_pits_survive_lakes(){
             }
         }
         if matches!(b,10|13) {assert!(sites.iter().all(|&n|n>0),"biome {b}: {sites:?}");}
+    }
+}
+
+#[test]
+fn plant_groves_root_one_actor_per_five_final_brush_tiles(){
+    use super::lakes;
+    for b in [0,3,4] {
+        let mut seen=0;
+        for seed in 200..224 {
+            let layout=||{
+                let f=biomes::build(seed,6,Some(vec![b;2+Random::from_u64(seed).below(5)]))?;
+                lakes::install_current(bare(f)?,true)
+            };
+            let Some(old)=layout().and_then(|z|lakes::finish_features_current(z,true,true,false))else{continue;};
+            assert!(old.terrain.features.iter().all(|f|f.plants.is_empty()));
+            let Some(z)=layout().and_then(|z|lakes::finish_features_current(z,true,true,true))else{continue;};
+            let terrain=&z.terrain;
+            let map=&terrain.floor;
+            for feature in terrain.features.iter().filter(|f|f.kind==PLANT_GROVE) {
+                assert!(matches!(b,3|4));
+                let room=&map.rooms[feature.rooms[0]];
+                assert_eq!(map.biomes[room.part],b);
+                let brush:Cells=feature.tiles.keys().copied().collect();
+                assert!(brush.len()>=13 && brush.is_subset(&room.tiles));
+                assert!(brush.iter().all(|&p|z.tile_at(p)=="brush"));
+                assert_eq!(feature.plants.len(),brush.len()/5);
+                assert!(feature.plants.is_subset(&brush));
+                assert!(feature.plants.iter().all(|p|terrain.actors.get(p)==Some(&PLANT_KIND)));
+                let without:Cells=room.tiles.iter().copied().filter(|&p|{
+                    let tile=z.tile_at(p);
+                    !lakes::blocked(tile)&&tile!="deep water"&&
+                        (feature.plants.contains(&p)||!terrain.actors.contains_key(&p))
+                }).collect();
+                let with:Cells=without.difference(&feature.plants).copied().collect();
+                let exits:Cells=map.mouths.values().copied().filter(|p|without.contains(p)).collect();
+                for p in exits.iter().copied(){
+                    let before=geometry::distances(&without,p);
+                    let after=geometry::distances(&with,p);
+                    assert!(with.contains(&p));
+                    assert!(exits.iter().all(|&q|before[pos(q)]<0||after[pos(q)]>=0));
+                }
+                seen+=1;
+            }
+        }
+        assert_eq!(seen>0,matches!(b,3|4),"biome {b}: {seen} groves");
     }
 }

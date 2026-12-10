@@ -117,7 +117,7 @@ fn waterfall_takes_the_regular_feature_slot() {
     for seed in 1..=48 {
         let Some(layout)=biomes::build(seed,17,Some(vec![6,6,1]))
             .and_then(features::bare).and_then(|m|lakes::install_current(m,true))
-            .and_then(|m|lakes::finish_features_current(m,true,true)) else{continue;};
+            .and_then(|m|lakes::finish_features_current(m,true,true,false)) else{continue;};
         let terrain=&layout.terrain;
         for (room,path) in &terrain.waterfalls {
             assert_eq!(terrain.features.iter().filter(|f|f.rooms.contains(room)).map(|f|f.kind).collect::<Vec<_>>(),["waterfall"]);

@@ -394,15 +394,15 @@ pub(super) fn install_current(m:Terrain,new_layout:bool)->Option<Lakes>{
 /// swimmable river crossing, as before, but not another liquid or a chasm.
 /// Rocks newly carved by fixtures then get a second diagonal-only check.
 #[cfg(test)]
-pub(super) fn finish_features(z:Lakes,teeth_disks:bool)->Option<Lakes>{finish_features_current(z,teeth_disks,false)}
-pub(super) fn finish_features_current(mut z:Lakes,teeth_disks:bool,waterfall_slots:bool)->Option<Lakes>{
+pub(super) fn finish_features(z:Lakes,teeth_disks:bool)->Option<Lakes>{finish_features_current(z,teeth_disks,false,false)}
+pub(super) fn finish_features_current(mut z:Lakes,teeth_disks:bool,waterfall_slots:bool,plant_groves:bool)->Option<Lakes>{
     let walk=|tiles:&BTreeMap<Point,&'static str>,dry:bool|{
         std::array::from_fn::<bool,N,_>(|i|tiles.get(&point(i)).is_some_and(|&t|
             !blocked(t)&&(!dry||t!="deep water")))
     };
     let before= [false,true].map(|dry|reach_pairs(&components(&walk(&z.tiles,dry),&z.terrain)));
     let m=super::features::decorate_on_lakes(z.terrain.floor,teeth_disks,
-        super::features::Shore{tiles:&z.tiles,waterline:&z.overlay,diagonal_repairs:&z.opened_diagonals,trees:&z.trees},waterfall_slots)?;
+        super::features::Shore{tiles:&z.tiles,waterline:&z.overlay,diagonal_repairs:&z.opened_diagonals,trees:&z.trees},waterfall_slots,plant_groves)?;
     if m.paint.keys().chain(m.actors.keys()).any(|p|z.overlay.contains_key(p)||z.opened_diagonals.contains_key(p)){return None;}
     z.terrain=m;
     z.tiles.extend(z.terrain.paint.iter().map(|(&p,&t)|(p,t)));

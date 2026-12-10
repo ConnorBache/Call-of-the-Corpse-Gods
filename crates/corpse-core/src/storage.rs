@@ -253,6 +253,10 @@ pub fn validate(run: &Run) -> Result<()> {
         && run.rooms_first_everdark_birth == crate::Field::Value(true)) {
         return Err(StorageError("Invalid waterfall feature-slot generation policy".into()));
     }
+    if !run.rooms_first_plant_groves_birth.is_missing() && !(run.rooms_first_plant_groves_birth == crate::Field::Value(true)
+        && run.rooms_first_everdark_birth == crate::Field::Value(true)) {
+        return Err(StorageError("Invalid Man Eating Plant grove generation policy".into()));
+    }
     if !run.rooms_first_native_birth.is_missing() &&
         !(run.rooms_first_native_birth == crate::Field::Value(true)
             && run.rooms_first_birth == crate::Field::Value(true)) {

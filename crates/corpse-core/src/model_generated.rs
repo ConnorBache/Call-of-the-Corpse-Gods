@@ -1860,6 +1860,8 @@ pub struct Run {
     pub rooms_first_linked_mechs_birth: Field<bool>,
     #[serde(default, skip_serializing_if = "Field::is_missing")]
     pub rooms_first_waterfall_slots_birth: Field<bool>,
+    #[serde(default, skip_serializing_if = "Field::is_missing")]
+    pub rooms_first_plant_groves_birth: Field<bool>,
     #[serde(rename = "normalAlliesBirth", default, skip_serializing_if = "Field::is_missing")]
     pub normal_allies_birth: Field<bool>,
     #[serde(rename = "apollyonRouteBirth", default, skip_serializing_if = "Field::is_missing")]
