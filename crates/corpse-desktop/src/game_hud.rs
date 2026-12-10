@@ -533,6 +533,7 @@ pub fn nightmare_extra_width(indicator: Option<crate::ability_ui::CustomIndicato
     }else{0}
 }
 pub const FUTURE_TRACKER_WIDTH:i32=86;
+pub const DR_SHIELD_METER_INSET:i32=12;
 /// Passive abilities normally have no meter. Ragelight and Soul Stone are
 /// exceptions: their displayed pools do not make them toggles.
 pub fn divine_reserve(a:&crate::ability_ui::AbilityView,passive:bool)->Option<(f64,f64)> {
@@ -546,7 +547,8 @@ pub fn divine_name_width(a:&crate::ability_ui::AbilityView,rail:i32)->i32 {
     let ragelight=matches!(a.indicator,Some(crate::ability_ui::CustomIndicator::RagelightCost(_)));
     let reserve=divine_reserve(a,passive).is_some();
     if !passive||reserve||ragelight||a.indicator.is_some()||a.fortunes.is_some() {
-        rail-69-nightmare_extra_width(a.indicator)-if reserve&&a.id=="kative-cogworks"{COGWORKS_RESERVE_OFFSET}else if reserve&&a.indicator.is_some(){28}else{0}
+        let compact=if reserve && matches!(a.indicator,Some(crate::ability_ui::CustomIndicator::SurrenderShield{..})) {DR_SHIELD_METER_INSET}else{0};
+        rail-69+compact-nightmare_extra_width(a.indicator)-if reserve&&a.id=="kative-cogworks"{COGWORKS_RESERVE_OFFSET}else if reserve&&a.indicator.is_some(){28}else{0}
     }else{rail-17}
 }
 const AIM_DOT: [u8;3] = [111,238,118];
