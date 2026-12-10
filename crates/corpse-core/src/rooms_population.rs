@@ -368,9 +368,6 @@ pub(crate) fn install_classified(r: &mut Run, f: &mut Floor, payload: &Value) ->
         blocked.extend(pocket.cells.iter().copied());
         blocked.extend(pocket.groups.iter().map(|g| g.destination));
     }
-    if r.rooms_first_waterfall_slots_birth.value_or(false) {
-        blocked.extend(f.rooms_first_waterfalls.as_ref().into_iter().flat_map(|v|v.keys().copied()));
-    }
     install_godbeast(r,f,&mut actors,&mut ground,&mut blocked)?;
     install_nest(r,f,&rooms,&partitions,&mut actors,&mut ground,&blocked)?;
     let seed = r.seed.clone();
@@ -451,7 +448,9 @@ fn install_godbeast(r: &mut Run, f: &mut Floor, actors: &mut Vec<Actor>,
     let up = f.tiles.iter().position(|t|t=="up").ok_or("Rooms-first godbeast floor lacks an entrance")?;
     let dist = |at:usize| (at%w).abs_diff(up%w)+(at/w).abs_diff(up/w);
     let reach = crate::generation::reachable_without_braziers(f,None);
-    let clear = |at| reach.contains(&at) && dry(f,at) && !blocked.contains(&at);
+    let waterfall_conflict = |at| kind=="Borge" && r.rooms_first_waterfall_slots_birth.value_or(false)
+        && f.rooms_first_waterfalls.as_ref().is_some_and(|v|v.contains_key(&at));
+    let clear = |at| reach.contains(&at) && dry(f,at) && !blocked.contains(&at) && !waterfall_conflict(at);
     let mut choices:Vec<_> = reach.iter().copied().filter(|&at|clear(at)).collect();
     choices.sort_unstable_by_key(|&at|(std::cmp::Reverse(dist(at)),at));
     let mut choice = None;
@@ -466,7 +465,7 @@ fn install_godbeast(r: &mut Run, f: &mut Floor, actors: &mut Vec<Actor>,
             let altar = at+3*w;
             if !clear(altar) { continue; }
             footprint = (y-2..=y+2).flat_map(|yy|(x-2..=x+2).map(move |xx|yy*w+xx)).collect();
-            if footprint.iter().any(|p| blocked.contains(p) ||
+            if footprint.iter().any(|p| blocked.contains(p) || waterfall_conflict(*p) ||
                 !matches!(f.tiles[*p].as_str(),"floor"|"grass"|"wall")) { continue; }
             landmark_cells = footprint.clone();
             landmark_cells.push(altar);

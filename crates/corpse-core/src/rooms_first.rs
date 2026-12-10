@@ -396,6 +396,11 @@ fn waterfall_borge_seed_retries_and_generates_all_40_floors()->Result<(),String>
     assert_eq!(e.kind,"Borge");
     assert!(e.altar.as_ref().is_some());
     assert!(validate_waterfalls(f,true));
+    assert!(f.rooms_first_waterfalls.as_ref().into_iter().flat_map(|m|m.keys()).all(|at| {
+        let x=(at%f.width()) as f64;
+        let y=(at/f.width()) as f64;
+        (e.x-x).abs()>crate::borge::RADIUS as f64 || (e.y-y).abs()>crate::borge::RADIUS as f64
+    }));
     assert!(crate::storage::serialize(&run).is_ok());
     Ok(())
 }
