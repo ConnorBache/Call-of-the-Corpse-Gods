@@ -25,7 +25,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     state.vent_clouds.clear();
     state.vents.insert(i,RoomsVent {radius:4,period:10,cyclic:true});
     let mut runtime=corpse_core::temporal::Engine::new(r)?;
-    assert!(runtime.dispatch(&Command::Wait)?.took_turn);
+    // An early-floor vent must first observe its full clear-air rest.
+    // Wait for the real gas pulse before saving the Windows recovery scenario.
+    for _ in 0..60 {
+        if engine::condition(&runtime.run.player, "paralyzed") > 0. { break; }
+        assert!(runtime.dispatch(&Command::Wait)?.took_turn);
+    }
     assert!(engine::condition(&runtime.run.player,"paralyzed")>0.);
     assert_eq!(environment::gas_kind_at_tile(runtime.run.floor().unwrap(),i),Some("paralysis"));
     let saved=runtime.save()?;
