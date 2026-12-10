@@ -31,7 +31,9 @@ impl Dialog {
                     command:Command::DrinkPower{id,stat:key.into()},label:label.into(),value:format!("+{amount}"),
                 }).collect::<Vec<_>>())
         }else{
-            ("Potion of Magick","Choose an amulet to raise by one tier.",
+            ("Potion of Magick",if corpse_core::revision52_amulet_tiers::alternating(run) {
+                    "Choose an amulet to upgrade and fully recharge."
+                } else {"Choose an amulet to raise by one tier."},
                 run.inventory.iter().filter(|i|loot_redesign::amulet_upgradeable(run,i)).map(|i|{
                     let name=pack::ground_name(run,i);
                     let cap=corpse_core::revision50_amulet_effects::item_spec_for_run(run,i)

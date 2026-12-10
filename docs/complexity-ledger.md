@@ -3008,7 +3008,9 @@ visibility use the admitted doors; late landmarks can only invalidate a door.
 At visible rank +N, there are N paid upgrades and floor(N/2) even upgrades.
 Combat profiles, displayed descriptions, and reserve caps compute the total
 with constant-size arithmetic; they do not scan tiers or change existing
-reserve charge. A Wall cast adds floor(N/2) to base length 3 and floor(N/4)
+reserve charge by themselves. A successful Magick potion fills only the
+selected amulet to its upgraded cap in O(I) inventory lookup time and O(1)
+additional space, preserving its cooldown. A Wall cast adds floor(N/2) to base length 3 and floor(N/4)
 to base width 1. Wall placement enumerates at most L×W cells before the
 existing bounds, terrain, fixture and actor rules admit each candidate;
 the tier cap bounds this rectangle to 52×25. No new gameplay RNG or
