@@ -1,12 +1,12 @@
 //! Cosmetic, orthogonal waterfalls over final room terrain; does not repaint or
 //! claim any tile for simulation. One wall source per qualifying room.
-use super::{biomes::Floor,geometry::{Cells,Point,inside,neighbors},lakes,stairs::{self,Ground,Stairs}};
+use super::{geometry::{Cells,Point,inside,neighbors},lakes,stairs::{self,Ground,Stairs}};
 use std::collections::{BTreeMap,BTreeSet,VecDeque};
 
 /// Stable cardinal order also defines the saved four edge bits.
 const EDGES:[Point;4]=[(0,-1),(1,0),(0,1),(-1,0)];
 
-fn path(room:&Cells,tile:impl Fn(Point)->&'static str, reserved:&Cells)->Option<Vec<Point>>{
+pub(super) fn path(room:&Cells,tile:impl Fn(Point)->&'static str, reserved:&Cells)->Option<Vec<Point>>{
     let mut unvisited:Cells=room.iter().copied().filter(|&p|tile(p)=="chasm").collect();
     let mut qualifying=Cells::new();
     while let Some(seed)=unvisited.pop_first(){
@@ -52,18 +52,7 @@ fn encode(path:&[Point])->impl Iterator<Item=(Point,u8)>+'_{
     })
 }
 
-pub(super) fn before_features(floor:&Floor,tile:impl Fn(Point)->&'static str,reserved:&Cells)->Vec<(usize,Vec<Point>)>{
-    let mut reserved=reserved.clone();
-    let mut plans=Vec::new();
-    for (i,room) in floor.rooms.iter().enumerate(){
-        if !lakes::lake_options(floor.biomes[room.part],true).contains(&"chasm"){continue;}
-        if let Some(trace)=path(&room.tiles,&tile,&reserved){
-            reserved.extend(trace.iter().copied());
-            plans.push((i,trace));
-        }
-    }
-    plans
-}
+pub(super) fn eligible(biome:usize)->bool{lakes::lake_options(biome,true).contains(&"chasm")}
 
 pub(super) fn plan(stairs:&Stairs,occupied:&Cells,count_slots:bool)->(Vec<(Point,u8)>,BTreeSet<usize>) {
     let floor=&stairs.terrain().floor;
@@ -80,11 +69,10 @@ pub(super) fn plan(stairs:&Stairs,occupied:&Cells,count_slots:bool)->(Vec<(Point
             reserved.extend(trace.iter().copied());
             rooms.insert(*i);
         }
+        return (marks,rooms);
     }
     for (i,room) in floor.rooms.iter().enumerate() {
-        if rooms.contains(&i)||count_slots&&stairs.terrain().features.iter()
-            .any(|f|f.kind!="chasm"&&f.rooms.contains(&i)){continue;}
-        if !lakes::lake_options(floor.biomes[room.part],true).contains(&"chasm"){continue;}
+        if !eligible(floor.biomes[room.part]){continue;}
         if let Some(trace)=path(&room.tiles,|p|stairs.tile_at(p),&reserved){
             marks.extend(encode(&trace));
             reserved.extend(trace);
@@ -130,8 +118,8 @@ fn waterfall_takes_the_regular_feature_slot() {
             let prepared=super::wire::prepare_with_terrain_options(seed,seed,depth,None,None,&[],true,true,true).unwrap();
             let terrain=prepared.stairs.terrain();
             for (room,path) in &terrain.waterfalls {
-                assert!(!terrain.features.iter().any(|f|f.rooms.contains(room)),
-                    "a pre-existing waterfall must spend this room's ordinary feature slot");
+                assert_eq!(terrain.features.iter().filter(|f|f.rooms.contains(room)).map(|f|f.kind).collect::<Vec<_>>(),["waterfall"],
+                    "a selected waterfall must spend this room's ordinary feature slot");
                 assert!(prepared.waterfalls.iter().any(|&(p,_)|p==path[0]));
                 assert_eq!(prepared.stairs.tile_at(path[0]),"wall");
                 assert_eq!(prepared.stairs.tile_at(*path.last().unwrap()),"chasm");
