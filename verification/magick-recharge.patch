@@ -1,0 +1,113 @@
+diff --git a/crates/corpse-core/src/loot_redesign.rs b/crates/corpse-core/src/loot_redesign.rs
+index 05b064a..b59eb0c 100644
+--- a/crates/corpse-core/src/loot_redesign.rs
++++ b/crates/corpse-core/src/loot_redesign.rs
+@@ -129,6 +129,19 @@ pub(crate) fn drink(r: &mut Run, c: &Command) -> Result<Option<bool>, EngineErro
+             let index = potion_index(r, *id, MAGICK).expect("admitted Magick potion");
+             let Some(_) = crate::revision52_amulet_tiers::upgrade(r, *amulet).map_err(EngineError)?
+                 else { return Ok(Some(false)); };
++            // This shares the unpublished amulet command boundary. Older
++            // replay prefixes still upgrade without affecting reserve charge.
++            if crate::revision52_amulet_tiers::alternating(r) {
++                let item = r.inventory.iter_mut().find(|i| i.id == *amulet).expect("amulet upgraded in place");
++                if item.amulet_state.is_missing() {
++                    crate::revision50_amulets::initialize_item_with_policy(item, 52., true)
++                        .map_err(|e| EngineError(format!("Cannot refill Magick reserve: {e:?}")))?;
++                } else {
++                    let capacity = crate::revision52_amulet_tiers::reserve_capacity(item, 52., true);
++                    let reserve = item.amulet_state.as_mut().ok_or_else(|| EngineError("Missing Magick reserve".into()))?;
++                    reserve.energy = capacity;
++                }
++            }
+             let item = r.inventory.iter().find(|i| i.id == *amulet).expect("amulet upgraded in place");
+             let name = crate::revision50_item_knowledge::display_name(r, item);
+             crate::inventory::take_one(r, index);
+@@ -355,6 +368,58 @@ mod tests {
+         assert_eq!(crate::inventory::quantity(restored.inventory.iter().find(|i|i.id==id).unwrap()),1.);
+         assert_eq!(crate::temporal::Snapshot::capture(&r).value().unwrap()["lootRedesignBirth"],true);
+     }
++    #[test]
++    fn loot_redesign_magick_refills_the_new_reserve_cap_and_preserves_legacy_replays() {
++        use crate::revision50_amulet_effects::{make_amulet, Effect};
++        let fresh=run();
++        for (effect, old_tier, initial, expected) in [
++            ("lightning", 1., Some(0.), 10.),
++            ("lightning", 1., None, 10.),
++            ("teleportation", 2., Some(3.), 40.),
++            ("beckoning", 2., Some(3.), 30.),
++        ] {
++            let mut r=fresh.clone();
++            r.unlimited_control_amulets_from=0usize.into();
++            let potion_id=potion(&mut r, MAGICK);
++            let target=r.next_id;
++            r.next_id+=2.;
++            let mut chosen=Item{id:target,kind:"amulet".into(),effect:effect.to_owned().into(),
++                glyph:"\"".into(),identified:true.into(),amulet_tier:old_tier.into(),..Default::default()};
++            if let Some(energy)=initial {
++                crate::revision50_amulets::initialize_item_for_revision(&mut chosen,52.).unwrap();
++                let reserve=chosen.amulet_state.as_mut().unwrap();
++                reserve.energy=energy;
++                reserve.ready_at_half_tick=4;
++            }
++            let mut other=make_amulet(Effect::Firebolt,target+1.).unwrap();
++            other.amulet_state.as_mut().unwrap().energy=2.;
++            r.inventory.extend([chosen,other]);
++            let cmd=Command::DrinkMagick{id:potion_id,amulet:target};
++            assert!(crate::engine::dispatch(&mut r,&cmd).unwrap().used_item);
++            let restored=crate::storage::deserialize(&crate::storage::serialize(&r).unwrap()).unwrap();
++            let selected=restored.inventory.iter().find(|i|i.id==target).unwrap();
++            assert_eq!(selected.amulet_tier.value_or(1.),old_tier+1.);
++            let reserve=selected.amulet_state.as_ref().unwrap();
++            assert_eq!(reserve.energy,expected);
++            assert_eq!(reserve.ready_at_half_tick,if initial.is_some(){4}else{0});
++            let untouched=restored.inventory.iter().find(|i|i.id==target+1.).unwrap();
++            assert_eq!(untouched.amulet_state.as_ref().unwrap().energy,2.);
++            assert_eq!(crate::inventory::quantity(restored.inventory.iter().find(|i|i.id==potion_id).unwrap()),1.);
++        }
++        let mut legacy=fresh;
++        legacy.unlimited_control_amulets_from=Field::Missing;
++        let id=potion(&mut legacy, MAGICK);
++        let target=legacy.next_id;
++        legacy.next_id+=1.;
++        let mut item=make_amulet(Effect::Lightning,target).unwrap();
++        item.amulet_state.as_mut().unwrap().energy=3.;
++        legacy.inventory.push(item);
++        assert!(crate::engine::dispatch(&mut legacy,&Command::DrinkMagick{id,amulet:target}).unwrap().used_item);
++        let upgraded=legacy.inventory.iter().find(|i|i.id==target).unwrap();
++        assert_eq!(upgraded.amulet_tier.value_or(1.),2.);
++        assert_eq!(upgraded.amulet_state.as_ref().unwrap().energy,3.);
++    }
++
+     #[test]
+     fn loot_redesign_seed_record_regenerates_scheduled_loot() {
+         let r = crate::startup::create_avatar_run("0-5-11:loot-redesign-seed-record").unwrap();
+diff --git a/crates/corpse-desktop/src/loot_choice_ui.rs b/crates/corpse-desktop/src/loot_choice_ui.rs
+index 406e795..4d46ce0 100644
+--- a/crates/corpse-desktop/src/loot_choice_ui.rs
++++ b/crates/corpse-desktop/src/loot_choice_ui.rs
+@@ -31,7 +31,9 @@ impl Dialog {
+                     command:Command::DrinkPower{id,stat:key.into()},label:label.into(),value:format!("+{amount}"),
+                 }).collect::<Vec<_>>())
+         }else{
+-            ("Potion of Magick","Choose an amulet to raise by one tier.",
++            ("Potion of Magick",if corpse_core::revision52_amulet_tiers::alternating(run) {
++                    "Choose an amulet to upgrade and fully recharge."
++                } else {"Choose an amulet to raise by one tier."},
+                 run.inventory.iter().filter(|i|loot_redesign::amulet_upgradeable(run,i)).map(|i|{
+                     let name=pack::ground_name(run,i);
+                     let cap=corpse_core::revision50_amulet_effects::item_spec_for_run(run,i)
+diff --git a/docs/complexity-ledger.md b/docs/complexity-ledger.md
+index 6e37402..be066ae 100644
+--- a/docs/complexity-ledger.md
++++ b/docs/complexity-ledger.md
+@@ -3008,7 +3008,9 @@ visibility use the admitted doors; late landmarks can only invalidate a door.
+ At visible rank +N, there are N paid upgrades and floor(N/2) even upgrades.
+ Combat profiles, displayed descriptions, and reserve caps compute the total
+ with constant-size arithmetic; they do not scan tiers or change existing
+-reserve charge. A Wall cast adds floor(N/2) to base length 3 and floor(N/4)
++reserve charge by themselves. A successful Magick potion fills only the
++selected amulet to its upgraded cap in O(I) inventory lookup time and O(1)
++additional space, preserving its cooldown. A Wall cast adds floor(N/2) to base length 3 and floor(N/4)
+ to base width 1. Wall placement enumerates at most L×W cells before the
+ existing bounds, terrain, fixture and actor rules admit each candidate;
+ the tier cap bounds this rectangle to 52×25. No new gameplay RNG or

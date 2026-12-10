@@ -1,0 +1,36 @@
+name: Verify Magick potion fully refills the upgraded amulet
+on:
+  push:
+    branches: [qa/r52-magick-recharge-20261210]
+permissions:
+  contents: read
+env:
+  RUST_MIN_STACK: "33554432"
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: "00ad8f03de1de3965d07fc47dde888fa8e613b1d"
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: review
+          persist-credentials: false
+      - name: Verify exact changes
+        working-directory: source
+        run: |
+          git apply --index ../review/verification/magick-recharge.patch
+          git diff --cached --check
+          test "$(git write-tree)" = "ea40b0e0cce64ce6729a02379a5a499c110fd131"
+      - run: cargo test --locked -p corpse-core --lib loot_redesign_magick
+        working-directory: source
+      - run: cargo test --locked -p corpse-core --lib alternating_magick
+        working-directory: source
+      - run: sudo apt-get install -y libsdl2-dev || (sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev)
+      - run: cargo test --locked -p corpse-desktop --bin corpse-desktop loot_choice_ui
+        working-directory: source
