@@ -24,7 +24,7 @@ pub(crate) fn item_row(r: &Run, item: &corpse_core::Item, depth: Option<u32>) ->
         } else { item.equipped.as_ref().map_or("carry".into(),Clone::clone) }
     });
     let reserve=if r.simulation_revision.value_or(29.)==52. {
-        corpse_core::revision50_amulet_effects::item_spec_for_revision(item,r.simulation_revision.value_or(29.)).map(|spec|
+        corpse_core::revision50_amulet_effects::item_spec_for_run(r,item).map(|spec|
             format!(" · {}/{} energy",item.amulet_state.as_ref().map_or(spec.capacity,|s|s.energy.min(spec.capacity)),spec.capacity)).unwrap_or_default()
     } else {String::new()};
     format!("{}{}{reserve} · {source}",corpse_core::revision50_item_knowledge::display_name(r,item),

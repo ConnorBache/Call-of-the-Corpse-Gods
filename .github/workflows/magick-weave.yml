@@ -1,4 +1,4 @@
-name: Verify Magick tiers and raised Timeweave markers
+name: Verify Magick tiers and occupied Timeweave glyphs
 on:
   push:
     branches: [qa/r52-magick-weave-integrated-20261210]
@@ -14,27 +14,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: "8b2493d0d04a05c4f0a82b28ed8dc559a4421938"
-          path: source
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          path: review
           persist-credentials: false
       - name: Verify exact source tree
-        working-directory: source
         run: |
-          git apply --index ../review/verification/magick-weave.patch
-          git diff --cached --check
-          test "$(git write-tree)" = "33e59c15f396d45059cf96ef54ee047949c976e0"
-      - name: Real Magick casts, reserves, and save compatibility
-        working-directory: source
+          git rm --cached .github/workflows/magick-weave.yml
+          test "$(git write-tree)" = "c46602f7825f76e427dc9800722dd8ee5fe20757"
+      - name: Verify native Magick curves, casts, and reserve persistence
         run: |
           cargo test --locked -p corpse-core --lib alternating_magick
-          cargo test --locked -p corpse-core --lib amulet
       - run: sudo apt-get install -y libsdl2-dev || (sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev)
-      - name: Compile desktop amulet HUD and run its native regressions
-        working-directory: source
+        if: success() || failure()
+      - name: Native desktop Weave and amulet HUD regressions
+        if: success() || failure()
         run: |
-          cargo test --locked -p corpse-desktop --bin corpse-desktop amulet
           cargo test --locked -p corpse-desktop --bin corpse-desktop timeweave
+          cargo test --locked -p corpse-desktop --bin corpse-desktop amulet
+      - name: Existing native amulet regressions
+        if: success() || failure()
+        run: cargo test --locked -p corpse-core --lib amulet

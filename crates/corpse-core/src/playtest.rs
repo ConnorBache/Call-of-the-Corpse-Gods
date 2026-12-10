@@ -142,7 +142,7 @@ fn select_loadout(r: &mut Run) -> Result<(), String> {
     let before = revision50.then(|| crate::equipment::capture_before(r));
     for (item, _) in &selected {
         let mut acquired = item.clone();
-        if revision50 { crate::revision50_ability_energy::acquire_item_for_revision(&mut r.player, &mut acquired, r.simulation_revision.value_or(29.))?; }
+        if revision50 { let modern=crate::revision52_amulet_tiers::alternating(r); crate::revision50_ability_energy::acquire_item_with_policy(&mut r.player, &mut acquired, r.simulation_revision.value_or(29.), modern)?; }
         crate::inventory::store_new_item(r, acquired);
     }
     if let Some(before) = before {

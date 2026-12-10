@@ -164,7 +164,9 @@ fn clone_anchor_state(run:&Run)->Run {
         clay_displace_from: Default::default(),
         clay_half_damage_from: Default::default(),
         ally_chronicle_from: Default::default(),
-        unlimited_control_amulets_from: Default::default(),
+        // The detached snapshot has no ledger. Keep only the active rule
+        // so captured amulet reserves/statuses validate in that snapshot.
+        unlimited_control_amulets_from: if crate::revision52_amulet_tiers::alternating(run) {0usize.into()} else {Default::default()},
             future_floor: None,
             metrics: run.metrics.clone(),
             dev: run.dev.clone(),

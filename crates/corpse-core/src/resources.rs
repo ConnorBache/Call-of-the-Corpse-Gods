@@ -58,7 +58,7 @@ fn meters(r: &Run, a: &Actor, include_reserves: bool) -> IndexMap<String, Resour
             }
         }
         for item in &r.inventory {
-            if let Some(spec) = crate::revision50_amulet_effects::item_spec_for_revision(item, 52.) {
+            if let Some(spec) = crate::revision50_amulet_effects::item_spec_for_run(r,item) {
                 let energy = item.amulet_state.as_ref().map_or(spec.capacity, |s| s.energy.min(spec.capacity));
                 m.insert(amulet_key(item.id), meter(energy, spec.capacity));
             }

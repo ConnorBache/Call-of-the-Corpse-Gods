@@ -20,39 +20,43 @@ pub fn normalize_actor_reserves(actor: &mut Actor, revision: f64) {
     }
 }
 pub fn normalize_item(item: &mut Item, revision: f64) {
-    if revision >= 52. && crate::revision50_amulets::valid_item_state(item, revision) {
-        if let Some(state) = item.amulet_state.as_mut() { state.energy = state.energy.min(CAPACITY); }
+    normalize_item_with_policy(item,revision,false)
+}
+pub(crate) fn normalize_item_with_policy(item: &mut Item,revision:f64,modern:bool) {
+    if revision >= 52. && crate::revision50_amulets::valid_item_state_with_policy(item,revision,modern) {
+        let cap=crate::revision52_amulet_tiers::reserve_capacity(item,revision,modern);
+        if let Some(state) = item.amulet_state.as_mut() {state.energy=state.energy.min(cap);}
     }
 }
-fn check_item(item: &Item) -> Result<(), String> {
-    crate::revision50_amulets::valid_item_state(item, 52.).then_some(())
+fn check_item(item: &Item,modern:bool) -> Result<(), String> {
+    crate::revision50_amulets::valid_item_state_with_policy(item,52.,modern).then_some(())
         .ok_or_else(|| "Invalid amulet reserve at R52 normalization".into())
 }
-fn check_actor(actor: &Actor) -> Result<(), String> {
+fn check_actor(actor: &Actor,modern:bool) -> Result<(), String> {
     abilities::validate_reserves(actor).map_err(|e| format!("Invalid ability reserve at R52 normalization: {e:?}"))?;
-    for item in actor.copied_inventory.as_ref().into_iter().flatten() { check_item(item)?; }
+    for item in actor.copied_inventory.as_ref().into_iter().flatten() { check_item(item,modern)?; }
     if let Some(state) = actor.monster_state.as_ref() {
-        for item in state.carried_items.as_ref().into_iter().flatten() { check_item(item)?; }
-        if let Some(pilot) = state.pilot.as_ref() { check_actor(pilot)?; }
+        for item in state.carried_items.as_ref().into_iter().flatten() { check_item(item,modern)?; }
+        if let Some(pilot) = state.pilot.as_ref() { check_actor(pilot,modern)?; }
     }
     Ok(())
 }
-fn item_needs_normalize(item: &Item) -> bool {
-    item.amulet_state.as_ref().is_some_and(|s| s.energy > CAPACITY)
+fn item_needs_normalize(item: &Item,modern:bool) -> bool {
+    item.amulet_state.as_ref().is_some_and(|s| s.energy > crate::revision52_amulet_tiers::reserve_capacity(item,52.,modern))
 }
-fn actor_needs_normalize(actor: &Actor) -> bool {
+fn actor_needs_normalize(actor: &Actor,modern:bool) -> bool {
     actor.ability_reserves.as_ref().is_some_and(|m| m.values().any(|s| s.capacity > CAPACITY))
-        || actor.copied_inventory.as_ref().is_some_and(|v| v.iter().any(item_needs_normalize))
+        || actor.copied_inventory.as_ref().is_some_and(|v| v.iter().any(|i|item_needs_normalize(i,modern)))
         || actor.monster_state.as_ref().is_some_and(|s|
-            s.carried_items.as_ref().is_some_and(|v| v.iter().any(item_needs_normalize))
-            || s.pilot.as_ref().is_some_and(|p| actor_needs_normalize(p)))
+            s.carried_items.as_ref().is_some_and(|v| v.iter().any(|i|item_needs_normalize(i,modern)))
+            || s.pilot.as_ref().is_some_and(|p| actor_needs_normalize(p,modern)))
 }
-fn normalize_actor(actor: &mut Actor) {
+fn normalize_actor(actor: &mut Actor,modern:bool) {
     normalize_actor_reserves(actor, 52.);
-    for item in actor.copied_inventory.as_mut().into_iter().flatten() { normalize_item(item, 52.); }
+    for item in actor.copied_inventory.as_mut().into_iter().flatten() { normalize_item_with_policy(item,52.,modern); }
     if let Some(state) = actor.monster_state.as_mut() {
-        for item in state.carried_items.as_mut().into_iter().flatten() { normalize_item(item, 52.); }
-        if let Some(pilot) = state.pilot.as_mut() { normalize_actor(pilot); }
+        for item in state.carried_items.as_mut().into_iter().flatten() { normalize_item_with_policy(item,52.,modern); }
+        if let Some(pilot) = state.pilot.as_mut() { normalize_actor(pilot,modern); }
     }
 }
 /// Boundary-only O(A+B+I+K+P) scan, A actors (including pilots), B reserve entries,
@@ -63,20 +67,21 @@ fn normalize_actor(actor: &mut Actor) {
 /// Future anchors stay immutable and normalize when restored, not recursively.
 pub fn normalize_run(run: &mut Run) -> Result<(), String> {
     if run.simulation_revision.value_or(29.) < 52. { return Ok(()); }
-    check_actor(&run.player)?;
-    for actors in run.actors.values() { for actor in actors.iter() { check_actor(actor)?; } }
-    for item in &run.inventory { check_item(item)?; }
-    for items in run.ground.values() { for item in items.iter() { check_item(&item.item)?; } }
+    let modern=crate::revision52_amulet_tiers::alternating(run);
+    check_actor(&run.player,modern)?;
+    for actors in run.actors.values() { for actor in actors.iter() { check_actor(actor,modern)?; } }
+    for item in &run.inventory { check_item(item,modern)?; }
+    for items in run.ground.values() { for item in items.iter() { check_item(&item.item,modern)?; } }
     for items in run.remembered_items.as_ref().into_iter().flat_map(|m| m.values()) {
-        for item in items { check_item(&item.item)?; }
+        for item in items { check_item(&item.item,modern)?; }
     }
     for items in run.detected_items.as_ref().into_iter().flat_map(|m| m.values()) {
-        for item in items { check_item(&item.item)?; }
+        for item in items { check_item(&item.item,modern)?; }
     }
     if let Some(profile) = run.playtest.as_ref() {
-        for item in &profile.candidates { check_item(item)?; }
+        for item in &profile.candidates { check_item(item,modern)?; }
         if let Some(debug) = &profile.debug {
-            for reward in debug.pending.iter().chain(&debug.stash) { check_item(&reward.item)?; }
+            for reward in debug.pending.iter().chain(&debug.stash) { check_item(&reward.item,modern)?; }
         }
     }
     // Older/debug checkpoints could own Future without its bookkeeping reserve.
@@ -87,28 +92,28 @@ pub fn normalize_run(run: &mut Run) -> Result<(), String> {
         abilities::initialize_reserve(&mut run.player, abilities::FUTURE_ID, CAPACITY, 0.)
             .map_err(|e| format!("Invalid Future reserve migration: {e:?}"))?;
     }
-    normalize_actor(&mut run.player);
+    normalize_actor(&mut run.player,modern);
     for actors in run.actors.values_mut() {
-        if actors.iter().any(actor_needs_normalize) {
-            for actor in crate::mutation_journal::make_mut(actors) { normalize_actor(actor); }
+        if actors.iter().any(|a|actor_needs_normalize(a,modern)) {
+            for actor in crate::mutation_journal::make_mut(actors) { normalize_actor(actor,modern); }
         }
     }
-    for item in &mut run.inventory { normalize_item(item, 52.); }
+    for item in &mut run.inventory { normalize_item_with_policy(item,52.,modern); }
     for items in run.ground.values_mut() {
-        if items.iter().any(|item| item_needs_normalize(&item.item)) {
-            for item in crate::mutation_journal::make_mut(items) { normalize_item(&mut item.item, 52.); }
+        if items.iter().any(|item| item_needs_normalize(&item.item,modern)) {
+            for item in crate::mutation_journal::make_mut(items) { normalize_item_with_policy(&mut item.item,52.,modern); }
         }
     }
     for items in run.remembered_items.as_mut().into_iter().flat_map(|m| m.values_mut()) {
-        for item in items { normalize_item(&mut item.item, 52.); }
+        for item in items { normalize_item_with_policy(&mut item.item,52.,modern); }
     }
     for items in run.detected_items.as_mut().into_iter().flat_map(|m| m.values_mut()) {
-        for item in items { normalize_item(&mut item.item, 52.); }
+        for item in items { normalize_item_with_policy(&mut item.item,52.,modern); }
     }
     if let Some(profile) = run.playtest.as_mut() {
-        for item in &mut profile.candidates { normalize_item(item, 52.); }
+        for item in &mut profile.candidates { normalize_item_with_policy(item,52.,modern); }
         if let Some(debug) = &mut profile.debug {
-            for reward in debug.pending.iter_mut().chain(&mut debug.stash) { normalize_item(&mut reward.item, 52.); }
+            for reward in debug.pending.iter_mut().chain(&mut debug.stash) { normalize_item_with_policy(&mut reward.item,52.,modern); }
         }
     }
     crate::borge::repair_hostile_occupancy(run)?;

@@ -25,6 +25,79 @@ mod scene_qa {
         let w=f.width();for y in 14..=17 {for x in 12..=17 {assert_eq!(f.tiles[y*w+x],"floor");}}
         r
     }
+
+    #[test]
+    fn occupied_timeweave_raises_arrow_and_matches_both_retained_painters() {
+        use crate::render::{Painter, RetainedGame, tile_damage::TilePlanner};
+        let mut e=Engine::new(controlled_room()).unwrap();
+        for _ in 0..4 {
+            assert!(e.dispatch(&Command::Move{dx:1.,dy:0.}).unwrap().took_turn);
+        }
+        let bare=e.run.clone();
+        let mut occupied=bare.clone();
+        let depth=occupied.depth;
+        let ground=corpse_core::GroundItem{x:12.,y:14.,item:corpse_core::Item{
+            id:999.,kind:"potion".into(),name:"Potion".into(),..Default::default()
+        },..Default::default()};
+        occupied.ground.insert(depth.to_string(),Arc::new(vec![ground]));
+        let mut dead=occupied.player.clone();
+        dead.id=1000.;dead.x=13.;dead.y=14.;dead.hp=0.;dead.dead=true.into();
+        dead.name="Giant Rat".into();dead.glyph="r".into();
+        let mut alive=dead.clone();
+        alive.id=1001.;alive.x=14.;alive.hp=12.;alive.dead=false.into();
+        occupied.actors_at_mut(depth).extend([dead,alive]);
+
+        let raised=crate::observe::observe(&occupied);
+        for x in 12..=15 {
+            let arrow=raised.cells.iter().take(raised.terrain_count).find(|c|c.x==x&&c.y==14).unwrap();
+            assert_eq!(arrow.timeweave,Some((1,0)));
+            assert_eq!(arrow.timeweave_superscript,x!=15,"tile {x}");
+        }
+        let at=|x| raised.cells.iter().skip(raised.terrain_count).find(|c|c.x==x&&c.y==14).unwrap();
+        assert_eq!(at(12).ground_item_id,Some(999f64.to_bits()));
+        assert!(at(13).corpse);
+        assert_eq!(at(14).actor_id,Some(1001.));
+
+        let (mut retained_p,mut tile,mut full)=(Painter::new(),Painter::new(),Painter::new());
+        full.game_at(&raised,"",false,0.);
+        let rendered=full.pixels.clone();
+        let mut no_arrow=raised.clone();
+        for c in &mut no_arrow.cells {c.timeweave=None;}
+        full.game_at(&no_arrow,"",false,0.);
+        let (cw,ch,ox,oy)=full.map_layout(raised.width,raised.height);
+        for x in 12..=14 {
+            let rect=full.logical_damage_rect(ox+x*cw,oy+14*ch,cw,ch).unwrap();
+            let corner=full.logical_damage_rect(ox+x*cw+1,oy+14*ch+1,(cw.min(ch)+1)/2,(cw.min(ch)+1)/2).unwrap();
+            let mut changed=0;
+            for py in rect.y as usize..rect.bottom() as usize {
+                for px in rect.x as usize..rect.right() as usize {
+                    let i=4*(py*full.width+px);
+                    if full.pixels[i..i+4]!=rendered[i..i+4] {
+                        assert!(corner.contains(px,py),"arrow overwrote main glyph zone on tile {x}");
+                        changed+=1;
+                    }
+                }
+            }
+            assert!(changed>0,"the occupied tile still needs a visibly raised arrow");
+        }
+        let mut retained=RetainedGame::default();
+        let mut plan=TilePlanner::default();
+        let mut old=crate::observe::observe(&bare);
+        retained.update(&mut retained_p,&old,"",0.,true,true).unwrap();
+        plan.replace_view(None,&old,&tile);plan.finish_damage(&mut tile);plan.paint_base(&mut tile,&old,"",0.);
+        tile.tile_clip_enabled=false;plan.clear_frame();
+        for view in [raised,crate::observe::observe(&bare)] {
+            full.game_at(&view,"",false,0.);
+            retained.update(&mut retained_p,&view,"",0.,true,false).unwrap();
+            assert!(retained_p.pixels==full.pixels,"rect-retained repaint did not match native full raster");
+            plan.replace_view(Some(&old),&view,&tile);plan.finish_damage(&mut tile);plan.paint_base(&mut tile,&view,"",0.);
+            tile.tile_clip_enabled=false;
+            assert!(tile.pixels==full.pixels,"tile-retained repaint did not match native full raster");
+            plan.clear_frame();
+            old=view;
+        }
+    }
+
     /// O(native output pixels), actual game paint including unchanged HUD/layout.
     fn screenshot(e:&Engine, destination:&Path, scale:f64)->usize {
         let view=crate::observe::observe(&e.run);
