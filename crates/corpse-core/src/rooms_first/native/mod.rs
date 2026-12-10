@@ -57,8 +57,10 @@ pub(super) fn generate(seed:&str,depth:u32,history:Option<&History>,extras:&[Val
         }
         let horde=json!({"points":plan.points,"blessings":plan.blessings,"count":plan.count,
             "tier_match":plan.tier_match,"lair_match":plan.lair_match});
-        return wire::express(&pre,attempt,extras,mobs,horde,hordes::species_blessings)
+        let result=wire::express(&pre,attempt,extras,mobs,horde,hordes::species_blessings)
             .ok_or_else(||format!("Invalid loot or objective for native floor {depth}"));
+        if let Ok(v)=&result { if std::env::var_os("CORPSE_TERRAIN_CENSUS").is_some() { wire::survey(seed,&pre,v); } }
+        return result;
     }
     failures.sort_unstable();
     failures.dedup();
