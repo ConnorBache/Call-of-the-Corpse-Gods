@@ -1,0 +1,21 @@
+name: Verify linked Inventor Mech
+on:
+  push:
+    branches: [qa/r52-inventor-linked-mech]
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      RUST_MIN_STACK: '16777216'
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        persist-credentials: false
+    - run: cargo test --locked -p corpse-core --lib linked_mechs -- --nocapture
+    - run: cargo test --locked -p corpse-core --lib rooms_population::tests
+    - run: cargo test --locked -p corpse-core --lib monster_inventor::
+    - run: cargo run --locked -p corpse-core --example rooms_first_release_check -- 62 --full-depth
