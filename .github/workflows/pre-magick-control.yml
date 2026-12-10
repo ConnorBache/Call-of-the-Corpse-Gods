@@ -1,0 +1,19 @@
+name: Measure unchanged pre-Magick amulet regressions
+on:
+  push:
+    branches: [qa/r52-pre-magick-regression-control-20261210]
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04
+    env:
+      RUST_MIN_STACK: "33554432"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          cargo test --locked -p corpse-core --lib amulet
