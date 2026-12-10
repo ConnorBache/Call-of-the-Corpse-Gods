@@ -11,7 +11,7 @@
   "grisha-black-pit": "When active, the ground you walk on turns into chasm when you walk off. It begins to regenerate when this ability is deactivated. This costs 5 energy per turn.",
   "isheilah-missed-me": "Damage that would reduce you below 1 HP uses your energy instead, at 4 energy per HP.",
   "kative-bottomless-pack": "Increase your amulet carrying capacity by 2 and your potion carrying capacity by 5. When you use a potion, you can use it again at half efficacy.",
-  "kative-clay-army": "When activated, spend 20 energy and move one tile. Where you were standing becomes a Clay Soldier which will attack anyone who is adjacent to it at the end of a turn.",
+  "kative-clay-army": "When activated, spend 20 energy and move one tile. Where you were standing becomes a Clay Soldier which will attack anyone who is adjacent to it at the end of a turn with your damage and accuracy.",
   "kative-cogworks": "This ability can be toggled to mode one, two or three, or activated.\n\nMode 1: When activated, create a 3x3 pit in an area not occupied by any creatures. Costs 20 energy.\n\nMode 2: When activated, create a 5x1 wall with 200 HP, oriented perpendicular to the direction thrown. Costs 20 energy.\n\nMode 3: Select a terrain modification you have made and remove it. Costs 0 energy.",
   "kative-mini-me": "Activate for 30 energy to create a copy with your current stats, but no abilities. This version of you is an ally. Deactivating kills this creature.",
   "kative-tinker": "Spend 100 energy to bless a ring or amulet with a random ability from a random god you do not embody.",

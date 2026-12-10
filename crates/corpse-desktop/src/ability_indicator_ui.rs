@@ -504,6 +504,7 @@ mod current_dr_review {
         assert_eq!(view.abilities[hard].indicator,Some(CustomIndicator::HardenedBloodDr(5)));
         assert_eq!(ability_ui::observe_detail(&r,NEVER).description,NEVER_SURRENDER_DR);
         assert_eq!(ability_ui::observe_detail(&r,"lichor-bleed-them").description,BLEED_THEM_COPY);
+        assert_eq!(ability_ui::observe_detail(&r,"kative-clay-army").description,"When activated, spend 20 energy and move one tile. Where you were standing becomes a Clay Soldier which will attack anyone who is adjacent to it at the end of a turn with your damage and accuracy.");
         for (w,h) in [(1920,1080),(1280,800),(960,1200)] {
             let mut p=Painter::new();
             p.try_resize(w,h).unwrap();
