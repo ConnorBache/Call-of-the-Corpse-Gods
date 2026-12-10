@@ -1,0 +1,25 @@
+name: Verify Clay Army ground displacement
+on:
+  push:
+    branches: [qa/r52-clay-contents]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    env:
+      SDL_VIDEODRIVER: dummy
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      RUST_MIN_STACK: '16777216'
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        persist-credentials: false
+    - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libsdl2-dev
+    - name: Check displacement, save/replay, and Clay Army regressions
+      run: |
+        cargo test --locked -p corpse-core --lib revision50_terrain:: -- --nocapture
+        cargo test --locked -p corpse-core --lib replay_policy_tests
+        cargo test --locked -p corpse-desktop --bin corpse-desktop current_dr_review
