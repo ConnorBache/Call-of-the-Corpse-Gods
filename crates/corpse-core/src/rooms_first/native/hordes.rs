@@ -300,11 +300,12 @@ pub(super) fn outpost_member_allowed(depth:u32,species:&str)->bool{
         && p.points<=maximum+EPS && p.points<=b.hi+EPS && p.blessings as usize<=b.bless_hi)
 }
 
-/// Covens follow the Witch's ordinary habitat and threat admission.
-pub(super) fn coven_allowed(depth:u32, biome:usize)->bool {
-    if depth>=40 || !super::biomes::active_at(depth,biome) {return false;}
+/// Covens follow the Witch's habitat. New runs use an explicit floor 10
+/// debut; retain the original solo threat gate for recorded legacy runs.
+pub(super) fn coven_allowed(depth:u32, biome:usize, from:u32)->bool {
+    if depth<from || depth>=40 || !super::biomes::active_at(depth,biome) {return false;}
     let bit=biome_bit(BIOMES[biome]);
-    outpost_member_allowed(depth,crate::outpost::WITCH)
+    (from == 10 || outpost_member_allowed(depth,crate::outpost::WITCH))
         && deck().packs.iter().any(|p|p.id=="solo:witch" && p.biomes&bit!=0)
 }
 
@@ -837,13 +838,17 @@ mod tests {
 
     #[test]
     fn witch_coven_follows_witch_only_not_the_summon_depth_ceiling() {
-        assert!((1..20).all(|depth|!coven_allowed(depth,0)));
-        assert!(coven_allowed(20,0));
-        assert!(coven_allowed(20,12));
+        assert!((1..10).all(|depth|!coven_allowed(depth,0,10)));
+        assert!(coven_allowed(10,0,10));
+        assert!(coven_allowed(10,1,10)); // Cave is still active.
+        assert!(!coven_allowed(15,1,10)); // Cave has stopped generating.
+        assert!((1..20).all(|depth|!coven_allowed(depth,0,20)));
+        assert!(coven_allowed(20,0,20));
+        assert!(coven_allowed(20,12,20));
         assert!(!outpost_member_allowed(20,crate::witch::SUMMONS[0]));
-        assert!(!coven_allowed(21,0)); // Dungeon's authored odds did not change.
-        assert!((1..40).all(|depth|!coven_allowed(depth,9))); // Icy Tundra excludes Witches.
-        assert!(!coven_allowed(40,13)); // Scripted Dragon finale.
+        assert!(!coven_allowed(21,0,20)); // Dungeon's authored odds did not change.
+        assert!((1..40).all(|depth|!coven_allowed(depth,9,20))); // Icy Tundra excludes Witches.
+        assert!(!coven_allowed(40,13,20)); // Scripted Dragon finale.
     }
 
     #[test]

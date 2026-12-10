@@ -29,10 +29,21 @@ pub(super) fn stat_ring_tier(depth: u32, rng: &mut Random) -> u32 {
     unreachable!("sixteen-way roll always matches a tier")
 }
 
-pub(super) fn deck(seed: &str, depth: u32) -> Vec<String> {
+// Replay the block's 1d3, then (only on a miss) 1d2 from a separate
+// seed. No dependency on which floors were generated or previously visited.
+fn magick_on(seed: &str, depth: u32) -> bool {
+    let block = (depth - 1) / 3;
+    let mut rng = Random::from_str(&format!("{seed}:{block}:magick-potion"));
+    let chosen = if rng.below(3) == 0 { 0 } else if rng.below(2) == 0 { 1 } else { 2 };
+    depth == block * 3 + 1 + chosen
+}
+
+pub(super) fn deck(seed: &str, depth: u32, loot_pacing: bool) -> Vec<String> {
     let mut rng = Random::from_str(&format!("{seed}:{depth}:loot-deck"));
     let mut items = vec!["Potion of Power".to_string(); 1 + rng.below(2)];
-    items.extend(std::iter::repeat_n("Potion of Magick".to_string(), 1 + rng.below(2)));
+    let legacy_count = 1 + rng.below(2); // Keep the other loot rolls stable.
+    let count = if loot_pacing { usize::from(magick_on(seed, depth)) } else { legacy_count };
+    items.extend(std::iter::repeat_n("Potion of Magick".to_string(), count));
     if depth <= 10 { items.push(format!("{} Amulet", AMULETS[rng.below(AMULETS.len())])); }
     let band = (depth - 1) / 5;
     let mut ring_rng = Random::from_str(&format!("{seed}:{band}:guaranteed-stat-ring"));
@@ -212,7 +223,7 @@ mod tests {
             for i in w.halls { cells[i].hallway=true; }
             for (i,room) in w.cool { cells[i].cool_room=Some(room); }
             let graph=Graph::new(&cells,w.up,w.approach);
-            let mut slate=deck(&w.seed,w.depth);
+            let mut slate=deck(&w.seed,w.depth,false);
             slate.extend(["@native:0".to_owned(),"@native:1".to_owned()]);
             let draws=graph.place(&w.seed,slate).unwrap();
             assert_eq!(draws.len(),w.draws.len());
@@ -232,4 +243,30 @@ mod tests {
         assert_eq!(Tile::from_material("deep water"),Tile::Other);
         assert_eq!(Tile::from_material("lava"),Tile::Hazard);
     }
+}
+
+#[test]
+fn magick_pacing_guarantees_one_per_complete_trio() {
+    let mut bins = [0; 3];
+    for n in 0..300 {
+        let seed = format!("magick-pacing-{n}");
+        for start in (1..=37).step_by(3) {
+            let mut total = 0;
+            for depth in (start..=start+2).rev() {
+                let slate = deck(&seed, depth, true);
+                let legacy = deck(&seed, depth, false);
+                let other = |mut rows: Vec<String>| {
+                    rows.retain(|item| item != "Potion of Magick");
+                    rows.sort();
+                    rows
+                };
+                let count = slate.iter().filter(|name| *name == "Potion of Magick").count();
+                assert_eq!(other(slate), other(legacy));
+                total += count;
+                bins[(depth-start) as usize] += count;
+            }
+            assert_eq!(total, 1, "seed {seed} floors {start}–{}", start+2);
+        }
+    }
+    assert!(bins.iter().all(|&n| n > 1170 && n < 1430), "{bins:?}");
 }

@@ -1888,6 +1888,8 @@ pub struct Run {
     pub rooms_first_caged_monsters_birth: Field<bool>,
     #[serde(rename="roomsFirstCovenOutpostsBirth",default,skip_serializing_if="Field::is_missing")]
     pub rooms_first_coven_outposts_birth: Field<bool>,
+    #[serde(rename="roomsFirstLootPacingBirth",default,skip_serializing_if="Field::is_missing")]
+    pub rooms_first_loot_pacing_birth: Field<bool>,
     #[serde(rename = "normalAlliesBirth", default, skip_serializing_if = "Field::is_missing")]
     pub normal_allies_birth: Field<bool>,
     #[serde(rename = "apollyonRouteBirth", default, skip_serializing_if = "Field::is_missing")]
