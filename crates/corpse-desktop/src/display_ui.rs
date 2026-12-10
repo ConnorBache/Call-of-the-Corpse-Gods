@@ -1,6 +1,6 @@
 //! Display-only draft settings. No simulation, renderer profile, SDL, or disk mutation.
 use crate::{
-    appearance_store::{ActionAnimationMode, DisplayMode, Resolution},
+    appearance_store::{ActionAnimationMode, DisplayMode, Resolution, DEFAULT_CONTRAST, MAX_CONTRAST, MIN_CONTRAST},
     render::{Painter, Rgb},
 };
 use sdl2::keyboard::Keycode;
@@ -12,6 +12,7 @@ pub enum Action {
         mode: DisplayMode,
         resolution: Option<Resolution>,
         action_animation_mode: ActionAnimationMode,
+        contrast: u16,
     },
     Back,
 }
@@ -27,22 +28,28 @@ impl Bounds {
         x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h
     }
 }
-const ROWS: [Bounds; 5] = [
+const ROWS: [Bounds; 6] = [
     Bounds {
         x: 272,
-        y: 286,
+        y: 266,
         w: 736,
         h: 68,
     },
     Bounds {
         x: 272,
-        y: 386,
+        y: 342,
         w: 736,
         h: 68,
     },
     Bounds {
         x: 272,
-        y: 486,
+        y: 418,
+        w: 736,
+        h: 52,
+    },
+    Bounds {
+        x: 272,
+        y: 482,
         w: 736,
         h: 52,
     },
@@ -68,6 +75,7 @@ pub struct DisplaySettings {
     resolutions: Vec<Resolution>,
     selected_resolution: usize,
     action_animation_mode: ActionAnimationMode,
+    contrast: u16,
     selected: usize,
     pub notice: String,
 }
@@ -116,6 +124,7 @@ impl DisplaySettings {
             resolutions,
             selected_resolution,
             action_animation_mode: ActionAnimationMode::Normal,
+            contrast: DEFAULT_CONTRAST,
             selected: 0,
             notice: String::new(),
         }
@@ -124,6 +133,11 @@ impl DisplaySettings {
         self.action_animation_mode = mode;
         self
     }
+    pub fn with_contrast(mut self, contrast: u16) -> Self {
+        self.contrast = contrast.clamp(MIN_CONTRAST, MAX_CONTRAST);
+        self
+    }
+    pub fn contrast(&self) -> u16 { self.contrast }
     fn resolution(&self) -> Option<Resolution> {
         if self.mode == DisplayMode::Borderless || self.selected_resolution == 0 {
             None
@@ -152,19 +166,24 @@ impl DisplaySettings {
                     self.action_animation_mode.next().next()
                 };
             }
+            3 => {
+                self.contrast = if forward { (self.contrast + 5).min(MAX_CONTRAST) }
+                    else { (self.contrast - 5).max(MIN_CONTRAST) };
+            }
             _ => {}
         }
     }
     fn activate(&mut self) -> Action {
         match self.selected {
-            0 | 1 | 2 => {
+            0..=3 => {
                 self.adjust(true);
                 Action::None
             }
-            3 => Action::Apply {
+            4 => Action::Apply {
                 mode: self.mode,
                 resolution: self.resolution(),
                 action_animation_mode: self.action_animation_mode,
+                contrast: self.contrast,
             },
             _ => Action::Back,
         }
@@ -184,7 +203,7 @@ impl DisplaySettings {
     pub fn click(&mut self, x: i32, y: i32) -> Action {
         if let Some(index) = ROWS.iter().position(|r| r.contains(x, y)) {
             self.selected = index;
-            if index < 3 {
+            if index < 4 {
                 self.adjust(x >= 560);
                 Action::None
             } else {
@@ -218,16 +237,16 @@ impl DisplaySettings {
                 if selected { [39, 30, 24] } else { [22, 18, 18] },
             );
         }
-        p.text("DISPLAY MODE", 296, 300, 13, ASH);
+        p.text("DISPLAY MODE", 296, 280, 13, ASH);
         let mode = match self.mode {
             DisplayMode::Windowed => "Windowed",
             DisplayMode::Borderless => "Borderless fullscreen",
             DisplayMode::Fullscreen => "Fullscreen",
         };
-        p.text(mode, 565, 307, 22, BONE);
-        p.text("<", 535, 308, 20, GOLD);
-        p.text(">", 969, 308, 20, GOLD);
-        p.text("RESOLUTION", 296, 402, 13, ASH);
+        p.text(mode, 565, 287, 22, BONE);
+        p.text("<", 535, 288, 20, GOLD);
+        p.text(">", 969, 288, 20, GOLD);
+        p.text("RESOLUTION", 296, 358, 13, ASH);
         let label = match self.resolution() {
             Some(resolution) => format!("{} x {}", resolution.width, resolution.height),
             None => "Auto (native pixels)".to_owned(),
@@ -244,13 +263,19 @@ impl DisplaySettings {
             },
         );
         if self.mode != DisplayMode::Borderless {
-            p.text("<", 535, 408, 20, GOLD);
-            p.text(">", 969, 408, 20, GOLD);
+            p.text("<", 535, 364, 20, GOLD);
+            p.text(">", 969, 364, 20, GOLD);
         }
-        p.text("ACTION ANIMATIONS", 296, 504, 13, ASH);
-        p.text(self.action_animation_mode.label(), 565, 500, 22, BONE);
-        p.text("<", 535, 501, 20, GOLD);
-        p.text(">", 969, 501, 20, GOLD);
+        p.text("ACTION ANIMATIONS", 296, 436, 13, ASH);
+        p.text(self.action_animation_mode.label(), 565, 432, 22, BONE);
+        p.text("<", 535, 433, 20, GOLD);
+        p.text(">", 969, 433, 20, GOLD);
+        p.text("CONTRAST", 296, 500, 13, ASH);
+        let contrast_label = if self.contrast == DEFAULT_CONTRAST { "100% (Default)".into() }
+            else { format!("{}%", self.contrast) };
+        p.text(&contrast_label, 565, 496, 22, BONE);
+        p.text("<", 535, 497, 20, GOLD);
+        p.text(">", 969, 497, 20, GOLD);
         if !self.notice.is_empty() {
             p.text(
                 &crate::render::truncate(&self.notice, 82),
@@ -290,13 +315,13 @@ mod tests {
     #[test]
     fn action_animation_draft_cycles_both_directions_and_cancel_has_no_commit() {
         let mut v = view().with_action_animation_mode(ActionAnimationMode::Reduced);
-        assert_eq!(v.click(900, 510), Action::None);
+        assert_eq!(v.click(900, 445), Action::None);
         assert_eq!(v.action_animation_mode, ActionAnimationMode::Instant);
         v.key(Keycode::Right);
         assert_eq!(v.action_animation_mode, ActionAnimationMode::Normal);
         v.key(Keycode::Left);
         assert_eq!(v.action_animation_mode, ActionAnimationMode::Instant);
-        v.click(300, 510);
+        v.click(300, 445);
         assert_eq!(v.action_animation_mode, ActionAnimationMode::Reduced);
         assert_eq!(v.key(Keycode::Escape), Action::Back);
         let mut reopened = view().with_action_animation_mode(ActionAnimationMode::Normal);
@@ -305,7 +330,8 @@ mod tests {
             Action::Apply {
                 mode: DisplayMode::Windowed,
                 resolution: None,
-                action_animation_mode: ActionAnimationMode::Normal
+                action_animation_mode: ActionAnimationMode::Normal,
+                contrast: DEFAULT_CONTRAST
             }
         );
         assert_eq!(
@@ -313,7 +339,8 @@ mod tests {
             Action::Apply {
                 mode: DisplayMode::Windowed,
                 resolution: None,
-                action_animation_mode: ActionAnimationMode::Reduced
+                action_animation_mode: ActionAnimationMode::Reduced,
+                contrast: DEFAULT_CONTRAST
             }
         );
     }
@@ -363,12 +390,15 @@ mod tests {
         v.key(Keycode::Right);
         assert_eq!(v.action_animation_mode, ActionAnimationMode::Reduced);
         v.key(Keycode::Down);
+        assert_eq!(v.selected, 3);
+        v.key(Keycode::Down);
         assert_eq!(
             v.key(Keycode::Return),
             Action::Apply {
                 mode: DisplayMode::Windowed,
                 resolution: None,
-                action_animation_mode: ActionAnimationMode::Reduced
+                action_animation_mode: ActionAnimationMode::Reduced,
+                contrast: DEFAULT_CONTRAST
             }
         );
     }
@@ -380,10 +410,11 @@ mod tests {
             Action::Apply {
                 mode: DisplayMode::Windowed,
                 resolution: None,
-                action_animation_mode: ActionAnimationMode::Normal
+                action_animation_mode: ActionAnimationMode::Normal,
+                contrast: DEFAULT_CONTRAST
             }
         );
-        v.click(900, 410);
+        v.click(900, 370);
         assert_eq!(
             v.resolution(),
             Some(Resolution {
@@ -398,7 +429,8 @@ mod tests {
             Action::Apply {
                 mode: DisplayMode::Windowed,
                 resolution: None,
-                action_animation_mode: ActionAnimationMode::Normal
+                action_animation_mode: ActionAnimationMode::Normal,
+                contrast: DEFAULT_CONTRAST
             }
         );
     }
@@ -422,7 +454,8 @@ mod tests {
             Action::Apply {
                 mode: DisplayMode::Windowed,
                 resolution: Some(saved),
-                action_animation_mode: ActionAnimationMode::Normal
+                action_animation_mode: ActionAnimationMode::Normal,
+                contrast: DEFAULT_CONTRAST
             }
         );
     }
@@ -434,7 +467,22 @@ mod tests {
         v.key(Keycode::Down);
         v.key(Keycode::Down);
         v.key(Keycode::Down);
+        v.key(Keycode::Down);
         assert_eq!(v.key(Keycode::Return), v.click(800, 580));
+    }
+    #[test]
+    fn contrast_draft_adjusts_and_clamps_with_mouse_or_keyboard() {
+        let mut v = view();
+        assert_eq!(v.click(969, 500), Action::None);
+        assert_eq!(v.contrast(), 105);
+        assert_eq!(v.key(Keycode::Left), Action::None);
+        assert_eq!(v.contrast(), DEFAULT_CONTRAST);
+        for _ in 0..20 { v.key(Keycode::Left); }
+        assert_eq!(v.contrast(), MIN_CONTRAST);
+        for _ in 0..40 { v.key(Keycode::Right); }
+        assert_eq!(v.contrast(), MAX_CONTRAST);
+        assert!(matches!(v.click(800, 580), Action::Apply { contrast: MAX_CONTRAST, .. }));
+        assert_eq!(v.key(Keycode::Escape), Action::Back);
     }
     #[test]
     fn borderless_locks_to_desktop_and_preserves_window_selection() {

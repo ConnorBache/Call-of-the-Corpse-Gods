@@ -76,6 +76,10 @@ impl ActionAnimationMode {
         match self { Self::Normal => "Normal", Self::Reduced => "Reduced", Self::Instant => "Instant" }
     }
 }
+pub const MIN_CONTRAST: u16 = 50;
+pub const DEFAULT_CONTRAST: u16 = 100;
+pub const MAX_CONTRAST: u16 = 150;
+
 /// Requested SDL window size / exclusive display dimensions, independent of UI layout.
 /// A missing stored resolution selects automatic native drawable pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, serde::Deserialize)]
@@ -147,6 +151,7 @@ pub struct Store {
     pub display_mode: DisplayMode,
     pub resolution: Option<Resolution>,
     pub action_animation_mode: ActionAnimationMode,
+    pub contrast: u16,
     pub error: String,
 }
 fn same(a: &Profile, b: &Profile) -> bool {
@@ -277,6 +282,7 @@ impl Store {
             display_mode: DisplayMode::Windowed,
             resolution: None,
             action_animation_mode: ActionAnimationMode::Normal,
+            contrast: DEFAULT_CONTRAST,
             error: String::new(),
         }
     }
@@ -333,6 +339,11 @@ impl Store {
                 None => ActionAnimationMode::Normal,
             }
         } else { ActionAnimationMode::Normal };
+        self.contrast = if envelope {
+            v.get("contrast").and_then(Value::as_u64)
+                .filter(|v| (u64::from(MIN_CONTRAST)..=u64::from(MAX_CONTRAST)).contains(v))
+                .map_or(DEFAULT_CONTRAST, |v| v as u16)
+        } else { DEFAULT_CONTRAST };
         self.action_animation_mode = action_animation_mode;
         self.resolution = resolution;
         self.reduced_motion = reduced;
@@ -642,21 +653,24 @@ impl Store {
         display_mode: DisplayMode,
         resolution: Option<Resolution>,
     ) -> Result<(), String> {
-        self.persist_presentation(next, reduced, display_mode, resolution, self.action_animation_mode)
+        self.persist_presentation(next, reduced, display_mode, resolution, self.action_animation_mode, self.contrast)
     }
     fn persist_presentation(
         &mut self, next: Library, reduced: bool, display_mode: DisplayMode,
-        resolution: Option<Resolution>, action_animation_mode: ActionAnimationMode,
+        resolution: Option<Resolution>, action_animation_mode: ActionAnimationMode, contrast: u16,
     ) -> Result<(), String> {
         if resolution.is_some_and(|value| !value.valid()) {
             return Err("Invalid display resolution".into());
+        }
+        if !(MIN_CONTRAST..=MAX_CONTRAST).contains(&contrast) {
+            return Err("Invalid contrast setting".into());
         }
         let lib = serde_json::to_value(&next).map_err(|e| e.to_string())?;
         if utf16_len(&lib.to_string()) > MAX_JSON_CHARACTERS {
             return Err("Appearance library is full. Export and remove older presets.".into());
         }
         let text =
-            json!({"version":1,"reducedMotion":reduced,"fullscreen":display_mode != DisplayMode::Windowed,"displayMode":display_mode,"resolution":resolution,"actionAnimationMode":action_animation_mode,"library":lib})
+            json!({"version":1,"reducedMotion":reduced,"fullscreen":display_mode != DisplayMode::Windowed,"displayMode":display_mode,"resolution":resolution,"actionAnimationMode":action_animation_mode,"contrast":contrast,"library":lib})
                 .to_string();
         if utf16_len(&text) > MAX_JSON_CHARACTERS {
             return Err("Appearance library is full.".into());
@@ -673,6 +687,7 @@ impl Store {
         self.display_mode = display_mode;
         self.resolution = resolution;
         self.action_animation_mode = action_animation_mode;
+        self.contrast = contrast;
         self.error.clear();
         Ok(())
     }
@@ -689,8 +704,14 @@ impl Store {
         &mut self, mode: DisplayMode, resolution: Option<Resolution>,
         action_animation_mode: ActionAnimationMode,
     ) -> Result<(), String> {
+        self.set_display_settings(mode, resolution, action_animation_mode, self.contrast)
+    }
+    pub fn set_display_settings(
+        &mut self, mode: DisplayMode, resolution: Option<Resolution>,
+        action_animation_mode: ActionAnimationMode, contrast: u16,
+    ) -> Result<(), String> {
         self.persist_presentation(self.library.clone(), self.reduced_motion, mode,
-            resolution, action_animation_mode)
+            resolution, action_animation_mode, contrast)
     }
     pub fn preferences(&mut self, reduced: bool, fullscreen: bool) -> Result<(), String> {
         self.display_preferences(reduced, fullscreen.into())
@@ -827,6 +848,20 @@ mod display_mode_tests {
     }
     fn envelope() -> Value {
         json!({"version":1,"reducedMotion":true,"fullscreen":true,"library":{"version":1,"nextId":1,"defaultPresetId":null,"presets":[]}})
+    }
+    #[test]
+    fn contrast_persists_only_on_success_and_old_files_default_to_neutral() {
+        let path = path("contrast");
+        std::fs::write(&path, envelope().to_string()).unwrap();
+        let mut store = Store::load(&path);
+        assert_eq!(store.contrast, DEFAULT_CONTRAST);
+        store.set_display_settings(DisplayMode::Windowed, None, ActionAnimationMode::Normal, 125).unwrap();
+        store.display_preferences(false, DisplayMode::Borderless).unwrap();
+        assert_eq!(Store::load(&path).contrast, 125);
+        assert!(store.set_display_settings(DisplayMode::Windowed, None, ActionAnimationMode::Normal, 300).is_err());
+        assert_eq!(store.contrast, 125);
+        assert_eq!(Store::load(&path).contrast, 125);
+        std::fs::remove_file(path).unwrap();
     }
     #[test]
     fn action_animation_modes_roundtrip_and_unrelated_preferences_preserve_them() {

@@ -512,6 +512,12 @@ mod current_dr_review {
             p.game_at(&view,"",false,0.);
             let nr=p.game_ability_rect(never);
             let hr=p.game_ability_rect(hard);
+            let meter=crate::game_hud::right_slot(nr);
+            let width=meter.2-crate::game_hud::DR_SHIELD_METER_INSET;
+            let inset=crate::game_hud::DR_SHIELD_VALUE_INSET;
+            for value in ["0/10","8/10","10/10"] {
+                assert_eq!(resource_ui::fit_value(&p,value,inset,width-inset).0,value);
+            }
             for (b,rgb) in [(nr,DR_ACTIVE),(hr,HARDENED_EDGE)]{
                 let logical=p.logical_damage_rect(b.0,b.1,b.2,b.3).unwrap();
                 assert!((logical.y..logical.bottom()).any(|y|(logical.x..logical.right()).any(|x|{
