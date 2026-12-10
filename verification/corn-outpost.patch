@@ -1,0 +1,691 @@
+diff --git a/crates/corpse-core/src/engine.rs b/crates/corpse-core/src/engine.rs
+index c1fea8f11e20aa9ff85b90fb85ed6b09bcf12082..d3b3327c5d5c61fcb6e0b7361eddc4b211c8ee7e 100644
+--- a/crates/corpse-core/src/engine.rs
++++ b/crates/corpse-core/src/engine.rs
+@@ -378,6 +378,7 @@ fn validate_supported_for(r: &Run, pending_falls: &[f64]) -> Result<(), EngineEr
+                     "monsterAllyRest",
+                     crate::outpost::ROOM,
+                     crate::outpost::ENGAGED,
++                    crate::outpost::IMMORTAL_UNTIL,
+                     "bestiaryTraitsInitialized",
+                     "paleTraitsInitialized",
+                     "paleTraitsInitialized",
+@@ -3459,6 +3460,11 @@ fn death_core_with_source(
+     if a.hp > 0.0 || a.dead.value_or(false) {
+         return Ok(());
+     }
++    if crate::outpost::immortal(r,id){
++        r.player.hp=1.;
++        crate::half_here::sync(r);
++        return Ok(());
++    }
+     actor_mut_trusted(r, id)
+         .unwrap()
+         .conditions
+@@ -5078,7 +5084,8 @@ fn apply_hp_loss(r: &mut Run, victim: f64, n: f64, redirect: bool) -> f64 {
+     let loss = if redirect && crate::hanged::protects(r, &body) {
+         crate::hanged::split(pool.hp, pool.energy, n)
+     } else { crate::hanged::Loss { hp: n, energy: 0. } };
+-    let actual = loss.hp.min(pool.hp.max(0.));
++    let hp_loss=if crate::outpost::immortal(r,id){loss.hp.min((pool.hp-1.).max(0.))}else{loss.hp};
++    let actual = hp_loss.min(pool.hp.max(0.));
+     // Packet-based on-hit/Bonded cues remain distinct from actual HP loss.
+     crate::events::record_damage(r, victim, n.min(pool.hp.max(0.)));
+     crate::combat_audit::record(r.tick, id, n, actual);
+@@ -5097,10 +5104,10 @@ fn apply_hp_loss(r: &mut Run, victim: f64, n: f64, redirect: bool) -> f64 {
+     if crate::dreamwalking::physical(r, &body) { crate::water_blood::deposit_damage(r, &body, actual); }
+     if n > 0. { crate::creature_feeding::damage_interrupt(r, victim); }
+     crate::divine_rescues::refresh_if_full(r, id);
+-    actor_mut_trusted(r, id).unwrap().hp -= loss.hp;
++    actor_mut_trusted(r, id).unwrap().hp -= hp_loss;
+     if victim != id {
+         let endpoint = actor_mut_trusted(r, victim).unwrap();
+-        endpoint.hp = pool.hp - loss.hp;
++        endpoint.hp = pool.hp - hp_loss;
+         endpoint.energy = pool.energy - loss.energy;
+     }
+     crate::revision50_combat::masochism_after_hp_loss(r, id, pool.hp);
+diff --git a/crates/corpse-core/src/future_anchor_clone.rs b/crates/corpse-core/src/future_anchor_clone.rs
+index 460141ac51c17fc9220f87a88f0031736f21b10a..3e54cc270b0edff163a262abdb053d236ac95dfc 100644
+--- a/crates/corpse-core/src/future_anchor_clone.rs
++++ b/crates/corpse-core/src/future_anchor_clone.rs
+@@ -119,6 +119,7 @@ fn clone_anchor_state(run:&Run)->Run {
+         rooms_first_shifting_pits_birth: run.rooms_first_shifting_pits_birth.clone(),
+         rooms_first_puddles_birth: run.rooms_first_puddles_birth.clone(),
+         rooms_first_outposts_birth: run.rooms_first_outposts_birth.clone(),
++        rooms_first_corn_outposts_birth: run.rooms_first_corn_outposts_birth.clone(),
+             unspeak_cooldowns_birth: run.unspeak_cooldowns_birth.clone(),
+             encounter_density_birth: run.encounter_density_birth.clone(),
+             apollyon_route_birth: run.apollyon_route_birth.clone(),
+diff --git a/crates/corpse-core/src/model_generated.rs b/crates/corpse-core/src/model_generated.rs
+index d6ccc839d9a7e02de0f2ad0c66dbf378c6dd44bc..95db998947618a259bf3983bfd8cc051534e6960 100644
+--- a/crates/corpse-core/src/model_generated.rs
++++ b/crates/corpse-core/src/model_generated.rs
+@@ -1876,6 +1876,8 @@ pub struct Run {
+     pub rooms_first_puddles_birth: Field<bool>,
+     #[serde(rename = "roomsFirstOutpostsBirth", default, skip_serializing_if = "Field::is_missing")]
+     pub rooms_first_outposts_birth: Field<bool>,
++    #[serde(rename="roomsFirstCornOutpostsBirth",default,skip_serializing_if="Field::is_missing")]
++    pub rooms_first_corn_outposts_birth: Field<bool>,
+     #[serde(rename = "normalAlliesBirth", default, skip_serializing_if = "Field::is_missing")]
+     pub normal_allies_birth: Field<bool>,
+     #[serde(rename = "apollyonRouteBirth", default, skip_serializing_if = "Field::is_missing")]
+diff --git a/crates/corpse-core/src/outpost.rs b/crates/corpse-core/src/outpost.rs
+index 140bd019ba4b08cee50ecf5ad860c45113641e3f..ccdca7b86d222b1df5488571d1aa63fe9aa365bd 100644
+--- a/crates/corpse-core/src/outpost.rs
++++ b/crates/corpse-core/src/outpost.rs
+@@ -4,6 +4,10 @@ use serde::{Deserialize,Serialize};
+ use std::collections::{BTreeSet,VecDeque};
+ 
+ pub const CRYSTAL:&str="energy crystal";
++pub const ELIXIR:&str="temporary immortality";
++pub const ELIXIR_NAME:&str="Elixir of Temporary Immortality";
++pub const ELIXIR_DESCRIPTION:&str="An elixir which stoppers death for 20 turns sloshes inside.";
++pub const IMMORTAL_UNTIL:&str="temporaryImmortalityUntil";
+ pub const DESCRIPTION:&str="Crushing this rare and valuable crystal restores 150 energy.";
+ pub(crate) const ROOM:&str="hemogoblinOutpostRoom";
+ pub(crate) const ENGAGED:&str="hemogoblinOutpostEngaged";
+@@ -11,6 +15,7 @@ pub(crate) const HEMOMANCER:&str="hemogoblin-bloodmancer";
+ pub(crate) const HEART_LIMIT:usize=3;
+ 
+ pub(crate) fn heartless(species:&str, remaining:&mut usize)->bool{
++    if matches!(species,"horn-3"|"horn-5"|"horn-7"){return false;}
+     if species!=HEMOMANCER||*remaining==0{return true;}
+     *remaining-=1;
+     false
+@@ -21,6 +26,22 @@ pub(crate) fn crystal(id:f64)->Item {
+         effect:CRYSTAL.to_owned().into(),identified:true.into(),..Default::default()}
+ }
+ 
++pub(crate) fn elixir(id:f64)->Item {
++    Item{id,name:ELIXIR_NAME.into(),kind:"potion".into(),glyph:"!".into(),effect:ELIXIR.to_owned().into(),
++        identified:true.into(),..Default::default()}
++}
++pub(crate) fn reward(item:&Item)->bool{
++    item.kind=="potion" && item.effect.as_ref().is_some_and(|e|matches!(e.as_str(),CRYSTAL|ELIXIR))
++}
++pub fn immortality_turns(r:&Run,a:&Actor)->f64{
++    (a.id==r.player.id).then(||crate::engine::condition(a,IMMORTAL_UNTIL))
++        .filter(|until|*until>0. && *until>=r.tick)
++        .map_or(0.,|until|(until-r.tick).max(0.)+f64::from(r.resolving_tick.value_or(false) as u8))
++}
++pub(crate) fn immortal(r:&Run,id:f64)->bool{
++    id==r.player.id && r.status=="playing" && immortality_turns(r,&r.player)>0.
++}
++
+ #[derive(Debug,Clone,PartialEq,Serialize,Deserialize)]
+ #[serde(deny_unknown_fields)]
+ pub struct GuardRoom {
+@@ -70,7 +91,7 @@ impl GuardRoom {
+ /// Match the reward before stack merging can change its inventory identity.
+ /// Older development saves used one unlinked crystal inside the same room.
+ pub(crate) fn crystal_taken(r:&mut Run,item:&Item,x:f64,y:f64){
+-    if item.kind!="potion" || !item.effect.as_ref().is_some_and(|e|e==CRYSTAL){return;}
++    if !reward(item){return;}
+     let Some(f)=r.floor()else{return;};
+     let Some(rooms)=f.outpost_rooms.as_ref()else{return;};
+     let at=crate::portals::cell(f,x,y);
+@@ -213,6 +234,32 @@ mod tests {
+         assert_eq!(can_drop,3);
+     }
+ 
++    #[test]
++    fn corn_outpost_elixir_clamps_damage_and_expires_after_twenty_world_turns() {
++        let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
++        r.simulation_revision=52.0.into();
++        r.player.hp=15.;
++        r.player.max_hp=100.;
++        r.inventory.clear();
++        r.inventory.push(elixir(900.));
++        let (id,x,y)=(r.player.id,r.player.x,r.player.y);
++        let first=r.tick;
++        assert_eq!(crate::revision50_item_knowledge::display_name(&r,&r.inventory[0]),ELIXIR_NAME);
++        assert!(crate::revision50_item_knowledge::potion_description_for_run(&r,&r.inventory[0]).ends_with(ELIXIR_DESCRIPTION));
++        assert!(crate::potions::apply(&mut r,0,x,y,false).unwrap());
++        assert_eq!(immortality_turns(&r,&r.player),20.);
++        r.resolving_tick=true.into();
++        for step in 1..=20{
++            r.tick=first+f64::from(step);
++            engine::damage_environment(&mut r,id,1000.,None,"poison",true).unwrap();
++            assert_eq!(r.player.hp,1.);
++            assert_eq!(r.status,"playing");
++        }
++        r.tick+=1.;
++        engine::damage_environment(&mut r,id,1000.,None,"poison",true).unwrap();
++        assert_eq!(r.status,"dead");
++    }
++
+     #[test]
+     fn outpost_crystal_restores_150_and_uses_the_authored_name_and_copy() {
+         let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+diff --git a/crates/corpse-core/src/potions.rs b/crates/corpse-core/src/potions.rs
+index 33ab378ae845f7eb0e1240de6e7714885c026eda..0a54a0adffc79a505d617321df7d75b4f6ca3291 100644
+--- a/crates/corpse-core/src/potions.rs
++++ b/crates/corpse-core/src/potions.rs
+@@ -26,6 +26,7 @@ pub fn supported(effect: &str) -> bool {
+         "healing"
+             | "energy"
+             | crate::outpost::CRYSTAL
++            | crate::outpost::ELIXIR
+             | "Veridian Sap"
+             | "incineration"
+             | "caustic gas"
+@@ -100,6 +101,12 @@ pub fn apply(r: &mut Run, index: usize, x: f64, y: f64, thrown: bool) -> Result<
+                 a.hp = (a.hp + 50.0 * strength).min(a.max_hp);
+             }
+         }
++        crate::outpost::ELIXIR => {
++            if !thrown && target == Some(r.player.id) {
++                let until=r.tick+20.;
++                r.player.conditions.insert(crate::outpost::IMMORTAL_UNTIL.into(),until);
++            }
++        }
+         "energy" | crate::outpost::CRYSTAL => {
+             if let Some(id) = pool {
+                 let gain=if effect == crate::outpost::CRYSTAL {150.} else {50.*strength};
+diff --git a/crates/corpse-core/src/replay.rs b/crates/corpse-core/src/replay.rs
+index 3b606576e9db8e48b8da1c3eb9af4c33fc018183..c9000bfdd8885235c7e3dfcee52cff540ed35cf6 100644
+--- a/crates/corpse-core/src/replay.rs
++++ b/crates/corpse-core/src/replay.rs
+@@ -156,6 +156,8 @@ pub struct ReplayRecord {
+     pub rooms_first_puddles_birth: Field<bool>,
+     #[serde(rename = "roomsFirstOutpostsBirth", default, skip_serializing_if = "Field::is_missing")]
+     pub rooms_first_outposts_birth: Field<bool>,
++    #[serde(rename="roomsFirstCornOutpostsBirth",default,skip_serializing_if="Field::is_missing")]
++    pub rooms_first_corn_outposts_birth: Field<bool>,
+     #[serde(rename = "normalAlliesBirth", default, skip_serializing_if = "Field::is_missing")]
+     pub normal_allies_birth: Field<bool>,
+     #[serde(rename = "apollyonRouteBirth", default, skip_serializing_if = "Field::is_missing")]
+@@ -329,6 +331,7 @@ impl ReplayRecord {
+             rooms_first_shifting_pits_birth: run.rooms_first_shifting_pits_birth.clone(),
+             rooms_first_puddles_birth: run.rooms_first_puddles_birth.clone(),
+         rooms_first_outposts_birth: run.rooms_first_outposts_birth.clone(),
++        rooms_first_corn_outposts_birth: run.rooms_first_corn_outposts_birth.clone(),
+             unspeak_cooldowns_birth: run.unspeak_cooldowns_birth.clone(),
+             encounter_density_birth: run.encounter_density_birth.clone(),
+             apollyon_route_birth: run.apollyon_route_birth.clone(),
+@@ -664,7 +667,10 @@ impl ReplayRecord {
+             && self.rooms_first_everdark_birth == Field::Value(true)) {
+             return Err(StorageError("Invalid Man Eating Plant grove generation policy".into()));
+         }
+-        if !self.rooms_first_outposts_birth.is_missing() && !(self.rooms_first_outposts_birth == crate::Field::Value(true) && self.rooms_first_puddles_birth.value_or(false)) {
++        if !self.rooms_first_corn_outposts_birth.is_missing() && !(self.rooms_first_corn_outposts_birth == crate::Field::Value(true) && self.rooms_first_outposts_birth.value_or(false)) {
++        return Err(StorageError("Invalid Corn outpost generation policy".into()));
++    }
++    if !self.rooms_first_outposts_birth.is_missing() && !(self.rooms_first_outposts_birth == crate::Field::Value(true) && self.rooms_first_puddles_birth.value_or(false)) {
+             return Err(StorageError("Invalid outpost generation policy".into()));
+         }
+         if !self.rooms_first_puddles_birth.is_missing() && !(self.rooms_first_puddles_birth == Field::Value(true)
+@@ -1216,7 +1222,7 @@ impl ReplaySession {
+ fn create_initial(record: &ReplayRecord) -> Result<Run, String> {
+     // A live zero-command upgrade did not generate its starting floors with shards.
+     let birth = if record.phantasmii_birth_shards.value_or(false) { &record.phantasmii_blessings_from } else { &Field::Missing };
+-    if record.compressed_depths.value_or(false) { return crate::startup::create_avatar_run_replay_policies(&record.seed, &record.amulet_rules_from, &record.potion_rules_from, &record.potion_retirements_from, &record.ring_rules_from, &record.gas_rules_from, &record.future_floor_rules_from, birth, &record.dream_shards_from, &record.avatar_starter_policy, &record.loot_redesign_birth, &record.encounter_cycle_birth, &record.apollyon_route_birth, &record.enemy_energy_v1, &record.hemomancer_split_birth, &record.gasser_cooldown_birth, &record.child_ruin_birth, &record.pale_spitter_plain_birth, &record.screamer_twenty_birth, &record.birther_twins_birth, &record.zillennia_ruin_birth, &record.witch_cooldowns_birth, &record.long_enemy_casts_birth, &record.bombardier_cooldown_birth, &record.greater_chomper_plain_birth, &record.greater_spitter_cooldown_birth, &record.greater_gasser_cooldown_birth, &record.greater_screamer_cooldown_birth, &record.greater_birther_twins_birth, &record.river_drake_jet_birth, &record.tricorn_spells_birth, &record.pentacorn_spells_birth, &record.valta_moonbeam_birth, &record.heptacorn_spells_birth, &record.dragon_flight_cooldown_birth, &record.heartless_summons_birth, &record.no_enemy_energy_birth, &record.strong_power_potions_birth, &record.encounter_density_birth, &record.unspeak_cooldowns_birth, &record.small_power_potions_birth, &record.normal_allies_birth, &record.whole_power_potions_birth, &record.power_rings_birth, &record.no_water_stamps_birth, &record.first_sight_grace_birth, &record.danger_hearts_birth, &record.composite_bow_upgrade_birth, &record.linear_amulet_damage_birth, &record.enemy_offense_tuning_birth, &record.chimera_offense_tuning_birth, &record.rooms_first_birth, &record.rooms_first_fungus_feasts_birth, &record.rooms_first_cyclic_vents_birth, &record.rooms_first_native_birth, &record.rooms_first_everdark_birth, &record.rooms_first_linked_mechs_birth, &record.rooms_first_waterfall_slots_birth, &record.rooms_first_plant_groves_birth, &record.rooms_first_blizzard_birth, &record.rooms_first_shifting_pits_birth, &record.rooms_first_puddles_birth, &record.rooms_first_outposts_birth, &record.collapse_landing_and_teeth_from); }
++    if record.compressed_depths.value_or(false) { return crate::startup::create_avatar_run_replay_policies(&record.seed, &record.amulet_rules_from, &record.potion_rules_from, &record.potion_retirements_from, &record.ring_rules_from, &record.gas_rules_from, &record.future_floor_rules_from, birth, &record.dream_shards_from, &record.avatar_starter_policy, &record.loot_redesign_birth, &record.encounter_cycle_birth, &record.apollyon_route_birth, &record.enemy_energy_v1, &record.hemomancer_split_birth, &record.gasser_cooldown_birth, &record.child_ruin_birth, &record.pale_spitter_plain_birth, &record.screamer_twenty_birth, &record.birther_twins_birth, &record.zillennia_ruin_birth, &record.witch_cooldowns_birth, &record.long_enemy_casts_birth, &record.bombardier_cooldown_birth, &record.greater_chomper_plain_birth, &record.greater_spitter_cooldown_birth, &record.greater_gasser_cooldown_birth, &record.greater_screamer_cooldown_birth, &record.greater_birther_twins_birth, &record.river_drake_jet_birth, &record.tricorn_spells_birth, &record.pentacorn_spells_birth, &record.valta_moonbeam_birth, &record.heptacorn_spells_birth, &record.dragon_flight_cooldown_birth, &record.heartless_summons_birth, &record.no_enemy_energy_birth, &record.strong_power_potions_birth, &record.encounter_density_birth, &record.unspeak_cooldowns_birth, &record.small_power_potions_birth, &record.normal_allies_birth, &record.whole_power_potions_birth, &record.power_rings_birth, &record.no_water_stamps_birth, &record.first_sight_grace_birth, &record.danger_hearts_birth, &record.composite_bow_upgrade_birth, &record.linear_amulet_damage_birth, &record.enemy_offense_tuning_birth, &record.chimera_offense_tuning_birth, &record.rooms_first_birth, &record.rooms_first_fungus_feasts_birth, &record.rooms_first_cyclic_vents_birth, &record.rooms_first_native_birth, &record.rooms_first_everdark_birth, &record.rooms_first_linked_mechs_birth, &record.rooms_first_waterfall_slots_birth, &record.rooms_first_plant_groves_birth, &record.rooms_first_blizzard_birth, &record.rooms_first_shifting_pits_birth, &record.rooms_first_puddles_birth, &record.rooms_first_outposts_birth, &record.rooms_first_corn_outposts_birth, &record.collapse_landing_and_teeth_from); }
+     if record.fast_mode.value_or(false) { return crate::startup::create_avatar_run_fast_replay_policies(&record.seed, &record.amulet_rules_from, &record.potion_rules_from, &record.potion_retirements_from, &record.ring_rules_from, &record.gas_rules_from, &record.future_floor_rules_from, birth, &record.dream_shards_from, &record.avatar_starter_policy); }
+     if let Some(p) = record.playtest.as_ref() {
+         if p.version == 2 {return Err("DEBUG loadout edits are not command-ledger replayable; use the saved session instead.".into());}
+diff --git a/crates/corpse-core/src/revision50_item_knowledge.rs b/crates/corpse-core/src/revision50_item_knowledge.rs
+index f735abf5bb9e94ad6a95b0c24eada2829b7a5ee3..7af57996adb17102990314615d009f1d6a1017ac 100644
+--- a/crates/corpse-core/src/revision50_item_knowledge.rs
++++ b/crates/corpse-core/src/revision50_item_knowledge.rs
+@@ -10,6 +10,7 @@ pub fn potion_name(effect: &str) -> Option<&'static str> {
+         "healing" => "Potion of Healing",
+         "energy" => "Potion of Energy",
+         crate::outpost::CRYSTAL => "Energy Crystal",
++        crate::outpost::ELIXIR => crate::outpost::ELIXIR_NAME,
+         "incineration" => "Potion of Incineration",
+         "caustic gas" => "Potion of Caustic Gas",
+         "paralysis" => "Potion of Paralysis",
+@@ -83,6 +84,7 @@ pub fn potion_effect_description(effect: &str, diluted: bool) -> Option<String>
+         "healing" => format!("Restores {} HP.", 50.0 * strength),
+         "energy" => format!("Restores {} energy.", 50.0 * strength),
+         crate::outpost::CRYSTAL => crate::outpost::DESCRIPTION.into(),
++        crate::outpost::ELIXIR => crate::outpost::ELIXIR_DESCRIPTION.into(),
+         "incineration" => "Ignites the impact square and sets creatures there on fire.".into(),
+         "caustic gas" => "Releases a cloud of caustic gas at the impact location.".into(),
+         "paralysis" => format!("Releases paralysis gas and paralyzes an affected creature for {} turns.", turns(5.0)),
+diff --git a/crates/corpse-core/src/rooms_first.rs b/crates/corpse-core/src/rooms_first.rs
+index fc619f0b6f14f53ac1e64fb80b32243cad62f35f..b921160afdaf8d1977d1996c8598d029048f0121 100644
+--- a/crates/corpse-core/src/rooms_first.rs
++++ b/crates/corpse-core/src/rooms_first.rs
+@@ -99,7 +99,7 @@ struct Plan {
+ 
+ fn planner(r: &Run, depth: u32, history: Option<&History>) -> Result<Value, String> {
+     if r.rooms_first_native_birth.value_or(false) {
+-        return native::generate_with_population_check_and_puddles(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false), r.rooms_first_waterfall_slots_birth.value_or(false), r.rooms_first_plant_groves_birth.value_or(false), r.rooms_first_blizzard_birth.value_or(false),r.rooms_first_shifting_pits_birth.value_or(false),r.rooms_first_puddles_birth.value_or(false),r.rooms_first_outposts_birth.value_or(false),|_|Ok(true));
++        return native::generate_with_population_check_and_puddles(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false), r.rooms_first_waterfall_slots_birth.value_or(false), r.rooms_first_plant_groves_birth.value_or(false), r.rooms_first_blizzard_birth.value_or(false),r.rooms_first_shifting_pits_birth.value_or(false),r.rooms_first_puddles_birth.value_or(false),r.rooms_first_outposts_birth.value_or(false),r.rooms_first_corn_outposts_birth.value_or(false),|_|Ok(true));
+     }
+ 
+     let location = std::env::current_exe().map_err(|e| e.to_string())?;
+@@ -379,7 +379,7 @@ fn populate_borge(draft:&Run,depth:u32)->Result<(Run,Floor),String>{
+     native::generate_with_population_check_and_puddles(&draft.seed,depth,
+         draft.floors.last().and_then(|f|f.rooms_first_history.as_ref()),&crate::rooms_population::extras(draft,depth),
+         crate::finale::landing_and_teeth_current(draft),draft.rooms_first_everdark_birth.value_or(false),
+-        true,draft.rooms_first_plant_groves_birth.value_or(false),draft.rooms_first_blizzard_birth.value_or(false),draft.rooms_first_shifting_pits_birth.value_or(false),draft.rooms_first_puddles_birth.value_or(false),draft.rooms_first_outposts_birth.value_or(false),|payload|{
++        true,draft.rooms_first_plant_groves_birth.value_or(false),draft.rooms_first_blizzard_birth.value_or(false),draft.rooms_first_shifting_pits_birth.value_or(false),draft.rooms_first_puddles_birth.value_or(false),draft.rooms_first_outposts_birth.value_or(false),draft.rooms_first_corn_outposts_birth.value_or(false),|payload|{
+             let mut floor=floor_from_payload(draft,depth,payload)?;
+             let mut trial=draft.clone();
+             match crate::rooms_population::install_classified(&mut trial,&mut floor,payload) {
+diff --git a/crates/corpse-core/src/rooms_first/native/features.rs b/crates/corpse-core/src/rooms_first/native/features.rs
+index 18b09a694a66c1e54ae534b5798aebbaa0ef302a..ce46f3d463ec2d1876e3b842b83d204e30393928 100644
+--- a/crates/corpse-core/src/rooms_first/native/features.rs
++++ b/crates/corpse-core/src/rooms_first/native/features.rs
+@@ -73,6 +73,8 @@ fn ground_arms_patch(free:&Cells,rng:&mut Random)->Option<(Point,Cells)>{
+ 
+ 
+ pub(super) const OUTPOST:&str="hemogoblin outpost";
++pub(super) const CORN_OUTPOST:&str="corn outpost";
++pub(super) fn is_outpost(kind:&str)->bool{matches!(kind,OUTPOST|CORN_OUTPOST)}
+ fn outpost_eligible(biome:usize)->bool {matches!(biome,1|3|4|6|9)}
+ 
+ const PUDDLE:&str="puddle";
+@@ -289,7 +291,7 @@ struct Features<'a>{
+     blizzards:bool,
+     shifting_pits:bool,
+     puddles:bool,
+-    outposts:bool,
++    outposts:bool,corn_outposts:bool,
+     blizzard_shapes:std::cell::OnceCell<Vec<super::lakes::Blob>>,
+     waterfall_exits:Cells,
+     count:Vec<usize>,
+@@ -312,6 +314,7 @@ impl Features<'_>{
+         if ground_arms_eligible(biome,self.shifting_pits){list.push(GROUND_ARMS);}
+         if self.blizzards && matches!(biome,6|9) {list.push("blizzard");}
+         if self.outposts && outpost_eligible(biome) {list.push(OUTPOST);}
++        if self.corn_outposts && biome==8 && self.f.depth>=25 {list.push(CORN_OUTPOST);}
+         list
+     }
+     fn adjacent_clean(&self,ids:&[usize])->bool{
+@@ -420,7 +423,7 @@ impl Features<'_>{
+                 let actor=(roll.below(2)==0).then_some("eel");
+                 Some(Feature{actor,..new(patch.into_iter().map(|q|(q,"shallow water")).collect(),p)})
+             },
+-            OUTPOST=>{
++            OUTPOST|CORN_OUTPOST=>{
+                 let shore=self.shore.as_ref()?;
+                 let walk:Cells=room.tiles.iter().copied().filter(|p| {
+                     self.paint.get(p).or_else(||shore.tiles.get(p)).is_some_and(|&tile|
+@@ -430,7 +433,8 @@ impl Features<'_>{
+                 let distances=geometry::distances(&walk,inside);
+                 let mut dry:Vec<_>=free.into_iter().filter(|p|distances[pos(*p)]>=0
+                     && shore.tiles.get(p).is_some_and(|&tile|safe(tile))).collect();
+-                let count=5*self.f.depth as usize;
++                let corn=if kind==CORN_OUTPOST{Some(super::hordes::corn_guard_pair(self.f.depth)?)}else{None};
++                let count=if corn.is_some(){4}else{5*self.f.depth as usize};
+                 // Never reduce the garrison or put guards outside the room.
+                 if dry.len()<=count {return None;}
+                 let j=rng.below(dry.len());
+@@ -438,7 +442,11 @@ impl Features<'_>{
+                 let mut garrison=Vec::with_capacity(count);
+                 for i in 0..count{
+                     let j=rng.below(dry.len()); let at=dry.swap_remove(j);
+-                    garrison.push((at,if i<self.f.depth as usize {crate::outpost::HEMOMANCER}else{"hemogoblin"}));
++                    let species=if let Some([even,odd])=corn {
++                        if i<3{even}else{odd}
++                    }else if i<self.f.depth as usize {crate::outpost::HEMOMANCER}
++                    else{"hemogoblin"};
++                    garrison.push((at,species));
+                 }
+                 Some(Feature{garrison,..new(BTreeMap::new(),p)})
+             },
+@@ -621,7 +629,7 @@ impl Features<'_>{
+         self.paint.extend(f.tiles.iter().map(|(&p,&t)|(p,t)));
+         if let Some(kind)=f.actor{self.actors.insert(f.anchor,kind);}
+         self.actors.extend(f.plants.iter().map(|&p|(p,PLANT_KIND)));
+-        if f.kind==OUTPOST {self.fixed.insert(f.anchor); self.actors.extend(f.garrison.iter().copied());}
++        if is_outpost(f.kind) {self.fixed.insert(f.anchor); self.actors.extend(f.garrison.iter().copied());}
+         self.removed_doors.extend(&f.removed_doors);
+         let part=self.part(f.rooms[0]);
+         self.extra.extend(f.tiles.iter().filter_map(|(&p,&t)|(!self.f.terrain.contains_key(&p)).then_some((p,(part,t)))));
+@@ -638,7 +646,7 @@ impl Features<'_>{
+ pub(super) fn decorate(f:Floor)->Option<Terrain>{decorate_with_everdark(f,false,false)}
+ 
+ pub(super) fn decorate_with_everdark(f:Floor,teeth_disks:bool,everdark:bool)->Option<Terrain>{
+-    decorate_inner(f,teeth_disks,everdark,None,false,false,false,false,false,false)
++    decorate_inner(f,teeth_disks,everdark,None,false,false,false,false,false,false,false)
+ }
+ pub(super) fn bare(floor:Floor)->Option<Terrain>{
+     let extra=BTreeMap::new();
+@@ -646,10 +654,10 @@ pub(super) fn bare(floor:Floor)->Option<Terrain>{
+     Some(Terrain{floor,control,extra,features:vec![],waterfalls:vec![],goal:vec![],blank:BTreeSet::new(),graph:vec![],
+         kept_free:Cells::new(),removed_doors:Cells::new(),paint:BTreeMap::new(),actors:BTreeMap::new(),milestone:None})
+ }
+-pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool)->Option<Terrain>{
+-    decorate_inner(f,teeth_disks,true,Some(shore),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts)
++pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool)->Option<Terrain>{
++    decorate_inner(f,teeth_disks,true,Some(shore),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts)
+ }
+-fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool)->Option<Terrain>{
++fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool)->Option<Terrain>{
+     let mut rng=Random::from_str(&format!("{}:{}:meaningful-terrain",f.seed,f.depth));
+     let (graph,by_room,chains)=geometry(&f);
+     let goal:Vec<_>=f.biomes.iter().map(|_|1+rng.below(2)).collect();
+@@ -663,7 +671,7 @@ fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>
+     if let Some(z)=&shore {fixed.extend(z.waterline.keys().chain(z.diagonal_repairs.keys()).copied());}
+     let mut s=Features{f:&f,shore,features:vec![],blank:BTreeSet::new(),graph,by_room,chains,fixed,
+         removed_doors:Cells::new(),paint:BTreeMap::new(),extra:BTreeMap::new(),actors:BTreeMap::new(),
+-        used:BTreeSet::new(),waterfall_rooms:BTreeSet::new(),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,blizzard_shapes:Default::default(),waterfall_exits,count:vec![0;goal.len()],goal,milestone:None};
++        used:BTreeSet::new(),waterfall_rooms:BTreeSet::new(),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,blizzard_shapes:Default::default(),waterfall_exits,count:vec![0;goal.len()],goal,milestone:None};
+     let mut order:Vec<_>=(0..f.biomes.len()).collect();
+     rng.shuffle(&mut order);
+     for _ in 0..2{
+diff --git a/crates/corpse-core/src/rooms_first/native/hordes.rs b/crates/corpse-core/src/rooms_first/native/hordes.rs
+index fccb89d13e114fa8fcdb002287bb000b82ddeee4..a44bd099e4ad96ec132f4ae077058dcc12354fb3 100644
+--- a/crates/corpse-core/src/rooms_first/native/hordes.rs
++++ b/crates/corpse-core/src/rooms_first/native/hordes.rs
+@@ -255,6 +255,16 @@ impl Tier {
+     }
+ }
+ 
++/// Reuse the ordinary solver's biome/point/blessing eligibility, without
++/// requiring this particular floor to actually roll the solo or its pack.
++pub(super) fn corn_guard_pair(depth:u32)->Option<[&'static str;2]>{
++    let b=budget(depth);
++    let mask=biome_bit("corn-dimension");
++    [["horn-6","horn-7"],["horn-4","horn-5"],["horn-2","horn-3"]].into_iter().find(|[even,_]|
++        deck().packs.iter().any(|p|p.biomes&mask!=0 && p.points<=b.hi+EPS &&
++            p.blessings as usize<=b.bless_hi && p.members.iter().any(|(species,_)|species.as_str()==*even)))
++}
++
+ fn tiers(depth:u32,rng:&mut Random) -> Vec<Tier> {
+     let n = 6 + depth as usize / 5;
+     let high = n/5 + usize::from(rng.below(5) < n%5);
+diff --git a/crates/corpse-core/src/rooms_first/native/lakes.rs b/crates/corpse-core/src/rooms_first/native/lakes.rs
+index bc56f54969ca84ba31d49834dc428d113d1ab929..38678d71bf7b94e3705f369ad3a29416a4915f5e 100644
+--- a/crates/corpse-core/src/rooms_first/native/lakes.rs
++++ b/crates/corpse-core/src/rooms_first/native/lakes.rs
+@@ -430,16 +430,16 @@ pub(super) fn finish_features_with_blizzard(z:Lakes,teeth_disks:bool,waterfall_s
+     finish_features_with_shifting(z,teeth_disks,waterfall_slots,plant_groves,blizzards,false)
+ }
+ pub(super) fn finish_features_with_shifting(z:Lakes,teeth_disks:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool)->Option<Lakes>{
+-    finish_features_with_puddles(z,teeth_disks,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false)
++    finish_features_with_puddles(z,teeth_disks,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false)
+ }
+-pub(super) fn finish_features_with_puddles(mut z:Lakes,teeth_disks:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool)->Option<Lakes>{
++pub(super) fn finish_features_with_puddles(mut z:Lakes,teeth_disks:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool)->Option<Lakes>{
+     let walk=|tiles:&BTreeMap<Point,&'static str>,dry:bool|{
+         std::array::from_fn::<bool,N,_>(|i|tiles.get(&point(i)).is_some_and(|&t|
+             !blocked(t)&&(!dry||t!="deep water")))
+     };
+     let before= [false,true].map(|dry|reach_pairs(&components(&walk(&z.tiles,dry),&z.terrain)));
+     let m=super::features::decorate_on_lakes(z.terrain.floor,teeth_disks,
+-        super::features::Shore{tiles:&z.tiles,waterline:&z.overlay,diagonal_repairs:&z.opened_diagonals,trees:&z.trees},waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts)?;
++        super::features::Shore{tiles:&z.tiles,waterline:&z.overlay,diagonal_repairs:&z.opened_diagonals,trees:&z.trees},waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts)?;
+     if m.paint.keys().chain(m.actors.keys()).any(|p|z.overlay.contains_key(p)||z.opened_diagonals.contains_key(p)){return None;}
+     z.terrain=m;
+     z.tiles.extend(z.terrain.paint.iter().map(|(&p,&t)|(p,t)));
+diff --git a/crates/corpse-core/src/rooms_first/native/mod.rs b/crates/corpse-core/src/rooms_first/native/mod.rs
+index 6f2e865b74c73ec8741ca65b69968c98b0e749d6..3408e60ae36e1fd2ca06d27fd0016f5c8dbeb8bf 100644
+--- a/crates/corpse-core/src/rooms_first/native/mod.rs
++++ b/crates/corpse-core/src/rooms_first/native/mod.rs
+@@ -44,16 +44,16 @@ pub(super) fn generate_with_population_check_and_blizzard(seed:&str,depth:u32,hi
+ }
+ pub(super) fn generate_with_population_check_and_shifting(seed:&str,depth:u32,history:Option<&History>,extras:&[Value],
+     teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,accept:impl FnMut(&Value)->Result<bool,String>)->Result<Value,String>{
+-    generate_with_population_check_and_puddles(seed,depth,history,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,accept)
++    generate_with_population_check_and_puddles(seed,depth,history,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,accept)
+ }
+ pub(super) fn generate_with_population_check_and_puddles(seed:&str,depth:u32,history:Option<&History>,extras:&[Value],
+-    teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,mut accept:impl FnMut(&Value)->Result<bool,String>)->Result<Value,String>{
++    teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,mut accept:impl FnMut(&Value)->Result<bool,String>)->Result<Value,String>{
+     let anchor=history.and_then(|h|h.next_up_anchor).map(|[x,y]|(x as i16,y as i16));
+     let first=history.and_then(|h|h.sphinx_first_depth);
+     let mut failures=Vec::new();
+     for attempt in 0..16 {
+         let terrain_seed=if attempt==0{seed.into()}else{format!("{seed}:horde-layout-retry:{attempt}")};
+-        let Some(pre)=wire::prepare_with_puddles(seed,&terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts)else{
++        let Some(pre)=wire::prepare_with_puddles(seed,&terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts)else{
+             failures.push("no compatible layout, objective or loot placement".to_owned());
+             continue;
+         };
+@@ -167,3 +167,30 @@ fn waterfall_borge_rejected_population_advances_the_layout_attempt()->Result<(),
+     assert_eq!(p["geometry_retry"].as_u64(),Some(attempts[1]));
+     Ok(())
+ }
++
++#[test]
++fn corn_outpost_uses_highest_eligible_even_corn_and_next_odd_corn(){
++    for depth in [25,28,32,39] {
++        let pair=hordes::corn_guard_pair(depth).expect("an eligible corn");
++        assert!(matches!(pair,["horn-2","horn-3"]|["horn-4","horn-5"]|["horn-6","horn-7"]));
++    }
++    let depth=29;
++    let [even,odd]=hordes::corn_guard_pair(depth).unwrap();
++    for i in 0..48{
++        let seed=format!("corn-outpost-{i}");
++        let Ok(p)=generate_with_population_check_and_puddles(&seed,depth,None,&[],true,true,true,true,true,true,true,true,true,|_|Ok(true))else{continue};
++        let sites=p["loot"].as_array().unwrap().iter().filter(|x|x["id"]==crate::outpost::ELIXIR).collect::<Vec<_>>();
++        if sites.is_empty(){continue;}
++        for site in sites {
++            let guards=p["mobs"].as_array().unwrap().iter().filter(|m|m["guard_room"]==site["guard_room"]).collect::<Vec<_>>();
++            assert_eq!(guards.len(),4);
++            assert_eq!(guards.iter().filter(|m|m["species"]==even).count(),3);
++            assert_eq!(guards.iter().filter(|m|m["species"]==odd).count(),1);
++            let mut limit=3;
++            assert!(crate::outpost::heartless(even,&mut limit));
++            assert!(!crate::outpost::heartless(odd,&mut limit));
++        }
++        return;
++    }
++    panic!("No Corn Dimension outpost in native planner samples");
++}
+diff --git a/crates/corpse-core/src/rooms_first/native/stairs.rs b/crates/corpse-core/src/rooms_first/native/stairs.rs
+index 408a4f4d7e1d0fe66a8cd34f161147ee3701e411..db47671063dd8d76eee9e04735490d28499aaebb 100644
+--- a/crates/corpse-core/src/rooms_first/native/stairs.rs
++++ b/crates/corpse-core/src/rooms_first/native/stairs.rs
+@@ -194,7 +194,7 @@ impl Stairs{
+ fn candidates(z:&Lakes)->Vec<Niche>{
+     let f=&z.terrain.floor;
+     let puddles:Cells=z.terrain.features.iter().filter(|f|f.kind=="puddle").flat_map(|f|f.tiles.keys().copied()).collect();
+-    let outposts:Cells=z.terrain.features.iter().filter(|f|f.kind==features::OUTPOST).map(|f|f.anchor).collect();
++    let outposts:Cells=z.terrain.features.iter().filter(|f|features::is_outpost(f.kind)).map(|f|f.anchor).collect();
+     let walk:[bool;N]=std::array::from_fn(|i|z.tiles.get(&point(i)).is_some_and(|&v|!lakes::blocked(v)));
+     let rooms=lakes::components(&walk,&z.terrain);
+     let common:BTreeSet<_>=rooms.first().into_iter().flatten().copied()
+@@ -325,10 +325,10 @@ pub(super) fn generate_with_shifting(
+     seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,
+     admit:impl FnMut(&mut Stairs)->bool,
+ )->Option<(Stairs,usize)>{
+-    generate_with_puddles(seed,depth,anchor,reserved,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,admit)
++    generate_with_puddles(seed,depth,anchor,reserved,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,admit)
+ }
+ pub(super) fn generate_with_puddles(
+-    seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,
++    seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,
+     mut admit:impl FnMut(&mut Stairs)->bool,
+ )->Option<(Stairs,usize)>{
+     let mut roll=Random::from_str(&format!("{seed}:{depth}:stair-layout"));
+@@ -338,7 +338,7 @@ pub(super) fn generate_with_puddles(
+             // All new native starts use the new terrain pipeline; historical
+             // seeds keep their exact room-feature-before-lake layout.
+             features::bare(f).and_then(|t|lakes::install_before_doors(t,true,shifting_pits))
+-                .and_then(|z|lakes::finish_features_with_puddles(z,teeth_disks,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts))
++                .and_then(|z|lakes::finish_features_with_puddles(z,teeth_disks,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts))
+         } else {
+             features::decorate_with_everdark(f,teeth_disks,false).and_then(|t|lakes::install_current(t,false))
+         });
+@@ -459,7 +459,7 @@ fn puddles_in_the_native_entry_use_shallows_and_scripted_eels() {
+     for (depth,limit) in [(3,18),(9,14),(12,14),(16,14)] {
+         for i in 0..limit {
+             let seed=format!("puddle-entry-{depth}-{i}");
+-            let Some((s,_))=generate_with_puddles(&seed,depth,None,&Cells::new(),true,true,true,true,true,true,true,false,|_|true) else {continue};
++            let Some((s,_))=generate_with_puddles(&seed,depth,None,&Cells::new(),true,true,true,true,true,true,true,false,false,|_|true) else {continue};
+             let terrain=s.terrain();
+             for f in terrain.features.iter().filter(|f|f.kind=="puddle") {
+                 let biome=terrain.floor.biomes[terrain.floor.rooms[f.rooms[0]].part];
+diff --git a/crates/corpse-core/src/rooms_first/native/wire.rs b/crates/corpse-core/src/rooms_first/native/wire.rs
+index 601c20963cd3fee5b0bf335d5878d31fda578ad7..7b04b7387c2e10f4c22022b04fc6fb7e7009ee00 100644
+--- a/crates/corpse-core/src/rooms_first/native/wire.rs
++++ b/crates/corpse-core/src/rooms_first/native/wire.rs
+@@ -171,18 +171,18 @@ pub(super) fn prepare_with_terrain_options(seed:&str,terrain_seed:&str,depth:u32
+     prepare_with_shifting(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,false)
+ }
+ pub(super) fn prepare_with_shifting(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool)->Option<Prepared>{
+-    prepare_with_puddles(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false)
++    prepare_with_puddles(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false)
+ }
+-pub(super) fn prepare_with_puddles(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool)->Option<Prepared>{
++pub(super) fn prepare_with_puddles(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool)->Option<Prepared>{
+     let mut primary=None;
+-    let (stairs,_inner_attempt)=stairs::generate_with_puddles(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,|s|match objectives::primary(s){
++    let (stairs,_inner_attempt)=stairs::generate_with_puddles(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,|s|match objectives::primary(s){
+         Ok(obj)=>{primary=obj;true}
+         Err(())=>false,
+     })?;
+     let objective=objectives::finalize(&stairs,primary).ok()?;
+     let mut occupied:Cells=objective.iter().flat_map(|o|[Some(o.at),o.effigy]).flatten().collect();
+-    if stairs.terrain().features.iter().filter(|f|f.kind==super::features::OUTPOST).any(|f| occupied.contains(&f.anchor)||f.garrison.iter().any(|(p,_)|occupied.contains(p))){return None;}
+-    occupied.extend(stairs.terrain().features.iter().filter(|f|f.kind==super::features::OUTPOST).map(|f|f.anchor));
++    if stairs.terrain().features.iter().filter(|f|super::features::is_outpost(f.kind)).any(|f| occupied.contains(&f.anchor)||f.garrison.iter().any(|(p,_)|occupied.contains(p))){return None;}
++    occupied.extend(stairs.terrain().features.iter().filter(|f|super::features::is_outpost(f.kind)).map(|f|f.anchor));
+     let (sphinx,sphinx_first_depth)=objectives::sphinx(&stairs,seed,first,&occupied);
+     if let Some(z)=&sphinx {occupied.extend([z.door,z.ring_at]);}
+     let (waterfalls,waterfall_rooms)=if everdark{waterfalls::plan(&stairs,&occupied,waterfall_slots)}else{Default::default()};
+@@ -238,7 +238,7 @@ pub(super) fn express(pre:&Prepared,outer_attempt:usize,extras:&[Value],mut mobs
+     }
+     let mut feature_actors:Vec<_>=m.actors.iter().collect();
+     feature_actors.sort_by_key(|&(&p,_)|pos(p));
+-    let guard_rooms:BTreeMap<_,_>=m.features.iter().filter(|f|f.kind==super::features::OUTPOST)
++    let guard_rooms:BTreeMap<_,_>=m.features.iter().filter(|f|super::features::is_outpost(f.kind))
+         .flat_map(|f|f.garrison.iter().map(move |&(at,_)|(at,f.rooms[0]))).collect();
+     mobs.extend(feature_actors.into_iter().map(|(&at,species)|{
+         let mut value=mob(species,at,None,None,true,if *species==super::features::PLANT_KIND{0}else{blessing(species)});
+@@ -249,7 +249,7 @@ pub(super) fn express(pre:&Prepared,outer_attempt:usize,extras:&[Value],mut mobs
+         mobs.push(mob(o.kind,o.at,None,None,true,blessing(o.kind)));
+     }
+     let mut loot=pre.draws.iter().map(|draw|loot_item(draw,extras)).collect::<Option<Vec<_>>>()?;
+-    loot.extend(m.features.iter().filter(|f|f.kind==super::features::OUTPOST).map(|f|json!({"kind":"potion","id":crate::outpost::CRYSTAL,"at":f.anchor,"guard_room":f.rooms[0]})));
++    loot.extend(m.features.iter().filter(|f|super::features::is_outpost(f.kind)).map(|f|json!({"kind":"potion","id":if f.kind==super::features::CORN_OUTPOST{crate::outpost::ELIXIR}else{crate::outpost::CRYSTAL},"at":f.anchor,"guard_room":f.rooms[0]})));
+     if let Some(s)=&pre.sphinx{
+         mobs.push(mob("sphinx",s.door,None,None,true,blessing("sphinx")));
+         loot.push(json!({"kind":"ring","id":stat_id(s.ring_stat)?,"tier":s.ring_tier,"at":s.ring_at}));
+diff --git a/crates/corpse-core/src/rooms_population.rs b/crates/corpse-core/src/rooms_population.rs
+index 757e67f6ccf340db15ecc44d6075c73a84fb481f..0ce77658f64e82050ecf2fd19e6b79f8e9ecbf32 100644
+--- a/crates/corpse-core/src/rooms_population.rs
++++ b/crates/corpse-core/src/rooms_population.rs
+@@ -109,6 +109,7 @@ fn assign_id(r: &mut Run) -> f64 {
+ fn item(loot: &Loot, id: f64, revision: f64) -> Result<Item, String> {
+     match loot.kind.as_str() {
+         "potion" if loot.id == crate::outpost::CRYSTAL => Ok(crate::outpost::crystal(id)),
++        "potion" if loot.id == crate::outpost::ELIXIR => Ok(crate::outpost::elixir(id)),
+         "potion" => {
+             let effect = match loot.id.as_str() {
+                 "caustic-gas" => "caustic gas",
+@@ -349,7 +350,7 @@ pub(crate) fn install_classified(r: &mut Run, f: &mut Floor, payload: &Value) ->
+         let i = item(&p,assign_id(r),revision)?;
+         if let Some(room)=p.guard_room{
+             let site=outpost_rooms.get_mut(&room).ok_or("Crystal has no outpost")?;
+-            if p.id!=crate::outpost::CRYSTAL || site.crystal_id.replace(i.id).is_some(){
++            if !crate::outpost::reward(&i) || site.crystal_id.replace(i.id).is_some(){
+                 return Err("Invalid outpost crystal link".into());
+             }
+         }
+diff --git a/crates/corpse-core/src/snapshot_clone.rs b/crates/corpse-core/src/snapshot_clone.rs
+index ce3949f799ba62fc608bc72dbda48690704691e8..1116e444f5df6102fbbf8a141517a46c2a41f2ad 100644
+--- a/crates/corpse-core/src/snapshot_clone.rs
++++ b/crates/corpse-core/src/snapshot_clone.rs
+@@ -117,6 +117,7 @@ fn clone_snapshot_state(run:&Run)->Run {
+         rooms_first_shifting_pits_birth: run.rooms_first_shifting_pits_birth.clone(),
+         rooms_first_puddles_birth: run.rooms_first_puddles_birth.clone(),
+         rooms_first_outposts_birth: run.rooms_first_outposts_birth.clone(),
++        rooms_first_corn_outposts_birth: run.rooms_first_corn_outposts_birth.clone(),
+             unspeak_cooldowns_birth: run.unspeak_cooldowns_birth.clone(),
+             encounter_density_birth: run.encounter_density_birth.clone(),
+             apollyon_route_birth: run.apollyon_route_birth.clone(),
+diff --git a/crates/corpse-core/src/startup.rs b/crates/corpse-core/src/startup.rs
+index 1919105bef5e7ac676bd6a5f952d4ff85dd716d5..e881273848e845df80b08331f38487512a7d7dd4 100644
+--- a/crates/corpse-core/src/startup.rs
++++ b/crates/corpse-core/src/startup.rs
+@@ -655,6 +655,7 @@ pub(crate) fn new_run_shell_revision_policy(seed: &str, mode: &str, dev: bool, r
+         rooms_first_shifting_pits_birth: crate::Field::Missing,
+         rooms_first_puddles_birth: crate::Field::Missing,
+         rooms_first_outposts_birth: crate::Field::Missing,
++        rooms_first_corn_outposts_birth: crate::Field::Missing,
+         unspeak_cooldowns_birth: crate::Field::Missing,
+         encounter_density_birth: crate::Field::Missing,
+         apollyon_route_birth: crate::Field::Missing,
+@@ -958,14 +959,14 @@ pub(crate) fn create_avatar_run_previous_cycle(seed:&str)->Result<Run,String> {
+     create_avatar_run_live_route(seed,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing, &crate::Field::Missing, &crate::Field::Missing, &crate::Field::Missing, &crate::Field::Missing, &crate::Field::Missing, &crate::Field::Missing, &crate::Field::Missing, &crate::Field::Missing, &crate::Field::Missing,&crate::Field::Missing)
+ }
+ fn create_avatar_run_live_route(seed: &str, rooms_first_birth:&crate::Field<bool>, apollyon_birth:&crate::Field<bool>, enemy_energy_v1:&crate::Field<bool>, hemomancer_split_birth:&crate::Field<bool>, gasser_cooldown_birth:&crate::Field<bool>, child_ruin_birth:&crate::Field<bool>, pale_spitter_plain_birth:&crate::Field<bool>, screamer_twenty_birth:&crate::Field<bool>, birther_twins_birth:&crate::Field<bool>, zillennia_ruin_birth:&crate::Field<bool>, witch_cooldowns_birth:&crate::Field<bool>, long_enemy_casts_birth:&crate::Field<bool>, bombardier_cooldown_birth:&crate::Field<bool>, greater_chomper_plain_birth:&crate::Field<bool>, greater_spitter_cooldown_birth:&crate::Field<bool>, greater_gasser_cooldown_birth:&crate::Field<bool>, greater_screamer_cooldown_birth:&crate::Field<bool>, greater_birther_twins_birth:&crate::Field<bool>, river_drake_jet_birth:&crate::Field<bool>, tricorn_spells_birth:&crate::Field<bool>, pentacorn_spells_birth:&crate::Field<bool>, valta_moonbeam_birth:&crate::Field<bool>, heptacorn_spells_birth:&crate::Field<bool>, dragon_flight_cooldown_birth:&crate::Field<bool>, heartless_summons_birth:&crate::Field<bool>, no_enemy_energy_birth:&crate::Field<bool>, strong_power_potions_birth:&crate::Field<bool>, encounter_density_birth:&crate::Field<bool>, unspeak_cooldowns_birth:&crate::Field<bool>, small_power_potions_birth:&crate::Field<bool>, normal_allies_birth:&crate::Field<bool>, whole_power_potions_birth:&crate::Field<bool>, power_rings_birth:&crate::Field<bool>, no_water_stamps_birth:&crate::Field<bool>, first_sight_grace_birth:&crate::Field<bool>, danger_hearts_birth:&crate::Field<bool>, composite_bow_upgrade_birth:&crate::Field<bool>, linear_amulet_damage_birth:&crate::Field<bool>, enemy_offense_tuning_birth:&crate::Field<bool>, chimera_offense_tuning_birth:&crate::Field<bool>, rooms_first_native_birth:&crate::Field<bool>) -> Result<Run, String> {
+-    let mut r = create_avatar_run_replay_policies(seed, &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &crate::Field::Value(crate::avatar_starters::LIVE_POLICY), &true.into(), &true.into(), apollyon_birth, enemy_energy_v1, hemomancer_split_birth, gasser_cooldown_birth, child_ruin_birth, pale_spitter_plain_birth, screamer_twenty_birth, birther_twins_birth, zillennia_ruin_birth, witch_cooldowns_birth, long_enemy_casts_birth, bombardier_cooldown_birth, greater_chomper_plain_birth, greater_spitter_cooldown_birth, greater_gasser_cooldown_birth, greater_screamer_cooldown_birth, greater_birther_twins_birth, river_drake_jet_birth, tricorn_spells_birth, pentacorn_spells_birth, valta_moonbeam_birth, heptacorn_spells_birth, dragon_flight_cooldown_birth, heartless_summons_birth, no_enemy_energy_birth, strong_power_potions_birth, encounter_density_birth, unspeak_cooldowns_birth, small_power_potions_birth, normal_allies_birth, whole_power_potions_birth, power_rings_birth, no_water_stamps_birth, first_sight_grace_birth, danger_hearts_birth, composite_bow_upgrade_birth, linear_amulet_damage_birth, enemy_offense_tuning_birth, chimera_offense_tuning_birth, rooms_first_birth, rooms_first_birth, rooms_first_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, &if rooms_first_native_birth.value_or(false) { 0usize.into() } else { crate::Field::Missing })?;
++    let mut r = create_avatar_run_replay_policies(seed, &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &crate::Field::Value(crate::avatar_starters::LIVE_POLICY), &true.into(), &true.into(), apollyon_birth, enemy_energy_v1, hemomancer_split_birth, gasser_cooldown_birth, child_ruin_birth, pale_spitter_plain_birth, screamer_twenty_birth, birther_twins_birth, zillennia_ruin_birth, witch_cooldowns_birth, long_enemy_casts_birth, bombardier_cooldown_birth, greater_chomper_plain_birth, greater_spitter_cooldown_birth, greater_gasser_cooldown_birth, greater_screamer_cooldown_birth, greater_birther_twins_birth, river_drake_jet_birth, tricorn_spells_birth, pentacorn_spells_birth, valta_moonbeam_birth, heptacorn_spells_birth, dragon_flight_cooldown_birth, heartless_summons_birth, no_enemy_energy_birth, strong_power_potions_birth, encounter_density_birth, unspeak_cooldowns_birth, small_power_potions_birth, normal_allies_birth, whole_power_potions_birth, power_rings_birth, no_water_stamps_birth, first_sight_grace_birth, danger_hearts_birth, composite_bow_upgrade_birth, linear_amulet_damage_birth, enemy_offense_tuning_birth, chimera_offense_tuning_birth, rooms_first_birth, rooms_first_birth, rooms_first_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, &if rooms_first_native_birth.value_or(false) { 0usize.into() } else { crate::Field::Missing })?;
+     if r.rooms_first_cyclic_vents_birth.value_or(false) { r.vent_dispersion_from = 0usize.into(); }
+     crate::combat_pack_rules::admit(&mut r)?;
+     r.soul_stone_from = 0usize.into();
+     r.soul_stone_overflow_from = 0usize.into();
+     Ok(r)
+ }
+-pub(crate) fn create_avatar_run_replay_policies(seed: &str, policy: &crate::Field<usize>, potion_policy: &crate::Field<usize>, retirement_policy: &crate::Field<usize>, ring_policy: &crate::Field<usize>, gas_policy: &crate::Field<usize>, future_policy: &crate::Field<usize>, phantasmii_policy: &crate::Field<usize>, dream_shards_policy: &crate::Field<usize>, starter_policy: &crate::Field<u8>, loot_birth: &crate::Field<bool>, encounter_birth: &crate::Field<bool>, apollyon_birth: &crate::Field<bool>, enemy_energy_v1:&crate::Field<bool>, hemomancer_split_birth:&crate::Field<bool>, gasser_cooldown_birth:&crate::Field<bool>, child_ruin_birth:&crate::Field<bool>, pale_spitter_plain_birth:&crate::Field<bool>, screamer_twenty_birth:&crate::Field<bool>, birther_twins_birth:&crate::Field<bool>, zillennia_ruin_birth:&crate::Field<bool>, witch_cooldowns_birth:&crate::Field<bool>, long_enemy_casts_birth:&crate::Field<bool>, bombardier_cooldown_birth:&crate::Field<bool>, greater_chomper_plain_birth:&crate::Field<bool>, greater_spitter_cooldown_birth:&crate::Field<bool>, greater_gasser_cooldown_birth:&crate::Field<bool>, greater_screamer_cooldown_birth:&crate::Field<bool>, greater_birther_twins_birth:&crate::Field<bool>, river_drake_jet_birth:&crate::Field<bool>, tricorn_spells_birth:&crate::Field<bool>, pentacorn_spells_birth:&crate::Field<bool>, valta_moonbeam_birth:&crate::Field<bool>, heptacorn_spells_birth:&crate::Field<bool>, dragon_flight_cooldown_birth:&crate::Field<bool>, heartless_summons_birth:&crate::Field<bool>, no_enemy_energy_birth:&crate::Field<bool>, strong_power_potions_birth:&crate::Field<bool>, encounter_density_birth:&crate::Field<bool>, unspeak_cooldowns_birth:&crate::Field<bool>, small_power_potions_birth:&crate::Field<bool>, normal_allies_birth:&crate::Field<bool>, whole_power_potions_birth:&crate::Field<bool>, power_rings_birth:&crate::Field<bool>, no_water_stamps_birth:&crate::Field<bool>, first_sight_grace_birth:&crate::Field<bool>, danger_hearts_birth:&crate::Field<bool>, composite_bow_upgrade_birth:&crate::Field<bool>, linear_amulet_damage_birth:&crate::Field<bool>, enemy_offense_tuning_birth:&crate::Field<bool>, chimera_offense_tuning_birth:&crate::Field<bool>, rooms_first_birth:&crate::Field<bool>, rooms_first_fungus_feasts_birth:&crate::Field<bool>, rooms_first_cyclic_vents_birth:&crate::Field<bool>, rooms_first_native_birth:&crate::Field<bool>, rooms_first_everdark_birth:&crate::Field<bool>, rooms_first_linked_mechs_birth:&crate::Field<bool>, rooms_first_waterfall_slots_birth:&crate::Field<bool>, rooms_first_plant_groves_birth:&crate::Field<bool>, rooms_first_blizzard_birth:&crate::Field<bool>, rooms_first_shifting_pits_birth:&crate::Field<bool>, rooms_first_puddles_birth:&crate::Field<bool>, rooms_first_outposts_birth:&crate::Field<bool>, collapse_landing_and_teeth_from:&crate::Field<usize>) -> Result<Run, String> {
++pub(crate) fn create_avatar_run_replay_policies(seed: &str, policy: &crate::Field<usize>, potion_policy: &crate::Field<usize>, retirement_policy: &crate::Field<usize>, ring_policy: &crate::Field<usize>, gas_policy: &crate::Field<usize>, future_policy: &crate::Field<usize>, phantasmii_policy: &crate::Field<usize>, dream_shards_policy: &crate::Field<usize>, starter_policy: &crate::Field<u8>, loot_birth: &crate::Field<bool>, encounter_birth: &crate::Field<bool>, apollyon_birth: &crate::Field<bool>, enemy_energy_v1:&crate::Field<bool>, hemomancer_split_birth:&crate::Field<bool>, gasser_cooldown_birth:&crate::Field<bool>, child_ruin_birth:&crate::Field<bool>, pale_spitter_plain_birth:&crate::Field<bool>, screamer_twenty_birth:&crate::Field<bool>, birther_twins_birth:&crate::Field<bool>, zillennia_ruin_birth:&crate::Field<bool>, witch_cooldowns_birth:&crate::Field<bool>, long_enemy_casts_birth:&crate::Field<bool>, bombardier_cooldown_birth:&crate::Field<bool>, greater_chomper_plain_birth:&crate::Field<bool>, greater_spitter_cooldown_birth:&crate::Field<bool>, greater_gasser_cooldown_birth:&crate::Field<bool>, greater_screamer_cooldown_birth:&crate::Field<bool>, greater_birther_twins_birth:&crate::Field<bool>, river_drake_jet_birth:&crate::Field<bool>, tricorn_spells_birth:&crate::Field<bool>, pentacorn_spells_birth:&crate::Field<bool>, valta_moonbeam_birth:&crate::Field<bool>, heptacorn_spells_birth:&crate::Field<bool>, dragon_flight_cooldown_birth:&crate::Field<bool>, heartless_summons_birth:&crate::Field<bool>, no_enemy_energy_birth:&crate::Field<bool>, strong_power_potions_birth:&crate::Field<bool>, encounter_density_birth:&crate::Field<bool>, unspeak_cooldowns_birth:&crate::Field<bool>, small_power_potions_birth:&crate::Field<bool>, normal_allies_birth:&crate::Field<bool>, whole_power_potions_birth:&crate::Field<bool>, power_rings_birth:&crate::Field<bool>, no_water_stamps_birth:&crate::Field<bool>, first_sight_grace_birth:&crate::Field<bool>, danger_hearts_birth:&crate::Field<bool>, composite_bow_upgrade_birth:&crate::Field<bool>, linear_amulet_damage_birth:&crate::Field<bool>, enemy_offense_tuning_birth:&crate::Field<bool>, chimera_offense_tuning_birth:&crate::Field<bool>, rooms_first_birth:&crate::Field<bool>, rooms_first_fungus_feasts_birth:&crate::Field<bool>, rooms_first_cyclic_vents_birth:&crate::Field<bool>, rooms_first_native_birth:&crate::Field<bool>, rooms_first_everdark_birth:&crate::Field<bool>, rooms_first_linked_mechs_birth:&crate::Field<bool>, rooms_first_waterfall_slots_birth:&crate::Field<bool>, rooms_first_plant_groves_birth:&crate::Field<bool>, rooms_first_blizzard_birth:&crate::Field<bool>, rooms_first_shifting_pits_birth:&crate::Field<bool>, rooms_first_puddles_birth:&crate::Field<bool>, rooms_first_outposts_birth:&crate::Field<bool>, rooms_first_corn_outposts_birth:&crate::Field<bool>, collapse_landing_and_teeth_from:&crate::Field<usize>) -> Result<Run, String> {
+     let mut r = new_run_shell_revision_policy(seed, "Avatar", false, 52., starter_policy)?;
+     r.loot_redesign_birth = loot_birth.clone();
+     r.encounter_cycle_birth = encounter_birth.clone();
+@@ -992,6 +993,7 @@ pub(crate) fn create_avatar_run_replay_policies(seed: &str, policy: &crate::Fiel
+     r.rooms_first_shifting_pits_birth = rooms_first_shifting_pits_birth.clone();
+     r.rooms_first_puddles_birth = rooms_first_puddles_birth.clone();
+     r.rooms_first_outposts_birth = rooms_first_outposts_birth.clone();
++    r.rooms_first_corn_outposts_birth = rooms_first_corn_outposts_birth.clone();
+     crate::finale::apply_landing_policy(&mut r, collapse_landing_and_teeth_from, 0);
+     r.unspeak_cooldowns_birth = unspeak_cooldowns_birth.clone();
+     r.encounter_density_birth = encounter_density_birth.clone();
+diff --git a/crates/corpse-core/src/storage.rs b/crates/corpse-core/src/storage.rs
+index 200d0246ae70482aa04421f14f67b9658d158e14..7ac2d5f203243173ce7b1fbc0377824c4cb1db9c 100644
+--- a/crates/corpse-core/src/storage.rs
++++ b/crates/corpse-core/src/storage.rs
+@@ -266,6 +266,9 @@ pub fn validate(run: &Run) -> Result<()> {
+         && run.rooms_first_everdark_birth == crate::Field::Value(true)) {
+         return Err(StorageError("Invalid Man Eating Plant grove generation policy".into()));
+     }
++    if !run.rooms_first_corn_outposts_birth.is_missing() && !(run.rooms_first_corn_outposts_birth == crate::Field::Value(true) && run.rooms_first_outposts_birth.value_or(false)) {
++        return Err(StorageError("Invalid Corn outpost generation policy".into()));
++    }
+     if !run.rooms_first_outposts_birth.is_missing() && !(run.rooms_first_outposts_birth == crate::Field::Value(true) && run.rooms_first_puddles_birth.value_or(false)) {
+         return Err(StorageError("Invalid outpost generation policy".into()));
+     }
+diff --git a/crates/corpse-desktop/src/pack.rs b/crates/corpse-desktop/src/pack.rs
+index 7d91f123df08f42db596b4dc6a6aa203063d6204..b53e0c105bc9aa56b141d9773afaeb7f59ee17c2 100644
+--- a/crates/corpse-desktop/src/pack.rs
++++ b/crates/corpse-desktop/src/pack.rs
+@@ -2255,6 +2255,7 @@ fn supply_note(run:&Run,item:&Item)->String {
+         "healing"=>return format!("Contains liquid which heals {amount} HP."),
+         "energy"=>return format!("Contains liquid which restores {amount} energy."),
+         corpse_core::outpost::CRYSTAL=>corpse_core::outpost::DESCRIPTION,
++        corpse_core::outpost::ELIXIR=>corpse_core::outpost::ELIXIR_DESCRIPTION,
+         "incineration"=>"Bursts into flames upon opening.",
+         "caustic gas"=>"Contains condensed caustic gas.",
+         "paralysis"=>"Contains condensed paralysis gas.",
+diff --git a/crates/corpse-desktop/src/statuses_ui.rs b/crates/corpse-desktop/src/statuses_ui.rs
+index f621201474997fcfe9bf9a3fcae6b3c04f742a75..d2bd588915927a2bd96d82640095f7a32edc7d68 100644
+--- a/crates/corpse-desktop/src/statuses_ui.rs
++++ b/crates/corpse-desktop/src/statuses_ui.rs
+@@ -131,6 +131,7 @@ pub fn inspect_description(revision: f64, status: &Status) -> String {
+         "Corroded" => "Damage reduction is lowered.",
+         "Fire immune" => "Protects against fire damage.",
+         "Burning" => "Takes ongoing fire damage while burning.",
++        "Temporary Immortality" => "Your HP can’t fall below 1 while this elixir lasts.",
+         "Flying" => "Can fly over floor hazards and gaps.",
+         "Lucky" => "Improves the next attack.",
+         "Unlucky" => "Hinders the next attack.",
+@@ -375,6 +376,8 @@ pub fn observe(run: &Run, actor: &Actor) -> Vec<Status> {
+     {
+         push("Squirming helplessly: outside habitat", None);
+     }
++    let immortality=corpse_core::outpost::immortality_turns(run,actor);
++    if immortality>0. {push("Temporary Immortality",Some(immortality));}
+     const TIMED: [(&str, &str); 22] = [
+         ("paralyzed", "Paralyzed"),
+         ("telepathic", "Telepathy"),
+diff --git a/docs/complexity-ledger.md b/docs/complexity-ledger.md
+index 21a6b95dfb787bfc2ed15b03317eea77a9ef5224..1ab82906d34cab833bcecfafee1bcc311edf2a72 100644
+--- a/docs/complexity-ledger.md
++++ b/docs/complexity-ledger.md
+@@ -3072,3 +3072,7 @@ timer, or random draw.
+ ### Hemogoblin Outposts
+ 
+ Outposts compete as one ordinary room feature. The post-lake dry connected-space scan is bounded by the floor grid and room count; each successful encounter samples 5D distinct guard cells and one crystal cell at depth D, without replacement. A room that cannot hold the full count is ineligible. The floor stores each footprint once. A holding guard builds an occupancy set in O(A log A) for A actors on the floor, then searches at most R room cells with O(R log R) ordered-set work plus bounded local movement/hazard checks. This runs only for outpost guards and only when resolving their actions. A guard returning after pursuit uses the existing world pathfinder. Runtime estimates are unmeasured.
++
++### Corn Dimension outpost
++
++Select the highest even Corn from three fixed species using the ordinary horde deck’s Corn biome and depth budget admission. This is O(PM) per distinct depth check, where P is the existing cached deck size and M is the bounded number of distinct species in a pack; no new candidates or runtime encounters are synthesized. Outpost placement reuses the post-lake room scan and requires five free cells. Timer admission and player HP floor checks add O(1) per damage packet, and the existing saved world clock governs the 20-world-turn deadline without a separate tick loop.

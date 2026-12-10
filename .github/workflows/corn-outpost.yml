@@ -1,0 +1,37 @@
+name: Verify Corn outposts and temporary immortality
+on:
+  push:
+    branches: [qa/r52-corn-outpost-20261210]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    env:
+      RUST_MIN_STACK: "33554432"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c2a76a8deab2c1281a9f282e3348c36b573b43a5
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: review
+          persist-credentials: false
+      - name: Verify exact reviewed tree
+        working-directory: source
+        run: |
+          git apply --index ../review/verification/corn-outpost.patch
+          git diff --cached --check
+          test "$(git write-tree)" = "6e5dae402f470ea6dcfec73c34514b0ffa524c0d"
+      - name: Native Corn and Hemogoblin outpost tests
+        working-directory: source
+        run: |
+          cargo test --locked -p corpse-core --lib outpost -- --nocapture
+      - run: sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev
+      - name: Inspector and status panel
+        working-directory: source
+        run: cargo test --locked -p corpse-desktop --bin corpse-desktop status
