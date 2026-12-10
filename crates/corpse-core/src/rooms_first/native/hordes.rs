@@ -312,7 +312,7 @@ pub(super) fn cage_candidates(depth:u32)->Vec<&'static str> {
     d.packs[..d.authored].iter().filter_map(|p|{
         let kind=p.id.strip_prefix("solo:")?;
         // Aquatics and rooted or scripted bodies aren't appropriate for a walk-in stone cell.
-        if d.aquatic.contains(kind) || matches!(kind,"dryad"|"bastidion"|"vent-fungus"|"man-eating-plant"|"hemogoblin-mech"|"hemogoblin-inventor"|"devils-samara-tree") {
+        if d.aquatic.contains(kind) || matches!(kind,"dryad"|"bastidion"|"vent-fungus"|"man-eating-plant"|"hemogoblin-mech"|"hemogoblin-inventor"|"samara") {
             return None;
         }
         let admitted=if target==40 {kind=="dragon"} else {
@@ -825,6 +825,15 @@ mod tests {
         seed:String, run:String, depth:u32, tiles:String, symbols:Vec<String>, rooms:Vec<Room>,
         doors:Vec<usize>,reserved:Vec<usize>,up:usize,loot:Vec<usize>,
         oracle_tier:Option<String>, oracle_lair:Option<String>,
+    }
+
+    #[test]
+    fn caged_monster_roster_excludes_rooted_samara() {
+        // A depth-7 cage draws from depth 12, where the authored Samara
+        // otherwise fits the future floor's biome and threat bands.
+        let candidates = cage_candidates(7);
+        assert!(!candidates.is_empty(), "mobile captives should still be available");
+        assert!(!candidates.contains(&"samara"));
     }
 
     #[test]
