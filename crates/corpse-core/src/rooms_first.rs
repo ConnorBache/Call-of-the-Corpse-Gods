@@ -101,7 +101,7 @@ struct Plan {
 
 fn planner(r: &Run, depth: u32, history: Option<&History>) -> Result<Value, String> {
     if r.rooms_first_native_birth.value_or(false) {
-        return native::generate_with_population_check_and_puddles(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false), r.rooms_first_waterfall_slots_birth.value_or(false), r.rooms_first_plant_groves_birth.value_or(false), r.rooms_first_blizzard_birth.value_or(false),r.rooms_first_shifting_pits_birth.value_or(false),r.rooms_first_puddles_birth.value_or(false),r.rooms_first_outposts_birth.value_or(false),r.rooms_first_corn_outposts_birth.value_or(false),r.rooms_first_pale_outposts_birth.value_or(false),r.rooms_first_bee_outposts_birth.value_or(false),r.rooms_first_caged_monsters_birth.value_or(false),r.rooms_first_coven_outposts_birth.value_or(false),r.rooms_first_loot_pacing_birth.value_or(false),|_|Ok(true));
+        return native::generate_with_population_check_and_puddles(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false), r.rooms_first_waterfall_slots_birth.value_or(false), r.rooms_first_plant_groves_birth.value_or(false), r.rooms_first_blizzard_birth.value_or(false),r.rooms_first_shifting_pits_birth.value_or(false),r.rooms_first_puddles_birth.value_or(false),r.rooms_first_outposts_birth.value_or(false),r.rooms_first_corn_outposts_birth.value_or(false),r.rooms_first_pale_outposts_birth.value_or(false),r.rooms_first_bee_outposts_birth.value_or(false),r.rooms_first_caged_monsters_birth.value_or(false),r.rooms_first_coven_outposts_birth.value_or(false),r.rooms_first_loot_pacing_birth.value_or(false),r.rooms_first_tongue_slides_birth.value_or(false),|_|Ok(true));
     }
 
     let location = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -169,6 +169,64 @@ fn index([x,y]: Pos) -> Result<usize, String> {
     else { Err(format!("Rooms-first planner produced out-of-bounds tile ({x},{y})")) }
 }
 
+// The authored terrain marks the slide, while the material records the local
+// facing and whether it is the last tile. The floor already saves both arrays.
+const TONGUE_FACINGS: [((isize,isize), &str, &str, &str);4] = [
+    ((0,-1),"Tongue north","Tongue end north","↑"),
+    ((1,0),"Tongue east","Tongue end east","→"),
+    ((0,1),"Tongue south","Tongue end south","↓"),
+    ((-1,0),"Tongue west","Tongue end west","←"),
+];
+
+pub(super) fn tongue_finish(d:(isize,isize),continues:bool)->Option<&'static str> {
+    TONGUE_FACINGS.iter().find(|a|a.0==d).map(|a|if continues {a.1} else {a.2})
+}
+
+pub fn tongue_glyph(finish:&str)->Option<&'static str> {
+    TONGUE_FACINGS.iter().find(|a|finish==a.1||finish==a.2).map(|a|a.3)
+}
+
+pub(crate) fn tongue_at(f:&Floor, at:usize)->bool {
+    f.tiles.get(at).is_some_and(|t|t=="floor") &&
+        f.rooms_first_terrain.as_ref().and_then(|v|v.get(at)).is_some_and(|t|t=="tongue slide")
+}
+
+/// A committed entry follows the river trace in the same move. Stop before
+/// a blocked or occupied tile; never push an occupant or exit onto the bank.
+/// O(L * A) worst-case contact queries, O(1) scratch; L is bounded by floor size.
+pub(crate) fn slide_tongue(r:&mut Run,id:f64,old:usize) {
+    if crate::dreamwalking::context_dream(r) {return;}
+    let Some(f)=r.floor() else{return;};
+    let Some(a)=crate::engine::actor(r,id) else{return;};
+    let Some(mut at)=crate::portals::cell(f,a.x,a.y) else{return;};
+    if at==old||!tongue_at(f,at)||crate::environment::is_flying_in(r,a){return;}
+    let start=at;
+    let Some(finishes)=f.rooms_first_materials.as_ref() else{return;};
+    let w=f.width();
+    for _ in 0..f.tiles.len(){
+        let Some(Some(finish))=finishes.get(at) else{break;};
+        let Some(&((dx,dy),_,_,_))=TONGUE_FACINGS.iter().find(|v|finish==v.1) else{break;};
+        let x=(at%w) as f64+dx as f64;
+        let y=(at/w) as f64+dy as f64;
+        let Some(next)=crate::portals::cell(f,x,y) else{break;};
+        if !tongue_at(f,next)||next==old
+            || !crate::engine::actor_passable(r,a,x,y)||crate::engine::bulwark_blocks(r,a,x,y)
+            || !crate::ichor::movement_allowed(r,a,x,y)
+            || f.doors.as_ref().and_then(|d|d.get(&next.to_string())).is_some_and(|d|!d.open)
+            || std::iter::once(&r.player).chain(r.actors_at(r.depth)).any(|other|
+                other.id!=id&&!other.dead.value_or(false)&&other.hp>0.
+                &&crate::dreamwalking::same_plane(r,a,other)&&crate::portals::same_position(r,other,x,y))
+        {break;}
+        at=next;
+    }
+    if at!=start {
+        if let Some(a)=crate::engine::actor_mut_trusted(r,id){
+            a.x=(at%w) as f64;
+            a.y=(at/w) as f64;
+        }
+    }
+}
+
 fn base_tile(tile: &str) -> Result<&str, String> {
     Ok(match tile {
         "wall"|"tree"|"grass"|"chasm"|"speed-up"|"lava"|"acid"|"brimstone"|"teeth"|"mouth"|"brush"|"grate"|"wrongspace"|"up"|"down" => tile,
@@ -178,7 +236,7 @@ fn base_tile(tile: &str) -> Result<&str, String> {
         "incineration trap"|"everdark trap"|"death gas trap"|"ground arms"|
         "wall vent"|"ground vent"|"portal"|"hellfire"|"hellfire river"|
         "chiseled stone"|"rocky earth"|"flesh"|"sand"|"uneven stone"|"honeycomb"|"Extradimensional Space"|
-        "snow"|"ice"|"contorted flesh"|"stomach lining"|"tongue"|"otherworldly stone"|"honey" => "floor",
+        "snow"|"ice"|"contorted flesh"|"stomach lining"|"tongue"|"otherworldly stone"|"honey"|"tongue slide"|"gums" => "floor",
         _ => return Err(format!("Unsupported rooms-first terrain: {tile}")),
     })
 }
@@ -389,7 +447,7 @@ fn populate_borge(draft:&Run,depth:u32)->Result<(Run,Floor),String>{
     native::generate_with_population_check_and_puddles(&draft.seed,depth,
         draft.floors.last().and_then(|f|f.rooms_first_history.as_ref()),&crate::rooms_population::extras(draft,depth),
         crate::finale::landing_and_teeth_current(draft),draft.rooms_first_everdark_birth.value_or(false),
-        true,draft.rooms_first_plant_groves_birth.value_or(false),draft.rooms_first_blizzard_birth.value_or(false),draft.rooms_first_shifting_pits_birth.value_or(false),draft.rooms_first_puddles_birth.value_or(false),draft.rooms_first_outposts_birth.value_or(false),draft.rooms_first_corn_outposts_birth.value_or(false),draft.rooms_first_pale_outposts_birth.value_or(false),draft.rooms_first_bee_outposts_birth.value_or(false),draft.rooms_first_caged_monsters_birth.value_or(false),draft.rooms_first_coven_outposts_birth.value_or(false),draft.rooms_first_loot_pacing_birth.value_or(false),|payload|{
+        true,draft.rooms_first_plant_groves_birth.value_or(false),draft.rooms_first_blizzard_birth.value_or(false),draft.rooms_first_shifting_pits_birth.value_or(false),draft.rooms_first_puddles_birth.value_or(false),draft.rooms_first_outposts_birth.value_or(false),draft.rooms_first_corn_outposts_birth.value_or(false),draft.rooms_first_pale_outposts_birth.value_or(false),draft.rooms_first_bee_outposts_birth.value_or(false),draft.rooms_first_caged_monsters_birth.value_or(false),draft.rooms_first_coven_outposts_birth.value_or(false),draft.rooms_first_loot_pacing_birth.value_or(false),draft.rooms_first_tongue_slides_birth.value_or(false),|payload|{
             let mut floor=floor_from_payload(draft,depth,payload)?;
             let mut trial=draft.clone();
             match crate::rooms_population::install_classified(&mut trial,&mut floor,payload) {

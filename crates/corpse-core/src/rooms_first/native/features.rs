@@ -81,6 +81,7 @@ fn outpost_eligible(biome:usize,expanded:bool)->bool {matches!(biome,1|3|4|6|9)|
 fn pale_outpost_eligible(biome:usize)->bool{matches!(biome,0|1|2|3|4|6|9|11)}
 
 pub(super) const CAGE:&str="caged monster";
+pub(super) const TONGUE_SLIDE:&str="tongue slide";
 const PUDDLE:&str="puddle";
 fn puddle_eligible(biome:usize)->bool {matches!(biome,1|6|9)}
 
@@ -104,7 +105,7 @@ fn hazardous(t:&str)->bool {matches!(t,"chasm"|"mouth"|"hellfire river"|"acid ri
 fn safe(t:&str)->bool {
     matches!(t,"chiseled stone"|"rocky earth"|"flesh"|"grass"|"sand"|"uneven stone"|
         "honeycomb"|"Extradimensional Space"|"snow"|"ice"|"contorted flesh"|
-        "stomach lining"|"tongue"|"otherworldly stone")
+        "stomach lining"|"tongue"|"otherworldly stone"|"gums")
 }
 fn add(p:Point,q:Point)->Point{(p.0+q.0,p.1+q.1)}
 fn sub(p:Point,q:Point)->Point{(p.0-q.0,p.1-q.1)}
@@ -297,7 +298,7 @@ struct Features<'a>{
     blizzards:bool,
     shifting_pits:bool,
     puddles:bool,
-    outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,
+    outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,
     blizzard_shapes:std::cell::OnceCell<Vec<super::lakes::Blob>>,
     waterfall_exits:Cells,
     count:Vec<usize>,
@@ -316,6 +317,7 @@ impl Features<'_>{
         if self.waterfall_slots && waterfall_option(biome,self.blizzards){list.push("waterfall");}
         if self.plant_groves && matches!(biome,3|4){list.push(PLANT_GROVE);}
         if self.puddles && puddle_eligible(biome) {list.push(PUDDLE);}
+        if self.tongue_slides && matches!(biome,10..=12){list.push(TONGUE_SLIDE);}
         if self.shifting_pits && matches!(biome,10|12|13) {list.push("shifting pit");}
         list.extend(traps_for(biome,self.shifting_pits));
         if ground_arms_eligible(biome,self.shifting_pits,self.bee_outposts){list.push(GROUND_ARMS);}
@@ -625,13 +627,14 @@ impl Features<'_>{
                 let removed_doors=strip.iter().copied().filter(|p|self.f.doors.contains(p)).collect();
                 Some(Feature{destinations,removed_doors,..new(strip.iter().map(|&p|(p,kind)).collect(),strip[strip.len()/2])})
             }
-            "river"|"hellfire river"|"acid river"=>{
+            "river"|"hellfire river"|"acid river"|TONGUE_SLIDE=>{
+                let slide=kind==TONGUE_SLIDE;
                 let faces=self.vent_faces();
                 let forbid:Cells=self.fixed.iter().chain(self.paint.keys()).chain(self.actors.keys())
                     .chain(&faces).chain(room.tiles.iter().filter(|p|self.f.terrain[p]=="chasm")).copied().collect();
                 // The shifting-pit flag is also the new native layout birth boundary.
                 // Keep the old river algorithm for historical maps and non-water rivers.
-                let wall_to_wall=kind=="river"&&self.shifting_pits;
+                let wall_to_wall=slide || kind=="river"&&self.shifting_pits;
                 let wall=|p:Point| !self.f.routes.halls.contains(&p)
                     && !self.f.mouths.contains_key(&p) && !self.paint.contains_key(&p)
                     && self.shore.as_ref().map_or_else(
@@ -653,7 +656,7 @@ impl Features<'_>{
                     for _ in 0..3 {
                         wet=outer.iter().copied().filter(|&q|neighbors(q).iter().filter(|p|river.contains(p)||inner.contains(p)||wet.contains(p)).count()>=3).collect();
                     }
-                    let mut tiles=paint(&inner.union(&wet).copied().collect(),"shallow water");
+                    let mut tiles=paint(&inner.union(&wet).copied().collect(),if slide{"gums"}else{"shallow water"});
                     tiles.extend(paint(&river,if kind=="river"{"deep water"}else{kind}));
                     let mut flow:BTreeMap<_,_>=path.windows(2).map(|w|(w[0],sub(w[1],w[0]))).collect();
                     flow.insert(*path.last()?,flow[&path[path.len()-2]]);
@@ -699,7 +702,7 @@ impl Features<'_>{
 pub(super) fn decorate(f:Floor)->Option<Terrain>{decorate_with_everdark(f,false,false)}
 
 pub(super) fn decorate_with_everdark(f:Floor,teeth_disks:bool,everdark:bool)->Option<Terrain>{
-    decorate_inner(f,teeth_disks,everdark,None,false,false,false,false,false,false,false,false,false,false,None)
+    decorate_inner(f,teeth_disks,everdark,None,false,false,false,false,false,false,false,false,false,false,None,false)
 }
 pub(super) fn bare(floor:Floor)->Option<Terrain>{
     let extra=BTreeMap::new();
@@ -707,10 +710,10 @@ pub(super) fn bare(floor:Floor)->Option<Terrain>{
     Some(Terrain{floor,control,extra,features:vec![],waterfalls:vec![],goal:vec![],blank:BTreeSet::new(),graph:vec![],
         kept_free:Cells::new(),removed_doors:Cells::new(),paint:BTreeMap::new(),actors:BTreeMap::new(),milestone:None})
 }
-pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>)->Option<Terrain>{
-    decorate_inner(f,teeth_disks,true,Some(shore),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from)
+pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool)->Option<Terrain>{
+    decorate_inner(f,teeth_disks,true,Some(shore),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides)
 }
-fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>)->Option<Terrain>{
+fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool)->Option<Terrain>{
     let mut rng=Random::from_str(&format!("{}:{}:meaningful-terrain",f.seed,f.depth));
     let (graph,by_room,chains)=geometry(&f);
     let goal:Vec<_>=f.biomes.iter().map(|_|1+rng.below(2)).collect();
@@ -724,7 +727,7 @@ fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>
     if let Some(z)=&shore {fixed.extend(z.waterline.keys().chain(z.diagonal_repairs.keys()).copied());}
     let mut s=Features{f:&f,shore,features:vec![],blank:BTreeSet::new(),graph,by_room,chains,fixed,
         removed_doors:Cells::new(),paint:BTreeMap::new(),extra:BTreeMap::new(),actors:BTreeMap::new(),
-        used:BTreeSet::new(),waterfall_rooms:BTreeSet::new(),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,blizzard_shapes:Default::default(),waterfall_exits,count:vec![0;goal.len()],goal,milestone:None};
+        used:BTreeSet::new(),waterfall_rooms:BTreeSet::new(),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides,blizzard_shapes:Default::default(),waterfall_exits,count:vec![0;goal.len()],goal,milestone:None};
     let mut order:Vec<_>=(0..f.biomes.len()).collect();
     rng.shuffle(&mut order);
     for _ in 0..2{
@@ -1078,7 +1081,7 @@ fn ground_arms_generation_respects_real_post_lake_placement(){
         for seed in 260..350{
             let Some(f)=biomes::build(seed,26,Some(vec![b;3]))else{continue;};
             let Some(base)=bare(f).and_then(|t|super::lakes::install_before_doors(t,true,true))else{continue;};
-            let Some(z)=super::lakes::finish_features_with_puddles(base,true,true,true,true,true,false,false,false,false,true,false,None)else{continue;};
+            let Some(z)=super::lakes::finish_features_with_puddles(base,true,true,true,true,true,false,false,false,false,true,false,None,false)else{continue;};
             for arms in z.terrain.features.iter().filter(|f|f.kind==GROUND_ARMS){
                 found=true;
                 let area=arms.tiles.len();
@@ -1131,4 +1134,30 @@ fn pale_outpost_habitats_and_shared_flesh_biomes(){
     assert!(crate::outpost::PALES.iter().all(|m|allowed(10,m)));
     assert!(!crate::outpost::GREATER_PALES.iter().all(|m|allowed(25,m)));
     assert!(crate::outpost::GREATER_PALES.iter().all(|m|allowed(26,m)));
+}
+
+#[test]
+fn tongue_slides_use_native_river_shapes_in_each_authored_biome() {
+    let mut seen=Cells::new();
+    for n in 0..64{
+        let depth=18+n%12;
+        let target=10+n as usize%3;
+        let Some(f)=biomes::build(n as u64,depth,Some(vec![target;3]))else{continue;};
+        let Some(z)=bare(f).and_then(|m|super::lakes::install_current(m,true))
+            .and_then(|m|super::lakes::finish_features_with_puddles(m,true,true,true,true,true,true,true,true,true,true,true,Some(10),true))else{continue;};
+        for f in z.terrain.features.iter().filter(|f|f.kind==TONGUE_SLIDE){
+            let biome=z.terrain.floor.biomes[z.terrain.floor.rooms[f.rooms[0]].part];
+            assert!(matches!(biome,10..=12));
+            let slide:Cells=f.tiles.iter().filter_map(|(&p,&t)|(t==TONGUE_SLIDE).then_some(p)).collect();
+            assert!(slide.len()>=5);
+            assert_eq!(slide.len(),f.flow.len());
+            assert_eq!(f.river_caps.len(),2);
+            assert!(f.tiles.values().any(|&t|t=="gums"));
+            let last=f.flow.iter().filter(|&(&p,&d)|!slide.contains(&add(p,d))).count();
+            assert_eq!(last,1);
+            seen.insert((biome as i16,0));
+        }
+        if seen.len()==3{return;}
+    }
+    panic!("Tongue Slide did not generate in each biome: {seen:?}");
 }

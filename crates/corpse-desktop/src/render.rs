@@ -2941,6 +2941,9 @@ impl Painter {
                 let glyph = if centered_arrow { &cell.arrow } else { &cell.glyph };
                 self.water_glyph(glyph, x+(cw-gw)/2, y+(ch-gh)/2, gw, gh, ink, water_phase.unwrap_or(0.));
                 None
+            } else if cell.label == "tongue slide" && matches!(cell.glyph.as_str(),"↑"|"→"|"↓"|"←") {
+                self.water_glyph(&cell.glyph, x+(cw-gw)/2, y+(ch-gh)/2, gw, gh, ink, 0.);
+                None
             } else if cell.italic && cell.glyph == "0" {
                 self.map_glyph_placed('0', x + (cw - gw) / 2 + gw / 8,
                     y + (ch - gh) / 2, (gw * 3 / 4).max(1), gh, ink, 1., true, None)
