@@ -278,6 +278,19 @@ pub(super) fn corn_guard_pair(depth:u32)->Option<[&'static str;2]>{
     None
 }
 
+/// The scripted biome exception is scoped to the outpost only. A band
+/// match for any of its four Greater solo species upgrades the entire group.
+pub(super) fn pale_outpost_roster(depth:u32)->[&'static str;6]{
+    let b=budget(depth);
+    let average=average_slot_budget(b,slot_count(depth));
+    let (low,_,high)=Tier::Average.band(true);
+    let has_greater=deck().packs.iter().any(|p|
+        p.id.strip_prefix("solo:").is_some_and(|id|crate::outpost::GREATER_PALES.contains(&id)) &&
+        p.points<=b.hi+EPS && p.blessings as usize<=b.bless_hi &&
+        p.points+EPS>=low*average && p.points<=high*average+EPS);
+    if has_greater {crate::outpost::GREATER_PALES}else{crate::outpost::PALES}
+}
+
 fn tiers(depth:u32,rng:&mut Random) -> Vec<Tier> {
     let n = slot_count(depth);
     let high = n/5 + usize::from(rng.below(5) < n%5);

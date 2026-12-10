@@ -99,7 +99,7 @@ struct Plan {
 
 fn planner(r: &Run, depth: u32, history: Option<&History>) -> Result<Value, String> {
     if r.rooms_first_native_birth.value_or(false) {
-        return native::generate_with_population_check_and_puddles(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false), r.rooms_first_waterfall_slots_birth.value_or(false), r.rooms_first_plant_groves_birth.value_or(false), r.rooms_first_blizzard_birth.value_or(false),r.rooms_first_shifting_pits_birth.value_or(false),r.rooms_first_puddles_birth.value_or(false),r.rooms_first_outposts_birth.value_or(false),r.rooms_first_corn_outposts_birth.value_or(false),|_|Ok(true));
+        return native::generate_with_population_check_and_puddles(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false), r.rooms_first_waterfall_slots_birth.value_or(false), r.rooms_first_plant_groves_birth.value_or(false), r.rooms_first_blizzard_birth.value_or(false),r.rooms_first_shifting_pits_birth.value_or(false),r.rooms_first_puddles_birth.value_or(false),r.rooms_first_outposts_birth.value_or(false),r.rooms_first_corn_outposts_birth.value_or(false),r.rooms_first_pale_outposts_birth.value_or(false),|_|Ok(true));
     }
 
     let location = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -379,7 +379,7 @@ fn populate_borge(draft:&Run,depth:u32)->Result<(Run,Floor),String>{
     native::generate_with_population_check_and_puddles(&draft.seed,depth,
         draft.floors.last().and_then(|f|f.rooms_first_history.as_ref()),&crate::rooms_population::extras(draft,depth),
         crate::finale::landing_and_teeth_current(draft),draft.rooms_first_everdark_birth.value_or(false),
-        true,draft.rooms_first_plant_groves_birth.value_or(false),draft.rooms_first_blizzard_birth.value_or(false),draft.rooms_first_shifting_pits_birth.value_or(false),draft.rooms_first_puddles_birth.value_or(false),draft.rooms_first_outposts_birth.value_or(false),draft.rooms_first_corn_outposts_birth.value_or(false),|payload|{
+        true,draft.rooms_first_plant_groves_birth.value_or(false),draft.rooms_first_blizzard_birth.value_or(false),draft.rooms_first_shifting_pits_birth.value_or(false),draft.rooms_first_puddles_birth.value_or(false),draft.rooms_first_outposts_birth.value_or(false),draft.rooms_first_corn_outposts_birth.value_or(false),draft.rooms_first_pale_outposts_birth.value_or(false),|payload|{
             let mut floor=floor_from_payload(draft,depth,payload)?;
             let mut trial=draft.clone();
             match crate::rooms_population::install_classified(&mut trial,&mut floor,payload) {
@@ -611,4 +611,33 @@ fn outpost_reaches_native_run_with_exact_guards_and_unique_crystal() {
         return;
     }
     panic!("No outpost among 32 fresh native seeds");
+}
+
+#[test]
+fn pale_outpost_real_pickup_and_heart_rules(){
+    for seed in 0..48{
+        let Ok(mut r)=crate::startup::create_avatar_run_rooms_first_native(&format!("pale-outpost-start-{seed}"))else{continue};
+        let Some(a)=r.actors_at(r.depth).iter().find(|a|crate::outpost::guards(&r,a)
+            && a.creature_kind.as_ref().is_some_and(|s|s.starts_with("pale:")))else{continue};
+        let site=crate::engine::condition(a,crate::outpost::ROOM);
+        let room_id=site as usize%10000-1;
+        let mut roster=vec![];
+        for a in r.actors_at(r.depth).iter().filter(|a|crate::engine::condition(a,crate::outpost::ROOM)==site){
+            let species=a.creature_kind.as_ref().unwrap().as_str();
+            roster.push(species);
+            assert_eq!(a.heartless.value_or(false),!matches!(species,"pale:Breather"|"pale:Screamer"));
+        }
+        roster.sort_unstable();
+        let mut expected=crate::outpost::PALES;
+        expected.sort_unstable();
+        assert_eq!(roster,expected);
+        let id=r.floor().unwrap().outpost_rooms.as_ref().unwrap()[&room_id].crystal_id.unwrap();
+        let g=r.ground[&r.depth.to_string()].iter().find(|g|g.item.id==id).unwrap();
+        assert_eq!(g.item.effect.as_ref().map(String::as_str),Some(crate::outpost::CRYSTAL));
+        r.player.x=g.x;r.player.y=g.y;
+        assert!(crate::inventory::collect_underfoot(&mut r,20.).unwrap()>0);
+        assert!(!r.actors_at(r.depth).iter().any(|a|crate::engine::condition(a,crate::outpost::ROOM)==site&&crate::outpost::guards(&r,a)));
+        return;
+    }
+    panic!("No Pale outpost in native floor-one samples");
 }

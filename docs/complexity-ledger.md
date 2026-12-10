@@ -3076,3 +3076,7 @@ Outposts compete as one ordinary room feature. The post-lake dry connected-space
 ### Corn Dimension outpost
 
 Select the highest even solo Corn in the floor’s authored Medium threat band, falling back to High. The three fixed candidates also use the ordinary deck’s Corn biome and depth-budget admission. If no solo qualifies, this feature is ineligible. This is O(PM) per distinct depth check, where P is the existing cached deck size and M is the bounded number of distinct species in a pack; no new candidates or runtime encounters are synthesized. Outpost placement reuses the post-lake room scan and requires five free cells. Timer admission and player HP floor checks add O(1) per damage packet, and the existing saved world clock governs the 20-world-turn deadline without a separate tick loop.
+
+### Pale Outposts and expanded Flesh habitats
+
+Pale Outposts reuse the existing room-footprint, reward pickup, and guard movement code; six guards plus one crystal require seven free connected cells. At feature evaluation, the generator scans the cached horde deck for an eligible Greater solo in the authored Medium band (O(P), P packs; the compared species list is fixed at six entries). No ordinary species habitat assignments change. Early Flesh and Belly of the Beast join the other eligible Hemogoblin habitats under the new birth policy. No change to per-turn asymptotic costs.

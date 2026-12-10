@@ -325,10 +325,10 @@ pub(super) fn generate_with_shifting(
     seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,
     admit:impl FnMut(&mut Stairs)->bool,
 )->Option<(Stairs,usize)>{
-    generate_with_puddles(seed,depth,anchor,reserved,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,admit)
+    generate_with_puddles(seed,depth,anchor,reserved,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,admit)
 }
 pub(super) fn generate_with_puddles(
-    seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,
+    seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,
     mut admit:impl FnMut(&mut Stairs)->bool,
 )->Option<(Stairs,usize)>{
     let mut roll=Random::from_str(&format!("{seed}:{depth}:stair-layout"));
@@ -338,7 +338,7 @@ pub(super) fn generate_with_puddles(
             // All new native starts use the new terrain pipeline; historical
             // seeds keep their exact room-feature-before-lake layout.
             features::bare(f).and_then(|t|lakes::install_before_doors(t,true,shifting_pits))
-                .and_then(|z|lakes::finish_features_with_puddles(z,teeth_disks,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts))
+                .and_then(|z|lakes::finish_features_with_puddles(z,teeth_disks,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts))
         } else {
             features::decorate_with_everdark(f,teeth_disks,false).and_then(|t|lakes::install_current(t,false))
         });
@@ -459,7 +459,7 @@ fn puddles_in_the_native_entry_use_shallows_and_scripted_eels() {
     for (depth,limit) in [(3,18),(9,14),(12,14),(16,14)] {
         for i in 0..limit {
             let seed=format!("puddle-entry-{depth}-{i}");
-            let Some((s,_))=generate_with_puddles(&seed,depth,None,&Cells::new(),true,true,true,true,true,true,true,false,false,|_|true) else {continue};
+            let Some((s,_))=generate_with_puddles(&seed,depth,None,&Cells::new(),true,true,true,true,true,true,true,false,false,false,|_|true) else {continue};
             let terrain=s.terrain();
             for f in terrain.features.iter().filter(|f|f.kind=="puddle") {
                 let biome=terrain.floor.biomes[terrain.floor.rooms[f.rooms[0]].part];

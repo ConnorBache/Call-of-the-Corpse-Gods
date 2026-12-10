@@ -13,9 +13,12 @@ pub(crate) const ROOM:&str="hemogoblinOutpostRoom";
 pub(crate) const ENGAGED:&str="hemogoblinOutpostEngaged";
 pub(crate) const HEMOMANCER:&str="hemogoblin-bloodmancer";
 pub(crate) const HEART_LIMIT:usize=3;
+pub(crate) const PALES:[&str;6]=["pale:Breather","pale:Screamer","pale:Biter","pale:Biter","pale:Spitter","pale:Spitter"];
+pub(crate) const GREATER_PALES:[&str;6]=["pale:Greater Breather","pale:Greater Screamer","pale:Greater Biter","pale:Greater Biter","pale:Greater Spitter","pale:Greater Spitter"];
 
 pub(crate) fn heartless(species:&str, remaining:&mut usize)->bool{
-    if matches!(species,"horn-3"|"horn-5"|"horn-7"){return false;}
+    if matches!(species,"horn-3"|"horn-5"|"horn-7"|
+        "pale:Breather"|"pale:Screamer"|"pale:Greater Breather"|"pale:Greater Screamer"){return false;}
     if species!=HEMOMANCER||*remaining==0{return true;}
     *remaining-=1;
     false

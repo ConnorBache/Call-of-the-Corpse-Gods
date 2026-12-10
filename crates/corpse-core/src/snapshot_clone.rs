@@ -118,6 +118,7 @@ fn clone_snapshot_state(run:&Run)->Run {
         rooms_first_puddles_birth: run.rooms_first_puddles_birth.clone(),
         rooms_first_outposts_birth: run.rooms_first_outposts_birth.clone(),
         rooms_first_corn_outposts_birth: run.rooms_first_corn_outposts_birth.clone(),
+        rooms_first_pale_outposts_birth: run.rooms_first_pale_outposts_birth.clone(),
             unspeak_cooldowns_birth: run.unspeak_cooldowns_birth.clone(),
             encounter_density_birth: run.encounter_density_birth.clone(),
             apollyon_route_birth: run.apollyon_route_birth.clone(),
