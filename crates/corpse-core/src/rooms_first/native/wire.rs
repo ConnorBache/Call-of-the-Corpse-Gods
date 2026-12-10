@@ -156,9 +156,14 @@ pub(super) struct Prepared{
     pub occupied:Cells,
     pub draws:Vec<Draw>,
 }
+#[cfg(test)]
 pub(super) fn prepare(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool)->Option<Prepared>{
+    prepare_with_everdark(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,false)
+}
+
+pub(super) fn prepare_with_everdark(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool)->Option<Prepared>{
     let mut primary=None;
-    let (stairs,_inner_attempt)=stairs::generate(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,|s|match objectives::primary(s){
+    let (stairs,_inner_attempt)=stairs::generate_with_everdark(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,everdark,|s|match objectives::primary(s){
         Ok(obj)=>{primary=obj;true}
         Err(())=>false,
     })?;
