@@ -3776,7 +3776,7 @@ fn dispatch(
             effects.gameplay_pause.hold_outcome(action_sequence::observe(&sequence_before,&profile));
         }
     }
-    effects.sequence.capture_run(&sequence_before, frames, &effects.cues, &profile);
+    effects.sequence.capture_run_borrowed(&sequence_before, frames, &effects.cues, &profile);
     if let Some(before)=before_travel {effects.firebolt_terrain.capture(before,&effects.cues);}
     effects.defer_until_frame(now);
     if let (Some(recorder),Some(start),Some(engine_elapsed))=(&effects.turn_bad,turn_start,engine_elapsed) {
