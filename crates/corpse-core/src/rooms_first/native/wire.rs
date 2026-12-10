@@ -149,6 +149,7 @@ fn mob(species:&str,at:Point,pack:Option<&str>,instance:Option<usize>,scripted:b
 }
 
 pub(super) struct Prepared{
+    waterfalls:Vec<(Point,u8)>,
     pub stairs:Stairs,
     pub objective:Option<Objective>,
     pub sphinx:Option<Sphinx>,
@@ -175,7 +176,8 @@ pub(super) fn prepare_with_everdark(seed:&str,terrain_seed:&str,depth:u32,anchor
     let mut items=loot::deck(seed,depth);
     items.extend((0..extras.len()).map(|i|format!("{PREFIX}{i}")));
     let draws=g.place(seed,items).ok()?;
-    Some(Prepared{stairs,objective,sphinx,sphinx_first_depth,occupied,draws})
+    let waterfalls=if everdark{waterfalls::plan(&stairs,&occupied)}else{vec![]};
+    Some(Prepared{waterfalls,stairs,objective,sphinx,sphinx_first_depth,occupied,draws})
 }
 
 pub(super) fn express(pre:&Prepared,outer_attempt:usize,extras:&[Value],mut mobs:Vec<Value>,horde:Value,
@@ -231,14 +233,16 @@ pub(super) fn express(pre:&Prepared,outer_attempt:usize,extras:&[Value],mut mobs
         let mut cells:Vec<_>=r.tiles.iter().copied().collect();cells.sort_by_key(|&p|pos(p));
         json!({"part":r.part,"center":r.center,"cells":cells})
     }).collect();
-    Some(json!({
+    let mut output=json!({
         "version":1,"ok":true,"width":W,"height":H,"depth":f.depth,"geometry_seed":f.seed,"geometry_retry":outer_attempt,
         "tiles":tiles,"ground":ground,"materials":materials,"biomes":biomes,"up":stairs.up,"down":stairs.down,"doors":doors,
         "torches":torches,"currents":currents,"lava_light":lava_light,"portals":portals,"wrongspace":wrongspace,
         "vents":vents,"mobs":mobs,"loot":loot,"objective":pre.objective,
         "history":{"next_up_anchor":stairs.down.as_ref().map(|n|n.middle),"sphinx_first_depth":pre.sphinx_first_depth},
         "horde":horde,"partitions":partitions,"rooms":rooms,"sphinx":pre.sphinx
-    }))
+    });
+    if !pre.waterfalls.is_empty(){ output["waterfalls"]=json!(pre.waterfalls); }
+    Some(output)
 }
 
 pub(super) fn express_horde_mob(species:&str,at:usize,pack:Option<&str>,instance:Option<usize>,scripted:bool,blessings:u32)->Value{
@@ -279,3 +283,6 @@ fn matches_shipped_wire_fields_except_versioned_ordinary_horde_selection(){
         assert_eq!(hash(&kept),expected,"wire parity seed {seed} depth {depth}");
     }
 }
+
+#[path="waterfalls.rs"]
+mod waterfalls;

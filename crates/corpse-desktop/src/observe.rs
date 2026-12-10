@@ -809,7 +809,7 @@ fn observe_palette(run: &Run, profile: &crate::appearance_profile::Profile, fles
         for cell in &mut cells {
             let i = cell.y * width + cell.x;
             if active.contains(&i) || (item_cells.contains(&i) && cell.label != "Fire") {
-                cell.animations.retain(|anim| matches!(anim, crate::render::Animation::Razorleaves { .. }));
+                cell.animations.retain(|anim| matches!(anim, crate::render::Animation::Razorleaves { .. } | crate::render::Animation::Waterfall));
             }
         }
         crate::illumination_ui::finish_cells(&mut cells, &light, width, profile);
@@ -1808,6 +1808,7 @@ fn terrain_frame_palette(
                     else { profile.number(&format!("terrain.{tile}.animationSpeed")) },
             });
         }
+        if o.direct && o.rooms_waterfall!=0 {animations.push(crate::render::Animation::Waterfall);}
         if let Some(h) = &o.hazards {
             if h.razorleaves.value_or(false) {
                 razorleaf_appearance(profile,o,x,y,seed,source_material_background,&mut bg,ctx,observation.all_seeing,&mut animations);
@@ -2205,6 +2206,7 @@ fn terrain_frame_palette(
             emphasis: glyph_emphasis,
             underlays,
             material_background: Some(source_material_background),
+            waterfall:o.rooms_waterfall,
             current: o.current,
             direct: o.direct,
             fg,
@@ -3607,5 +3609,63 @@ mod wall_face_tests {
         let remembered=replay(&with_torch);
         assert_eq!(remembered,replay(&without));
         assert!(remembered.2);
+    }
+}
+
+#[cfg(test)]
+mod waterfall_integration_tests{
+    use super::*;
+
+    #[test]
+    fn generated_waterfall_survives_save_and_is_rendered_and_inspectable(){
+        let mut run=corpse_core::startup::create_avatar_run_rooms_first_native("waterfall-render-test").unwrap();
+        corpse_core::startup::ensure_floors(&mut run,30).unwrap();
+        let save=corpse_core::storage::serialize(&run).unwrap();
+        let mut run=corpse_core::storage::deserialize(&save).unwrap();
+        let depth=run.floors.iter().find(|f|f.rooms_first_waterfalls.as_ref().is_some()).expect("generated waterfall").depth;
+        run.depth=depth;
+        let f=run.floor().unwrap();
+        let width=f.width();
+        let at=*f.rooms_first_waterfalls.as_ref().unwrap().iter()
+            .find(|(_,mark)|**mark&corpse_core::rooms_first::WATERFALL_DROP!=0).unwrap().0;
+        assert_eq!(f.tiles[at],"chasm");
+        let expected=f.rooms_first_waterfalls.clone();
+        let mut malformed=run.clone();
+        malformed.floor_mut().unwrap().rooms_first_waterfalls=indexmap::IndexMap::from([(usize::MAX,129u8)]).into();
+        assert!(corpse_core::storage::deserialize(&corpse_core::storage::serialize(&malformed).unwrap()).is_err());
+        if !run.player.abilities.iter().any(|s|s==corpse_core::future_floor::ID){
+            run.player.abilities.push(corpse_core::future_floor::ID.into());
+        }
+        corpse_core::future_floor::capture_entry(&mut run).unwrap();
+        run.floor_mut().unwrap().rooms_first_waterfalls=corpse_core::Field::Missing;
+        assert!(corpse_core::future_floor::restore(&mut run).unwrap());
+        assert_eq!(run.floor().unwrap().rooms_first_waterfalls,expected);
+        let unseen=observe(&run);
+        for c in unseen.terrain_snapshot.as_ref().unwrap().cells.iter().filter(|c|!c.current&&!c.remembered){
+            assert_eq!(c.rooms_waterfall,0,"unseen waterfall metadata must not leak");
+        }
+        run.player.conditions.insert("allSeeingReveal".into(),1.);
+        run.player.conditions.insert("allSeeingDepth".into(),depth);
+        let actual=observe(&run);
+        assert!(actual.cells[..actual.terrain_count].iter().any(|c|c.waterfall!=0));
+        let report=crate::inspection_ui::observe_tile(&run,at%width,at/width);
+        assert!(report.scene.to_lowercase().contains("waterfall"),"{:?}",report.scene);
+        let mut p=crate::render::Painter::new();
+        p.try_resize(1280,800).unwrap();
+        p.set_responsive_canvas(true);
+        p.game_at(&actual,"",false,550.);
+        let actual_pixels=p.pixels.clone();
+        run.floor_mut().unwrap().rooms_first_waterfalls=corpse_core::Field::Missing;
+        let control=observe(&run);
+        p.game_at(&control,"",false,550.);
+        assert_ne!(p.pixels,actual_pixels);
+        if let Ok(dir)=std::env::var("CORPSE_WATERFALL_CAPTURE"){
+            std::fs::create_dir_all(&dir).unwrap();
+            let file=std::fs::File::create(format!("{dir}/native-waterfall-floor-{depth:.0}.png")).unwrap();
+            let mut png=png::Encoder::new(file,p.width as u32,p.height as u32);
+            png.set_color(png::ColorType::Rgba);
+            png.set_depth(png::BitDepth::Eight);
+            png.write_header().unwrap().write_image_data(&actual_pixels).unwrap();
+        }
     }
 }

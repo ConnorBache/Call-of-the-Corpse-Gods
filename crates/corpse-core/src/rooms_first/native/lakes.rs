@@ -9,7 +9,7 @@ const LIQUIDS:[&[&str];14]=[
     &["water"],&["chasm"],&["honey"],&[],&["chasm","ice"],
     &["brimstone","lava","hellfire","chasm"],&["acid"],&[],&["hellfire","lava","chasm","acid"],
 ];
-fn lake_options(biome:usize, new_layout:bool)->&'static [&'static str] {
+pub(super) fn lake_options(biome:usize, new_layout:bool)->&'static [&'static str] {
     if new_layout {
         match biome {
             2 => return &["water","acid","chasm","teeth"], // Early Flesh

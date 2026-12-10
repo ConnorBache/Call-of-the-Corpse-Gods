@@ -128,15 +128,9 @@ pub fn observe(run: &Run) -> PackHud {
             let label=if bow {
                 if i.ranged_weapon.as_ref().is_some_and(|k|k=="composite-bow") {"Composite Bow".into()} else {"Bow".into()}
             } else {
-                let full=crate::pack::ground_name(run,i);
-                match full.strip_suffix(" Amulet") {
-                    Some(effect)=>format!("{effect} Am."),
-                    None=>full,
-                }
+                crate::pack::amulet_base(i).unwrap_or_else(||crate::pack::ground_name(run,i))
             };
-            let tier=if !bow && corpse_core::revision52_amulet_tiers::enabled(run) {
-                corpse_core::revision52_amulet_tiers::profile(run,i).map(|p|p.tier)
-            } else {None};
+            let tier=if bow {None} else {crate::pack::floor_panel_amulet_tier(run,i)};
             out.items.push(ItemAction{source:QuickSource::Item(i.id),label,amulet:!bow,arrows:bow.then_some(arrows as u32),
                 reserve:resource_ui::amulet_reserve(i,revision),tier,
                 hint:None});
@@ -558,7 +552,7 @@ fn item_detail(item:&ItemAction)->String {
     item.arrows.map_or_else(||item.hint.clone().unwrap_or_else(||"Apply".to_owned()), |n|format!("{n} arrows"))
 }
 fn item_name_width(p:&Painter,item:&ItemAction,rail:i32)->i32 {
-    if item.amulet { return rail-74; }
+    if item.amulet { return rail-66; }
     if item.reserve.is_some() { return rail-68; }
     // Short hints like ON/Ready leave more text room than a full meter.
     // Right edge = rail − 9; reserve the 7px left inset and a 4px gap.
@@ -570,7 +564,7 @@ fn paint_amulet_aim_dot(p:&mut Painter,x:i32,y:i32) {
 }
 pub fn right_slot(row:Rect)->Rect {Rect(row.0+row.2-53,row.1+(row.3-13)/2,48,13)}
 pub(crate) fn tier_suffix(tier:Option<u8>)->String{
-    match tier {Some(n)=>format!(" +{}",n.saturating_sub(1)),None=>String::new()}
+    crate::display_names::amulet_suffix(tier)
 }
 /// Divine powers and item abilities share one size across every loadout.
 pub const ABILITY_LABEL_SIZE: u16 = DENSE_LABEL_SIZE;
@@ -735,7 +729,7 @@ mod tests {
         let slots=tracks.item_geometry();
         let row=slots.row(new.pack_hud.items.iter().position(|a|a.source==QuickSource::Item(id+1.)).unwrap());
         let size=ABILITY_LABEL_SIZE;
-        let suffix=Rect(rail.0+7+resource_ui::text_width(&p,"Firebolt Am. ",size),row.1+(row.3-size as i32)/2,
+        let suffix=Rect(rail.0+7+resource_ui::text_width(&p,"Firebolt Amulet ",size),row.1+(row.3-size as i32)/2,
             resource_ui::text_width(&p,"+4",size),size as i32);
         let native=p.logical_damage_rect(suffix.0,suffix.1,suffix.2,suffix.3).unwrap();
         let pixels=|p:&Painter,b:crate::render::damage::Rect| {
@@ -949,8 +943,8 @@ mod tests {
         let mut v=crate::observe::observe(&run);
         let idx=|id|v.pack_hud.items.iter().position(|a|a.source==QuickSource::Item(id)).unwrap();
         let (row_a,row_b)=(idx(fire),idx(other));
-        assert_eq!(v.pack_hud.items[row_a].label,"Firebolt Am.");
-        assert_eq!(crate::pack::ground_name(&run,run.inventory.last().unwrap()),"Firebolt Amulet");
+        assert_eq!(v.pack_hud.items[row_a].label,"Firebolt Amulet");
+        assert_eq!(crate::pack::ground_name(&run,run.inventory.last().unwrap()),"Firebolt Amulet +0");
         let crate::pack::PackAction::Target(target)=activate_quick(&run,QuickSource::Item(fire)) else {
             panic!("Firebolt must enter targeting");
         };
@@ -983,8 +977,8 @@ mod tests {
         let r=sample();
         for (effect,old,new) in [("teleportation","Amulet of Teleportation","Vanish Amulet"),("obstruction","Amulet of Obstruction","Wall Amulet")] {
             let i=Item{kind:"amulet".into(),name:old.into(),effect:effect.to_string().into(),amulet_tier:9.0.into(),..Default::default()};
-            assert_eq!(crate::pack::ground_name(&r,&i),new);
-            assert!(crate::pack::displayed_name(&r,&i).ends_with(new));
+            assert_eq!(crate::pack::ground_name(&r,&i),format!("{new} +8"));
+            assert_eq!(crate::pack::displayed_name(&r,&i),format!("{new} +8"));
             assert_eq!(i.name,old);
             assert_eq!(i.effect.as_ref().unwrap(),effect);
         }
@@ -1005,10 +999,16 @@ mod tests {
         assert!(p.measure_text_role(role,&mask.label,11)>f64::from(width));
         assert_eq!(fitted_name(&p,role,&mask.label,"",width,size),mask.label);
         assert_eq!(fitted_name(&p,role,"Bow","",width,size),"Bow");
-        let item="Lightning Am.";
+        let item="Lightning Amulet";
         let suffix=" +99";
         let total=p.measure_text_role(role,&format!("{item}{suffix}"),9).ceil() as i32;
-        assert_eq!(fitted_name(&p,role,item,suffix,total,size),"Lightning Am. +99");
+        assert_eq!(fitted_name(&p,role,item,suffix,total,size),"Lightning Amulet +99");
+        let rail=ItemAction{amulet:true,label:item.into(),tier:Some(100),..mask.clone()};
+        for resolution in [(1920,1080),(1280,800),(960,1200)] {
+            p.resize(resolution.0,resolution.1);
+            let room=item_name_width(&p,&rail,p.hud_tracks().items.2);
+            assert_eq!(fitted_name(&p,role,item,suffix,room,size),"Lightning Amulet +99","{resolution:?}");
+        }
         let narrow=fitted_name(&p,role,item,suffix,total-12,size);
         assert!(narrow.ends_with("… +99"));
         assert!(p.measure_text_role(role,&narrow,size)<=f64::from(total-12));
@@ -1027,10 +1027,10 @@ mod tests {
             (p.measure_text_role(Role::Primary,&a.name,11)/width as f64,a.name)
         }).collect::<Vec<_>>();
         w.sort_by(|a,b|b.0.total_cmp(&a.0)); eprintln!("Divine names past width at size 11: {:?}",w.iter().filter(|a|a.0>1.).collect::<Vec<_>>());
-        let item_names=["Vanish Am. +8","Wall Am. +8","Lightning Am. +8","Beckoning Am. +8","Masque of the Trickster","Shard of the Borge",
-            "Firebolt Am. +8","Poison Am. +8","Iceblast Am. +8","Blinking Am. +8","Discord Am. +8","Roots Am. +8","Floods Am. +8"];
+        let item_names=["Vanish Amulet +8","Wall Amulet +8","Lightning Amulet +8","Beckoning Amulet +8","Masque of the Trickster","Shard of the Borge",
+            "Firebolt Amulet +8","Poison Amulet +8","Iceblast Amulet +8","Blinking Amulet +8","Discord Amulet +8","Roots Amulet +8","Floods Amulet +8"];
         let mut w=item_names.into_iter().map(|a|{
-            let width=t.items.2-if a.contains(" Am."){74}else{68};
+            let width=t.items.2-if a.contains(" Amulet"){66}else{68};
             (p.measure_text_role(Role::Primary,a,11)/width as f64,a)
         }).collect::<Vec<_>>();
         w.sort_by(|a,b|b.0.total_cmp(&a.0));eprintln!("Item names past width at size 11: {:?}",w.iter().filter(|a|a.0>1.).collect::<Vec<_>>());
@@ -1277,7 +1277,7 @@ mod tests {
         assert_eq!(view.total_abilities,15);
         assert_eq!(view.abilities.iter().filter(|a|a.indicator.is_some()||a.fortunes.is_some()).count(),7);
         for name in ["'Till Death","Hunter","Shadow cloak","Erase"] {assert!(view.abilities.iter().any(|a|a.name==name));}
-        for name in ["Vanish Am.","Wall Am."] {assert!(view.pack_hud.items.iter().any(|a|a.label==name));}
+        for name in ["Vanish Amulet","Wall Amulet"] {assert!(view.pack_hud.items.iter().any(|a|a.label==name));}
         assert_eq!(view.pack_hud.items[0].label,"Masque of the Trickster");
         assert_eq!(view.pack_hud.items[1].label,"Shard of the Borge");
         assert_eq!(view.pack_hud.items[2].label,"Dreamwalk");

@@ -85,6 +85,8 @@ struct Plan {
     doors: Vec<Pos>,
     torches: Vec<Torch>,
     currents: Vec<Current>,
+    #[serde(default)]
+    waterfalls: Vec<(Pos,u8)>,
     portals: Vec<Portal>,
     wrongspace: Vec<Warp>,
     vents: Vec<Vent>,
@@ -230,6 +232,17 @@ fn floor_from_plan(p: Plan, depth: u32, cyclic_vents: bool) -> Result<Floor, Str
         }
         sources.push(FloorLightSourcesEntry { x:t.at[0] as f64,y:t.at[1] as f64,power:t.power,falloff:t.falloff,kind:"torch".to_string().into() });
     }
+    let mut waterfalls=indexmap::IndexMap::new();
+    for (p,mark) in p.waterfalls {
+        let at=index(p)?;
+        let source=mark&WATERFALL_SOURCE!=0;
+        let drop=mark&WATERFALL_DROP!=0;
+        if mark&15==0 || (source&&drop) || (source&&tiles[at]!="wall") ||
+            (drop&&tiles[at]!="chasm") || (!source&&!drop&&matches!(tiles[at].as_str(),"wall"|"tree"|"chasm")) ||
+            waterfalls.insert(at,mark).is_some() {
+            return Err("Invalid or repeated rooms-first waterfall mark".into());
+        }
+    }
     let mut currents = vec![0.0; n];
     for c in p.currents {
         let at = index(c.at)?;
@@ -306,6 +319,7 @@ fn floor_from_plan(p: Plan, depth: u32, cyclic_vents: bool) -> Result<Floor, Str
         hellfire:hellfire.into(), portals:portals.into(), grates:grates.into(), vents:vents.into(),
         rooms_hazard_state:hazards.into(),
         rooms_first_terrain:p.tiles.into(), rooms_first_materials:p.materials.into(),
+        rooms_first_waterfalls:if waterfalls.is_empty(){Field::Missing}else{waterfalls.into()},
         rooms_first_history:p.history.into(), rooms_first_up_approach:up_approach.into(),
         rooms_first_links:links.into_values().collect::<Vec<_>>().into(),
         ..Default::default()
@@ -341,8 +355,55 @@ pub(crate) fn active_link(f:&Floor, at:usize) -> Option<&Link> {
     (live==if l.speed { "speed-up" } else { "wrongspace" }).then_some(l)
 }
 
+/// Saved overlays are tiny, immutable, disjoint wall-to-chasm paths.
+fn validate_waterfalls(f:&Floor,enabled:bool)->bool{
+    if f.rooms_first_waterfalls.is_missing(){return true;}
+    let Some(marks)=f.rooms_first_waterfalls.as_ref().filter(|m|!m.is_empty()&&enabled)else{return false;};
+    let Some(terrain)=f.rooms_first_terrain.as_ref()else{return false;};
+    let (w,h)=(f.width(),f.height());
+    if w==0||h==0{return false;}
+    let neighbor=|i:usize,d:u8|->Option<usize>{
+        let &(dx,dy)=[(0,-1),(1,0),(0,1),(-1,0)].get(usize::from(d))?;
+        let x=(i%w).checked_add_signed(dx)?;
+        let y=(i/w).checked_add_signed(dy)?;
+        (x<w&&y<h).then_some(y*w+x)
+    };
+    for (&i,&mark) in marks{
+        let Some(tile)=terrain.get(i).map(String::as_str)else{return false;};
+        let source=mark&WATERFALL_SOURCE!=0;
+        let drop=mark&WATERFALL_DROP!=0;
+        let directions=mark&15;
+        let down=(mark>>4)&3;
+        if source&&drop || directions.count_ones()!=if source||drop{1}else{2} ||
+            (!drop&&directions&(1<<down)==0) || (drop&&down!=0) ||
+            (source&&tile!="wall") || (drop&&tile!="chasm") ||
+            (!source&&!drop&&matches!(tile,"wall"|"tree"|"chasm"|"pit")){
+            return false;
+        }
+        for dir in 0u8..4 {
+            if directions&(1<<dir)!=0 &&
+                !neighbor(i,dir).and_then(|j|marks.get(&j)).is_some_and(|v|v&(1<<((dir+2)%4))!=0){
+                return false;
+            }
+        }
+    }
+    let mut visited=std::collections::BTreeSet::new();
+    for (&source,&mark) in marks.iter().filter(|(_,mark)|**mark&WATERFALL_SOURCE!=0){
+        let (mut i,mut mark)=(source,mark);
+        loop{
+            if !visited.insert(i){return false;}
+            if mark&WATERFALL_DROP!=0{break;}
+            let Some(j)=neighbor(i,(mark>>4)&3)else{return false;};
+            let Some(&next)=marks.get(&j)else{return false;};
+            if next&WATERFALL_SOURCE!=0{return false;}
+            (i,mark)=(j,next);
+        }
+    }
+    visited.len()==marks.len()
+}
+
 pub(crate) fn validate(r:&Run) -> bool {
-    if r.rooms_first_birth.is_missing() { return r.floors.iter().all(|f| f.rooms_first_history.is_missing()); }
+    if r.rooms_first_birth.is_missing() { return r.floors.iter().all(|f| f.rooms_first_history.is_missing()&&f.rooms_first_waterfalls.is_missing()); }
     if r.rooms_first_birth != Field::Value(true) || !crate::apollyon::current(r) || r.floors.is_empty() { return false; }
     r.floors.iter().enumerate().all(|(d,f)| {
         let depth=d as u32+1;
@@ -352,6 +413,7 @@ pub(crate) fn validate(r:&Run) -> bool {
         f.depth==depth as f64 && f.width()==WIDTH && f.height()==HEIGHT && len==WIDTH*HEIGHT
         && f.rooms_first_terrain.as_ref().is_some_and(|v| v.len()==len && v.iter().all(|s| base_tile(s).is_ok()))
         && f.rooms_first_materials.as_ref().is_some_and(|v| v.len()==len)
+        && validate_waterfalls(f,r.rooms_first_everdark_birth.value_or(false))
         && crate::terrain_runtime::validate_vent_clouds(f,r.rooms_first_cyclic_vents_birth.value_or(false))
         && f.rooms_first_up_approach.as_ref().is_some_and(|&i| i<len)
         && history.next_up_anchor.is_some_and(|p|index(p).is_ok())==(depth<40)
@@ -370,3 +432,7 @@ pub(crate) fn source_active(f: &Floor, source: &FloorLightSourcesEntry) -> bool 
     source.kind.as_ref().is_none_or(|kind|kind!="lava")
         || crate::portals::cell(f,source.x,source.y).is_some_and(|i|f.tiles[i]=="lava")
 }
+
+/// Saved waterfall overlay bits; the low nibble contains the four cardinal edges.
+pub const WATERFALL_SOURCE:u8=64;
+pub const WATERFALL_DROP:u8=128;
