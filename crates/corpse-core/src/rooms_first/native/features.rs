@@ -339,7 +339,7 @@ impl Features<'_>{
             }
             "portal"=>{
                 let options:Vec<_>=(0..self.f.rooms.len()).filter(|&j|self.biome(j)!=self.biome(i)&&
-                    self.options(j).contains(&"portal")&&portal_ok(i,j)&&!self.ground(j).is_empty()).collect();
+                    self.options(j, false).contains(&"portal")&&portal_ok(i,j)&&!self.ground(j).is_empty()).collect();
                 if options.is_empty(){return None;}
                 let j=options[rng.below(options.len())];
                 let p=pick(&free,rng);
