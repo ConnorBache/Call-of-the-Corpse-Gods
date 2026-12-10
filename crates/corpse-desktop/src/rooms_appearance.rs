@@ -32,6 +32,10 @@ pub(super) fn at(o: &ObservedCell) -> Option<Finish> {
     // destroy a wall, freeze water). Don't draw an obsolete finish over it.
     let tile = o.tile.as_deref()?;
     let authored = o.rooms_first_terrain.as_deref()?;
+    if tile=="floor" && authored=="tongue slide" {
+        return Some(fixed(corpse_core::rooms_first::tongue_glyph(o.rooms_first_material.as_deref()?)?,0xffa296,0x8d262e));
+    }
+    if tile=="floor" && authored=="gums" {return Some(fixed(".",0xe77a84,0x682333));}
     match tile {
         "lava" => return Some(wave(0xffcb58, 0xa23713)),
         "acid" => return Some(wave(0xc0e267, 0x435a23)),

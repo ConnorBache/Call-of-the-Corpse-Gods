@@ -81,7 +81,7 @@ impl Tile {
             "chasm" | "lava" | "hellfire" | "acid" | "hellfire river" | "acid river" | "mouth" => Self::Hazard,
             "chiseled stone" | "rocky earth" | "flesh" | "grass" | "sand" | "uneven stone"
             | "honeycomb" | "Extradimensional Space" | "snow" | "contorted flesh" | "stomach lining"
-            | "tongue" | "otherworldly stone" | "shallow water" | "honey" | "floor" => Self::Ground,
+            | "tongue" | "otherworldly stone" | "shallow water" | "honey" | "floor" | "gums" => Self::Ground,
             _ => Self::Other,
         }
     }

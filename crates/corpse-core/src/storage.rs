@@ -266,6 +266,9 @@ pub fn validate(run: &Run) -> Result<()> {
         && run.rooms_first_everdark_birth == crate::Field::Value(true)) {
         return Err(StorageError("Invalid Man Eating Plant grove generation policy".into()));
     }
+    if !run.rooms_first_tongue_slides_birth.is_missing() && !(run.rooms_first_tongue_slides_birth == crate::Field::Value(true) && run.rooms_first_loot_pacing_birth.value_or(false)) {
+        return Err(StorageError("Invalid Tongue Slide generation policy".into()));
+    }
     if !run.rooms_first_loot_pacing_birth.is_missing() && !(run.rooms_first_loot_pacing_birth == crate::Field::Value(true) && run.rooms_first_coven_outposts_birth.value_or(false)) {
         return Err(StorageError("Invalid Rooms First loot pacing policy".into()));
     }
