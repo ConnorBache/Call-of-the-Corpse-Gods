@@ -84,6 +84,8 @@ mod tests {
         let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
         r.simulation_revision=52.0.into();
         r.ally_chronicle_from=0usize.into();
+        // The original fixture predates normal, non-vision-sharing allies.
+        r.normal_allies_birth=true.into();
         r.actors_at_mut(r.depth).clear();
         r.player.x=7.; r.player.y=10.;r.player.conditions.clear();r.player.abilities.clear();r.player.active.clear();
         r.player.stats.perception=100.;
