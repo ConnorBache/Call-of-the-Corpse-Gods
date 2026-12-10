@@ -1,0 +1,40 @@
+name: Verify Hemogoblin Outposts
+on:
+  push:
+    branches: [qa/r52-hemogoblin-outpost-20261210]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    env:
+      RUST_MIN_STACK: "33554432"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: "ec02f5f403443bcf24757df955095bc28a7661a5"
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: review
+          persist-credentials: false
+      - name: Verify exact reviewed tree
+        working-directory: source
+        run: |
+          git apply --index ../review/verification/hemogoblin-outpost.patch
+          git diff --cached --check
+          test "$(git write-tree)" = "97b735cfe4e855051c8f7b2d6c4870d5c273c5bf"
+      - run: sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev
+      - name: Native outpost encounters and older generation
+        working-directory: source
+        run: |
+          cargo test --locked -p corpse-core --lib outpost -- --nocapture
+          cargo test --locked -p corpse-core --lib rooms_first::native:: -- --nocapture
+      - name: Desktop inspector and pack
+        working-directory: source
+        run: |
+          cargo test --locked -p corpse-desktop --bin corpse-desktop r50_item_hover_ground
+          cargo test --locked -p corpse-desktop --bin corpse-desktop ground_detail_uses_exact_clicked_item
