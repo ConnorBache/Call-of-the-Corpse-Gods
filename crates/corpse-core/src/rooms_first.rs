@@ -551,8 +551,11 @@ pub const WATERFALL_DROP:u8=128;
 #[test]
 fn puddle_eel_reaches_the_native_run_as_a_submerged_actor() {
     use crate::Field;
-    for seed in ["puddle-campaign-07","puddle-campaign-31","puddle-campaign-46"] {
-        let Ok(mut r)=crate::startup::create_avatar_run_rooms_first_native(seed) else {continue};
+    // Outpost options change the world seed's feature sequence. Search the
+    // fixed census cohort for a scripted eel without relaxing the live checks.
+    for i in 0..24 {
+        let seed=format!("terrain-census-r52-{i:04}");
+        let Ok(mut r)=crate::startup::create_avatar_run_rooms_first_native(&seed) else {continue};
         if ensure_floors(&mut r,2).is_err(){continue;}
         for depth in 3..=12 {
             let Ok(payload)=planner(&r,depth,r.floors.last().and_then(|f|f.rooms_first_history.as_ref())) else {break};
