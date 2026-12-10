@@ -34,7 +34,7 @@ pub(crate) fn disk(f:&Floor,center:usize,radius:u8)->BTreeSet<usize>{
     let x=(center%w) as i32;let y=(center/w) as i32;let r=i32::from(radius);
     (-r..=r).flat_map(move|dy|(-r..=r).filter_map(move|dx|{
         let qx=x+dx;let qy=y+dy;
-        (dx*dx+dy*dy<=r*r && qx>=0 && qy>=0 && qx<w as i32 && qy<h as i32)
+        (dx.abs()+dy.abs()<=r && qx>=0 && qy>=0 && qx<w as i32 && qy<h as i32)
             .then(||qy as usize*w+qx as usize)
     })).collect()
 }
