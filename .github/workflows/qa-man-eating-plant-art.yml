@@ -8,12 +8,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev
-      - run: cargo test -p corpse-desktop grove_plant --locked
-      - run: cargo test -p corpse-desktop every_entry_fits_without_discarding_authored_text --locked
-      - run: cargo test -p corpse-desktop all_bestiary_entries_preserve_owner_supplied_natural_history --locked
-      - run: cargo test -p corpse-desktop unknown_roster_uses_question_marks_and_blurs_each_actual_folio --locked
-      - run: cargo test -p corpse-desktop roster_is_unique_and_sorted_by_first_appearance --locked
-      - run: CORPSE_CENSOR_REVIEW=/tmp/plant-bestiary cargo test -p corpse-desktop export_censored_and_uncensored_bestiary_examples --locked
+      - run: cargo test -p corpse-desktop --bin corpse-desktop grove_plant --locked
+      - run: cargo test -p corpse-desktop --bin corpse-desktop every_entry_fits_without_discarding_authored_text --locked
+      - run: cargo test -p corpse-desktop --bin corpse-desktop all_bestiary_entries_preserve_owner_supplied_natural_history --locked
+      - run: cargo test -p corpse-desktop --bin corpse-desktop unknown_roster_uses_question_marks_and_blurs_each_actual_folio --locked
+      - run: cargo test -p corpse-desktop --bin corpse-desktop roster_is_unique_and_sorted_by_first_appearance --locked
+      - run: CORPSE_CENSOR_REVIEW=/tmp/plant-bestiary cargo test -p corpse-desktop --bin corpse-desktop export_censored_and_uncensored_bestiary_examples --locked
       - uses: actions/upload-artifact@v4
         with:
           name: plant-bestiary-from-game
