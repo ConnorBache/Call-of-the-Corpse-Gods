@@ -1259,6 +1259,8 @@ mod tests {
         let actor = birth_actor(&entry, 1, 52.).unwrap();
         assert_eq!(page_id_for_actor(&actor), Some(corpse_core::man_eating_plant::KIND));
         assert_eq!(natural_history(&entry), corpse_core::man_eating_plant::HISTORY);
+        assert_eq!(entry.description, corpse_core::man_eating_plant::APPEARANCE);
+        assert_eq!((actor.glyph.as_str(), actor.color.as_str()), ("P", corpse_core::man_eating_plant::COLOR));
         assert_eq!(page_subtitle(&entry), "WILD / MEADOW AND FOREST GROVES");
         assert_ranges(&entry, &[actor], 52.);
         for name in ["Snap", "Heartless", "Rooted", "Everburn"] {
