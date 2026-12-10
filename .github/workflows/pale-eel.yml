@@ -1,0 +1,34 @@
+name: Verify Pale Outposts and Flesh habitats
+on:
+  push:
+    branches: [qa/r52-pale-eel-20261210]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    env:
+      RUST_MIN_STACK: "33554432"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b68bd16ddc915f08cd421c89116bbd421ac17028
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: review
+          persist-credentials: false
+      - name: Verify exact source tree
+        working-directory: source
+        run: |
+          git apply --index ../review/verification/pale-eel.patch
+          git diff --cached --check
+          test "$(git write-tree)" = "69f459f926a6afa8eb08181bd2b8ca7d8a2be57e"
+      - name: Test all three outposts and historic birth policy
+        working-directory: source
+        run: |
+          cargo test --locked -p corpse-core --lib outpost -- --nocapture
+          cargo test --locked -p corpse-core --lib puddle
