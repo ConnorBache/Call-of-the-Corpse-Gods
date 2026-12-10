@@ -26,8 +26,7 @@ jobs:
         run: |
           git apply --index ../review/verification/final-doors.patch
           git diff --cached --check
-          test "$(git write-tree)" = "d4a09bc5026ec4c7922f99a724e2b28b1ff95e20"
-      - run: sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev
+          test "$(git write-tree)" = "b3219a41e67ba4fb5fb42811b57499e2a0eaad17"
       - name: Verify native current displacement and route selection
         working-directory: source
         run: |
@@ -40,6 +39,7 @@ jobs:
           cargo test --locked -p corpse-core --lib final_door
           cargo test --locked -p corpse-core --lib matches_shipped_stair_lighting_objectives_and_sphinx
           cargo test --locked -p corpse-core --lib water_rivers_have_wall_to_wall_currents
+      - run: sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev
       - name: Verify desktop click travel and safety
         working-directory: source
         run: |

@@ -590,10 +590,10 @@ index 1f63868..42accde 100644
      z.trees.retain(|p|!diagonals.contains_key(p));
      z.opened_diagonals.extend(diagonals);
 diff --git a/crates/corpse-core/src/rooms_first/native/stairs.rs b/crates/corpse-core/src/rooms_first/native/stairs.rs
-index f86504f..ba12b89 100644
+index f86504f..b570aae 100644
 --- a/crates/corpse-core/src/rooms_first/native/stairs.rs
 +++ b/crates/corpse-core/src/rooms_first/native/stairs.rs
-@@ -221,7 +221,38 @@ fn candidates(z:&Lakes)->Vec<Niche>{
+@@ -221,7 +221,45 @@ fn candidates(z:&Lakes)->Vec<Niche>{
      out
  }
  
@@ -625,15 +625,22 @@ index f86504f..ba12b89 100644
 +    for f in &m.features {
 +        if f.kind=="shifting pit"{excluded.extend(std::iter::once(f.anchor).chain(neighbors(f.anchor)));}
 +    }
-+    candidates.into_iter().filter(|p|m.floor.mouths.get(p)
-+        .is_some_and(|&inside|framed_door(*p,inside,|q|stairs.tile_at(q),&excluded))).collect()
++    let mut doors=Cells::new();
++    for p in candidates {
++        if neighbors(p).into_iter().any(|q|doors.contains(&q)){continue;}
++        if m.floor.mouths.get(&p)
++            .is_some_and(|&inside|framed_door(p,inside,|q|stairs.tile_at(q),&excluded)) {
++            doors.insert(p);
++        }
++    }
++    doors
 +}
 +
 +fn place_stairs(lighting:Lighting,anchor:Option<Point>,reserved:&Cells,door_candidates:Option<Cells>)->Option<Stairs>{
      let z=&lighting.lakes;
      let f=&z.terrain.floor;
      let anchor=anchor.unwrap_or(f.rooms[0].center);
-@@ -253,6 +284,11 @@ fn place_stairs(lighting:Lighting,anchor:Option<Point>,reserved:&Cells)->Option<
+@@ -253,6 +291,11 @@ fn place_stairs(lighting:Lighting,anchor:Option<Point>,reserved:&Cells)->Option<
      }
      let doors=z.doors.clone();
      let mut out=Stairs{lighting,up,down,anchor,tiles,doors,fixtures,light:[0.;N],lava_light:[0.;N],reserved:reserved.clone()};
@@ -645,7 +652,7 @@ index f86504f..ba12b89 100644
      let mut light=[0.;N];
      out.lava_light=lava_glow(&out,&mut light);
      for fixture in &out.fixtures{add_light(&out,fixture,&mut light);}
-@@ -286,13 +322,15 @@ pub(super) fn generate_with_shifting(
+@@ -286,13 +329,15 @@ pub(super) fn generate_with_shifting(
          let draft=biomes::build(seed,depth,None).and_then(|f|if everdark {
              // All new native starts use the new terrain pipeline; historical
              // seeds keep their exact room-feature-before-lake layout.
@@ -664,7 +671,7 @@ index f86504f..ba12b89 100644
              if admit(&mut stairs){return Some((stairs,attempt));}
          }
      }
-@@ -340,3 +378,60 @@ fn matches_shipped_stair_lighting_objectives_and_sphinx(){
+@@ -340,3 +385,60 @@ fn matches_shipped_stair_lighting_objectives_and_sphinx(){
              expected,"stairs for {seed} at depth {depth}");
      }
  }
@@ -725,6 +732,98 @@ index f86504f..ba12b89 100644
 +    }
 +    assert!(admitted>0,"sample must exercise actual doors");
 +}
+diff --git a/crates/corpse-core/src/rooms_population.rs b/crates/corpse-core/src/rooms_population.rs
+index e715665..efc5513 100644
+--- a/crates/corpse-core/src/rooms_population.rs
++++ b/crates/corpse-core/src/rooms_population.rs
+@@ -370,6 +370,9 @@ pub(crate) fn install_classified(r: &mut Run, f: &mut Floor, payload: &Value) ->
+     }
+     install_godbeast(r,f,&mut actors,&mut ground,&mut blocked)?;
+     install_nest(r,f,&rooms,&partitions,&mut actors,&mut ground,&blocked)?;
++    if r.rooms_first_shifting_pits_birth.value_or(false) {
++        reconcile_landmark_doors(f);
++    }
+     let seed = r.seed.clone();
+     crate::phantasmii_generation::populate_revision(&seed,f,&mut actors,&mut ground,&mut r.next_id,revision)?;
+     if crate::phantasmii_blessing_rules::current(r) {
+@@ -400,6 +403,26 @@ pub(crate) fn install_classified(r: &mut Run, f: &mut Floor, payload: &Value) ->
+     Ok(())
+ }
+ 
++/// Landmark placement is the final topology writer in the native population
++/// pipeline. A Borge body, Epidite or Verdania can overwrite a planned dry
++/// approach; discard those doors without adding, moving or painting anything.
++fn reconcile_landmark_doors(f:&mut Floor){
++    let (w,h)=(f.width(),f.height());
++    let tiles=&f.tiles;
++    let valid=|at:usize|{
++        if w<3 || h<3 || at>=tiles.len() || at%w==0 || at%w+1==w || at/w==0 || at/w+1>=h{return false;}
++        let dry=|p:usize|matches!(tiles[p].as_str(),"floor"|"grass");
++        let wall=|p:usize|tiles[p]=="wall";
++        dry(at) && (
++            (dry(at-1)&&dry(at+1)&&wall(at-w)&&wall(at+w))
++            ||(dry(at-w)&&dry(at+w)&&wall(at-1)&&wall(at+1))
++        )
++    };
++    if let Some(doors)=f.doors.as_mut(){
++        doors.retain(|key,_|key.parse().ok().is_some_and(valid));
++    }
++}
++
+ /// Provisions not replaced by the new loot deck. The same sidecar lottery puts
+ /// these alongside the new items; native generation never duplicates these.
+ pub(crate) fn extras(r: &Run, depth: u32) -> Vec<Value> {
+@@ -577,6 +600,50 @@ mod tests {
+     use serde_json::json;
+     use crate::Field;
+ 
++    #[test]
++    fn final_door_reconciliation_culls_only_landmark_broken_geometry(){
++        const W:usize=9;
++        let mut f=Floor{width:(W as f64).into(),height:(W as f64).into(),tiles:vec!["wall".into();W*W],
++            ..Default::default()};
++        let ruined=2*W+4;
++        let surviving=6*W+4;
++        let mut doors=indexmap::IndexMap::new();
++        for at in [ruined,surviving]{
++            for p in [at-1,at,at+1]{f.tiles[p]="floor".into();}
++            doors.insert(at.to_string(),crate::FloorDoorsEntry::default());
++        }
++        f.doors=doors.into();
++        reconcile_landmark_doors(&mut f);
++        assert_eq!(f.doors.as_ref().unwrap().len(),2);
++        for obstacle in ["wall","tree"]{
++            let mut edited=f.clone();
++            edited.tiles[ruined-1]=obstacle.into();
++            let tiles=edited.tiles.clone();
++            reconcile_landmark_doors(&mut edited);
++            let doors=edited.doors.as_ref().unwrap();
++            assert_eq!(doors.len(),1);
++            assert!(doors.contains_key(&surviving.to_string()));
++            assert_eq!(edited.tiles,tiles);
++        }
++    }
++
++    #[test]
++    fn final_door_native_run_outputs_survive_landmark_installation()->Result<(),String>{
++        let mut r=crate::startup::create_avatar_run_rooms_first_native("terrain-census-r52-0077")?;
++        crate::rooms_first::ensure_floors(&mut r,5)?;
++        let mut seen=0;
++        for f in &r.floors{
++            let Some(doors)=f.doors.as_ref()else{continue;};
++            seen+=doors.len();
++            let mut checked=f.as_ref().clone();
++            reconcile_landmark_doors(&mut checked);
++            assert_eq!(checked.doors.as_ref(),Some(doors));
++        }
++        assert!(seen>0);
++        assert_eq!(r.floors[4].godbeast_event.as_ref().map(|e|e.kind.as_str()),Some("Borge"));
++        Ok(())
++    }
++
+     fn run() -> Run {
+         Run { seed:"rooms-receipts-test".into(), next_id:100., simulation_revision:52.0.into(),
+             danger_hearts_birth:true.into(), rooms_first_birth:true.into(),..Default::default() }
 diff --git a/crates/corpse-core/src/temporal.rs b/crates/corpse-core/src/temporal.rs
 index c78bf62..0e7e536 100644
 --- a/crates/corpse-core/src/temporal.rs
@@ -928,10 +1027,10 @@ index b0ee45a..189423c 100644
              if self.path.is_empty() {
                  return Err("Travel paused: no known route reaches that destination.".into());
 diff --git a/docs/complexity-ledger.md b/docs/complexity-ledger.md
-index bf75cca..d431635 100644
+index bf75cca..d8995b4 100644
 --- a/docs/complexity-ledger.md
 +++ b/docs/complexity-ledger.md
-@@ -2967,3 +2967,36 @@ brush penalty for seeing the terrain itself, not for spotting creatures or
+@@ -2967,3 +2967,38 @@ brush penalty for seeing the terrain itself, not for spotting creatures or
  for rendering its shade. Existing opaque-intermediate semantics apply:
  neither the ray's origin nor its endpoint shuts off the ray. The replay
  stores one O(1) command boundary; prior visibility is preserved.
@@ -965,6 +1064,8 @@ index bf75cca..d431635 100644
 +after terrain, lakes, diagonal repairs, torch fixtures, and stairs. A set of
 +R exclusion entries from the finalized layout costs O(R log R) time and O(R)
 +space. Each mouth checks fixed approach and side cells through ordered
-+terrain maps, O(D(log V + log R)) total for V tiles and O(D) result space.
-+No extra random draws, path search, or terrain carving is added. The usual
-+final lighting, loot, and monster visibility checks use the admitted doors.
++terrain maps and an accepted-door set, O(D(log V + log R + log D)) total
++for V tiles and O(D) result space. Final landmark reconciliation visits only the
++accepted doors, O(D K) with K digit length for stored cell keys. No random
++draws, path search, or terrain carving is added. Lighting, loot, and monster
++visibility use the admitted doors; late landmarks can only invalidate a door.
