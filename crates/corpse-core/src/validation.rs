@@ -775,7 +775,7 @@ fn creature(v: &Value) -> bool {
 }
 fn catalog_actor(a: &Value, revision: f64) -> Result<()> {
     req(
-        optional(a, "creatureKind", |v| v == "zillennia" || v == crate::finale::BOSS_KIND || (v=="ahvamitt" && a["conditions"]["ahvamitt"]==1.0) || (v == "phantasmii-nightmare" && a["conditions"]["phantasmiiNightmare"] == 1.0) || creature(v)),
+        optional(a, "creatureKind", |v| v == "zillennia" || v == crate::finale::BOSS_KIND || (v=="ahvamitt" && a["conditions"]["ahvamitt"]==1.0) || (v == "phantasmii-nightmare" && a["conditions"]["phantasmiiNightmare"] == 1.0) || (revision >= 52. && v == crate::man_eating_plant::KIND) || creature(v)),
         "creature identity",
     )?;
     req(
@@ -1066,6 +1066,13 @@ fn extra_floor(f: &Value, n: usize, w: usize, h: usize) -> Result<()> {
 mod creature_identity_admission_tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn man_eating_plant_identity_round_trips_for_current_saves() {
+        let plant=crate::man_eating_plant::create(42.,3.,3.,52.).unwrap();
+        let value=serde_json::to_value(plant).unwrap();
+        assert!(catalog_actor(&value,52.).is_ok());
+        assert!(catalog_actor(&value,51.).is_err());
+    }
     /// O(1) test fixture construction.
     fn run() -> Value { json!({"player":{"id":0},"actors":{"1":[{"id":4}]},"nextId":5}) }
     /// O(1) bounded admission cases; production cost is covered at its helper.
