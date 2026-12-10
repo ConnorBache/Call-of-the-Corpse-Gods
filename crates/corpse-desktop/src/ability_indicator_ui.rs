@@ -520,6 +520,9 @@ mod current_dr_review {
                 })),"badge colors missing from native ability row");
             }
             if w==1920 {
+                let a=&view.abilities[never];
+                let room=crate::game_hud::divine_name_width(a,p.hud_tracks().divine.2);
+                assert_eq!(p.fit_text_role(crate::typography_ui::Role::Primary,&a.name,room,crate::game_hud::ABILITY_LABEL_SIZE),a.name);
                 if let Ok(dir)=std::env::var("CORPSE_DR_CAPTURE") {
                     std::fs::create_dir_all(&dir).unwrap();
                     let write=|name:&str,w:usize,h:usize,data:&[u8]|{
