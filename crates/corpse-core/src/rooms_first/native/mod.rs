@@ -142,3 +142,17 @@ fn native_layouts_cover_full_depths_and_keep_scripted_endgame(){
     eprintln!("Native full plan: {} floors, {} geometry retries, median {:.2}ms, p95 {:.2}ms, max {:.2}ms; suite {:.2}s",
         samples.len(),retries,samples[samples.len()/2],samples[samples.len()*95/100],samples.last().unwrap(),begin.elapsed().as_secs_f64());
 }
+
+
+#[test]
+fn waterfall_borge_rejected_population_advances_the_layout_attempt()->Result<(),String>{
+    let mut attempts=vec![];
+    let p=generate_with_population_check("62",5,None,&[],true,true,true,|p|{
+        attempts.push(p["geometry_retry"].as_u64().expect("native attempt index"));
+        Ok(attempts.len()>1)
+    })?;
+    assert_eq!(attempts.len(),2);
+    assert!(attempts[1]>attempts[0]);
+    assert_eq!(p["geometry_retry"].as_u64(),Some(attempts[1]));
+    Ok(())
+}
