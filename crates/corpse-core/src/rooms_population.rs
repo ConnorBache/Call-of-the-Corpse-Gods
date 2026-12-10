@@ -33,6 +33,8 @@ struct Mob {
     scripted: bool,
     #[serde(default)]
     caged: bool,
+    #[serde(default)]
+    coven: bool,
     blessings: u32,
 }
 #[derive(Deserialize)]
@@ -128,6 +130,13 @@ fn item(loot: &Loot, id: f64, revision: f64) -> Result<Item, String> {
             };
             Ok(Item {id, name, kind: "potion".into(), glyph: "!".into(), effect: effect.to_owned().into(),
                 identified: named.into(), ..Default::default()})
+        },
+        "amulet" if loot.guard_room.is_some() => {
+            // The receipt supplies a floor reference, not the resulting tier.
+            let depth = loot.tier.ok_or("Missing coven amulet depth")?;
+            let mut item = crate::equipment::make_selected_amulet(&loot.id, id, revision)?;
+            crate::revision52_amulet_tiers::initialize_coven_birth(&mut item,revision,depth)?;
+            Ok(item)
         },
         "amulet" => {
             let mut item = crate::equipment::make_selected_amulet(&loot.id, id, revision)?;
@@ -321,7 +330,15 @@ pub(crate) fn install_classified(r: &mut Run, f: &mut Floor, payload: &Value) ->
             a.conditions.insert(crate::outpost::ROOM.into(), f.depth*10000.0+(room+1) as f64);
             a.state="wandering".into();
             let remaining=outpost_hearts.entry(room).or_insert(crate::outpost::HEART_LIMIT);
-            if crate::outpost::heartless(&m.species,remaining) {
+            if m.coven {
+                if m.species != crate::outpost::WITCH {
+                    if !crate::witch::SUMMONS.contains(&m.species.as_str()) {
+                        return Err("Invalid coven summon".into());
+                    }
+                    a.heartless=true.into();
+                    a.conditions.insert("witchSummoned".into(),1.);
+                }
+            } else if crate::outpost::heartless(&m.species,remaining) {
                 a.heartless=true.into();
             }
         }
@@ -352,10 +369,15 @@ pub(crate) fn install_classified(r: &mut Run, f: &mut Floor, payload: &Value) ->
         }
         let i = item(&p,assign_id(r),revision)?;
         if let Some(room)=p.guard_room{
-            let site=outpost_rooms.get_mut(&room).ok_or("Crystal has no outpost")?;
-            if !crate::outpost::reward(&i) || site.crystal_id.replace(i.id).is_some(){
-                return Err("Invalid outpost crystal link".into());
+            let site=outpost_rooms.get_mut(&room).ok_or("Reward has no outpost")?;
+            if site.crystal_id.is_some() || site.amulet_id.is_some() || site.queen_id.is_some() {
+                return Err("Duplicate outpost reward".into());
             }
+            if i.kind=="amulet" && p.tier==Some(f.depth as u32) {
+                site.amulet_id=Some(i.id);
+            } else if crate::outpost::reward(&i) {
+                site.crystal_id=Some(i.id);
+            } else { return Err("Invalid outpost reward link".into()); }
         }
         if p.id == "composite-bow" { r.composite_bow_generated = true.into(); }
         ground.push(on_floor(f,at,i));

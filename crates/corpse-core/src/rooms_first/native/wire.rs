@@ -138,7 +138,7 @@ fn loot_item(draw:&Draw,extras:&[Value])->Option<Value>{
         return Some(json!({"kind":"potion","id":id,"tier":1,"at":at}));
     }
     if let Some(effect)=name.strip_suffix(" Amulet"){
-        let id=match effect{"Blinking"=>"blinking".into(),"Vanish"=>"teleportation".into(),"Wall"=>"obstruction".into(),_=>effect.to_lowercase()};
+        let id=loot::amulet_id(effect);
         return Some(json!({"kind":"amulet","id":id,"tier":1,"at":at}));
     }
     let (stat,tier)=name.split_once(" Ring · tier ")?;
@@ -171,11 +171,11 @@ pub(super) fn prepare_with_terrain_options(seed:&str,terrain_seed:&str,depth:u32
     prepare_with_shifting(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,false)
 }
 pub(super) fn prepare_with_shifting(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool)->Option<Prepared>{
-    prepare_with_puddles(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false)
+    prepare_with_puddles(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false,false)
 }
-pub(super) fn prepare_with_puddles(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool)->Option<Prepared>{
+pub(super) fn prepare_with_puddles(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_outposts:bool)->Option<Prepared>{
     let mut primary=None;
-    let (stairs,_inner_attempt)=stairs::generate_with_puddles(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,|s|match objectives::primary(s){
+    let (stairs,_inner_attempt)=stairs::generate_with_puddles(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_outposts,|s|match objectives::primary(s){
         Ok(obj)=>{primary=obj;true}
         Err(())=>false,
     })?;
@@ -246,11 +246,14 @@ pub(super) fn express(pre:&Prepared,outer_attempt:usize,extras:&[Value],mut mobs
     let mut feature_actors:Vec<_>=m.actors.iter().collect();
     feature_actors.sort_by_key(|&(&p,_)|pos(p));
     let guard_rooms:BTreeMap<_,_>=m.features.iter().filter(|f|super::features::is_outpost(f.kind))
-        .flat_map(|f|f.garrison.iter().map(move |&(at,_)|(at,f.rooms[0]))).collect();
+        .flat_map(|f|f.garrison.iter().map(move |&(at,_)|(at,(f.rooms[0],f.kind==super::features::COVEN)))).collect();
     let captives:Cells=m.features.iter().filter(|f|f.cage.is_some()).map(|f|f.anchor).collect();
     mobs.extend(feature_actors.into_iter().map(|(&at,species)|{
         let mut value=mob(species,at,None,None,true,if *species==super::features::PLANT_KIND{0}else{blessing(species)});
-        if let Some(&room)=guard_rooms.get(&at) {value["guard_room"]=json!(room);}
+        if let Some(&(room,coven))=guard_rooms.get(&at) {
+            value["guard_room"]=json!(room);
+            if coven {value["coven"]=json!(true);}
+        }
         if captives.contains(&at) {value["caged"]=json!(true);}
         value
     }));
@@ -258,7 +261,15 @@ pub(super) fn express(pre:&Prepared,outer_attempt:usize,extras:&[Value],mut mobs
         mobs.push(mob(o.kind,o.at,None,None,true,blessing(o.kind)));
     }
     let mut loot=pre.draws.iter().map(|draw|loot_item(draw,extras)).collect::<Option<Vec<_>>>()?;
-    loot.extend(m.features.iter().filter(|f|super::features::is_outpost(f.kind)).map(|f|json!({"kind":"potion","id":if f.kind==super::features::CORN_OUTPOST{crate::outpost::ELIXIR}else{crate::outpost::CRYSTAL},"at":f.anchor,"guard_room":f.rooms[0]})));
+    loot.extend(m.features.iter().filter(|f|super::features::is_outpost(f.kind)).map(|feature|{
+        if feature.kind==super::features::COVEN {
+            json!({"kind":"amulet","id":loot::coven_amulet(f.seed,f.depth,feature.anchor),
+                "tier":f.depth,"at":feature.anchor,"guard_room":feature.rooms[0]})
+        }else{
+            json!({"kind":"potion","id":if feature.kind==super::features::CORN_OUTPOST{crate::outpost::ELIXIR}else{crate::outpost::CRYSTAL},
+                "at":feature.anchor,"guard_room":feature.rooms[0]})
+        }
+    }));
     if let Some(s)=&pre.sphinx{
         mobs.push(mob("sphinx",s.door,None,None,true,blessing("sphinx")));
         loot.push(json!({"kind":"ring","id":stat_id(s.ring_stat)?,"tier":s.ring_tier,"at":s.ring_at}));

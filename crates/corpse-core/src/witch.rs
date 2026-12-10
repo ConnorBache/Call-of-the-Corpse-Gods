@@ -1,5 +1,7 @@
 //! Revision33 Witch summons use the same successful-cast-only world clock as Birthers.
 use crate::{Run, engine::{actor,actor_mut_trusted,condition}};
+pub(crate) const SUMMONS: [&str; 2] = ["night-crawler", "skin-walker"];
+
 /// Keep previous saves and replays on their original cooldowns.
 pub fn short_cooldowns(r: &Run) -> bool {
     crate::monster_ruin::all_ruin_enabled(r)
@@ -50,7 +52,7 @@ pub fn summon(r:&mut Run,id:f64,target:f64)->Result<bool,String> {
     }
     let (x,y)=cells[(crate::rng::random(r)*cells.len() as f64).floor() as usize];
     crate::animation_shapes::line(r,&a,crate::events::EventPoint{x,y},"E08","line-grow","#b94bff");
-    let kind=["night-crawler","skin-walker"][(crate::rng::random(r)*2.).floor() as usize];
+    let kind=SUMMONS[(crate::rng::random(r)*2.).floor() as usize];
     let mut child=crate::population::create_actor_revision(kind,r.next_id,x,y,false,33.)?;
     crate::revision50_combat::mark_new_caster(&mut child,kind,r.simulation_revision.value_or(29.));
     r.next_id+=1.;

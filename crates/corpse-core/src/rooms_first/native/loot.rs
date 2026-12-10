@@ -6,6 +6,14 @@ const POTIONS: [&str; 16] = ["Healing", "Energy", "Incineration", "Caustic Gas",
     "Teleportation", "Shattering", "Confusing", "Floods"];
 const AMULETS: [&str; 10] = ["Iceblast", "Lightning", "Firebolt", "Poison", "Blinking", "Vanish",
     "Roots", "Wall", "Discord", "Beckoning"];
+pub(super) fn amulet_id(effect:&str)->String{
+    match effect{"Blinking"=>"blinking".into(),"Vanish"=>"teleportation".into(),
+        "Wall"=>"obstruction".into(),_=>effect.to_lowercase()}
+}
+pub(super) fn coven_amulet(seed:u64,depth:u32,(x,y):(i16,i16))->String {
+    let mut rng=Random::from_str(&format!("{seed}:{depth}:{x}:{y}:coven-amulet"));
+    amulet_id(AMULETS[rng.below(AMULETS.len())])
+}
 pub(super) const STATS: [&str; 6] = ["Damage", "Accuracy", "Dodge", "Max HP", "Damage Reduction", "Max Energy"];
 
 pub(super) fn stat_ring_tier(depth: u32, rng: &mut Random) -> u32 {

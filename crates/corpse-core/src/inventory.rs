@@ -195,7 +195,7 @@ pub fn collect_underfoot(r: &mut Run, capacity: f64) -> Result<usize, EngineErro
         if r.simulation_revision.value_or(29.) >= 52. && e.item.kind == "heart" && taken > 0. {
             collected_hearts.insert(e.item.id.to_bits());
         }
-        if taken > 0. {crate::outpost::crystal_taken(r,&e.item,e.x,e.y);}
+        if taken > 0. {crate::outpost::reward_taken(r,&e.item,e.x,e.y);}
         let name = crate::revision50_item_knowledge::display_name(r, &e.item);
         if taken < available {
             e.item.quantity = (available - taken).into();

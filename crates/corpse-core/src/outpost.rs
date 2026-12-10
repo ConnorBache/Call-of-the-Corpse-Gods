@@ -13,6 +13,7 @@ pub(crate) const ROOM:&str="hemogoblinOutpostRoom";
 pub(crate) const ENGAGED:&str="hemogoblinOutpostEngaged";
 pub(crate) const HEMOMANCER:&str="hemogoblin-bloodmancer";
 pub(crate) const HEART_LIMIT:usize=3;
+pub(crate) const WITCH:&str="witch";
 pub(crate) const PALES:[&str;6]=["pale:Breather","pale:Screamer","pale:Biter","pale:Biter","pale:Spitter","pale:Spitter"];
 pub(crate) const GREATER_PALES:[&str;6]=["pale:Greater Breather","pale:Greater Screamer","pale:Greater Biter","pale:Greater Biter","pale:Greater Spitter","pale:Greater Spitter"];
 
@@ -55,6 +56,8 @@ pub struct GuardRoom {
     pub(crate) crystal_id:Option<f64>,
     #[serde(default, skip_serializing_if="Option::is_none")]
     pub(crate) queen_id:Option<f64>,
+    #[serde(default, skip_serializing_if="Option::is_none")]
+    pub(crate) amulet_id:Option<f64>,
 }
 
 fn cell(f:&Floor,x:i32,y:i32)->Option<usize> {
@@ -66,6 +69,8 @@ impl GuardRoom {
     pub(crate) fn valid(&self,f:&Floor)->bool{
         !self.cells.is_empty() && self.cells.iter().all(|&i|i<f.tiles.len())
             && self.queen_id.is_none_or(|id|id.is_finite() && id>0. && id.fract()==0. && self.crystal_id.is_none())
+            && self.amulet_id.is_none_or(|id|id.is_finite() && id>0. && id.fract()==0.
+                && self.crystal_id.is_none() && self.queen_id.is_none())
             && self.flanks.iter().all(|(i,pair)|*i<f.tiles.len()
                 && !self.cells.contains(i) && pair[0]!=pair[1]
                 && pair.iter().all(|j|self.cells.contains(j)))
@@ -90,20 +95,21 @@ impl GuardRoom {
             }
         }
         flanks.sort_unstable();flanks.dedup();
-        Self{cells,flanks,crystal_id:None,queen_id:None}
+        Self{cells,flanks,crystal_id:None,queen_id:None,amulet_id:None}
     }
 }
 
 /// Match the reward before stack merging can change its inventory identity.
 /// Older development saves used one unlinked crystal inside the same room.
-pub(crate) fn crystal_taken(r:&mut Run,item:&Item,x:f64,y:f64){
-    if !reward(item){return;}
+pub(crate) fn reward_taken(r:&mut Run,item:&Item,x:f64,y:f64){
+    let potion=reward(item);
+    if !potion && item.kind!="amulet"{return;}
     let Some(f)=r.floor()else{return;};
     let Some(rooms)=f.outpost_rooms.as_ref()else{return;};
     let at=crate::portals::cell(f,x,y);
-    let room=rooms.iter().find(|(_,room)|room.crystal_id==Some(item.id))
-        .or_else(||rooms.iter().find(|(_,room)|room.crystal_id.is_none() && room.queen_id.is_none()
-            && at.is_some_and(|i|room.cells.contains(&i))))
+    let room=rooms.iter().find(|(_,room)|if potion{room.crystal_id==Some(item.id)}else{room.amulet_id==Some(item.id)})
+        .or_else(||rooms.iter().find(|(_,room)|potion && room.crystal_id.is_none() && room.queen_id.is_none()
+            && room.amulet_id.is_none() && at.is_some_and(|i|room.cells.contains(&i))))
         .map(|(&room,_)|room);
     if let Some(room)=room{
         // The room record owns the behavior; removing it releases all linked

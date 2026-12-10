@@ -3088,3 +3088,7 @@ New native-generation runs add Ground Arms to Early Flesh's existing feature poo
 ### Dungeon Caged Monster
 
 A successful cage is a one-cell stone recess behind a single transparent grate, with a wall lever adjacent to the grate. The feature joins Dungeon's normal room roll after lakes. Candidate selection scans the cached authored solo deck (O(P), where P is authored packs), using the native threat bands and available biome weights for exactly depth D+5; the fixed depth-40 solo choice is Dragon. Two-tile recess search checks only a constant-size neighborhood around each candidate boundary cell, O(C log N) with ordered tile lookups and O(C) scratch for C room cells and N floor cells. The captive is authored outside the ordinary horde count, with its own heart. The persisted lever map adds O(log L) lookup for L cages; pulling one removes its grate from the existing list in O(G), where G is total grate fixtures. No additional updates per world turn and no runtime timings measured.
+
+### Witch Coven outpost
+
+The native feature selector admits covens on the Witch's authored solo threat ceiling and biome mask, not the native adult eligibility of her summons. The garrison and amulet use the existing room-slot placement, and pickup releases only the matching reward's guard room. Admission scans the fixed deck during floor generation; ordinary turns add no new work.

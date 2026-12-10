@@ -266,6 +266,9 @@ pub fn validate(run: &Run) -> Result<()> {
         && run.rooms_first_everdark_birth == crate::Field::Value(true)) {
         return Err(StorageError("Invalid Man Eating Plant grove generation policy".into()));
     }
+    if !run.rooms_first_coven_outposts_birth.is_missing() && !(run.rooms_first_coven_outposts_birth == crate::Field::Value(true) && run.rooms_first_caged_monsters_birth.value_or(false)) {
+        return Err(StorageError("Invalid Witch Coven generation policy".into()));
+    }
     if !run.rooms_first_caged_monsters_birth.is_missing() && !(run.rooms_first_caged_monsters_birth == crate::Field::Value(true) && run.rooms_first_bee_outposts_birth.value_or(false)) {
         return Err(StorageError("Invalid Caged Monster generation policy".into()));
     }

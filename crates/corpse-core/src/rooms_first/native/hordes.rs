@@ -300,6 +300,14 @@ pub(super) fn outpost_member_allowed(depth:u32,species:&str)->bool{
         && p.points<=maximum+EPS && p.points<=b.hi+EPS && p.blessings as usize<=b.bless_hi)
 }
 
+/// Covens follow the Witch's ordinary habitat and threat admission.
+pub(super) fn coven_allowed(depth:u32, biome:usize)->bool {
+    if depth>=40 || !super::biomes::active_at(depth,biome) {return false;}
+    let bit=biome_bit(BIOMES[biome]);
+    outpost_member_allowed(depth,crate::outpost::WITCH)
+        && deck().packs.iter().any(|p|p.id=="solo:witch" && p.biomes&bit!=0)
+}
+
 /// Authored solos only, at the exact future floor's native threat and biome bands.
 pub(super) fn cage_candidates(depth:u32)->Vec<&'static str> {
     let target=depth+5;
@@ -825,6 +833,17 @@ mod tests {
         seed:String, run:String, depth:u32, tiles:String, symbols:Vec<String>, rooms:Vec<Room>,
         doors:Vec<usize>,reserved:Vec<usize>,up:usize,loot:Vec<usize>,
         oracle_tier:Option<String>, oracle_lair:Option<String>,
+    }
+
+    #[test]
+    fn witch_coven_follows_witch_only_not_the_summon_depth_ceiling() {
+        assert!((1..20).all(|depth|!coven_allowed(depth,0)));
+        assert!(coven_allowed(20,0));
+        assert!(coven_allowed(20,12));
+        assert!(!outpost_member_allowed(20,crate::witch::SUMMONS[0]));
+        assert!(!coven_allowed(21,0)); // Dungeon's authored odds did not change.
+        assert!((1..40).all(|depth|!coven_allowed(depth,9))); // Icy Tundra excludes Witches.
+        assert!(!coven_allowed(40,13)); // Scripted Dragon finale.
     }
 
     #[test]

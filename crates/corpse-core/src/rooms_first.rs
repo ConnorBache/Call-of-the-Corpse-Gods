@@ -101,7 +101,7 @@ struct Plan {
 
 fn planner(r: &Run, depth: u32, history: Option<&History>) -> Result<Value, String> {
     if r.rooms_first_native_birth.value_or(false) {
-        return native::generate_with_population_check_and_puddles(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false), r.rooms_first_waterfall_slots_birth.value_or(false), r.rooms_first_plant_groves_birth.value_or(false), r.rooms_first_blizzard_birth.value_or(false),r.rooms_first_shifting_pits_birth.value_or(false),r.rooms_first_puddles_birth.value_or(false),r.rooms_first_outposts_birth.value_or(false),r.rooms_first_corn_outposts_birth.value_or(false),r.rooms_first_pale_outposts_birth.value_or(false),r.rooms_first_bee_outposts_birth.value_or(false),r.rooms_first_caged_monsters_birth.value_or(false),|_|Ok(true));
+        return native::generate_with_population_check_and_puddles(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false), r.rooms_first_waterfall_slots_birth.value_or(false), r.rooms_first_plant_groves_birth.value_or(false), r.rooms_first_blizzard_birth.value_or(false),r.rooms_first_shifting_pits_birth.value_or(false),r.rooms_first_puddles_birth.value_or(false),r.rooms_first_outposts_birth.value_or(false),r.rooms_first_corn_outposts_birth.value_or(false),r.rooms_first_pale_outposts_birth.value_or(false),r.rooms_first_bee_outposts_birth.value_or(false),r.rooms_first_caged_monsters_birth.value_or(false),r.rooms_first_coven_outposts_birth.value_or(false),|_|Ok(true));
     }
 
     let location = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -389,7 +389,7 @@ fn populate_borge(draft:&Run,depth:u32)->Result<(Run,Floor),String>{
     native::generate_with_population_check_and_puddles(&draft.seed,depth,
         draft.floors.last().and_then(|f|f.rooms_first_history.as_ref()),&crate::rooms_population::extras(draft,depth),
         crate::finale::landing_and_teeth_current(draft),draft.rooms_first_everdark_birth.value_or(false),
-        true,draft.rooms_first_plant_groves_birth.value_or(false),draft.rooms_first_blizzard_birth.value_or(false),draft.rooms_first_shifting_pits_birth.value_or(false),draft.rooms_first_puddles_birth.value_or(false),draft.rooms_first_outposts_birth.value_or(false),draft.rooms_first_corn_outposts_birth.value_or(false),draft.rooms_first_pale_outposts_birth.value_or(false),draft.rooms_first_bee_outposts_birth.value_or(false),draft.rooms_first_caged_monsters_birth.value_or(false),|payload|{
+        true,draft.rooms_first_plant_groves_birth.value_or(false),draft.rooms_first_blizzard_birth.value_or(false),draft.rooms_first_shifting_pits_birth.value_or(false),draft.rooms_first_puddles_birth.value_or(false),draft.rooms_first_outposts_birth.value_or(false),draft.rooms_first_corn_outposts_birth.value_or(false),draft.rooms_first_pale_outposts_birth.value_or(false),draft.rooms_first_bee_outposts_birth.value_or(false),draft.rooms_first_caged_monsters_birth.value_or(false),draft.rooms_first_coven_outposts_birth.value_or(false),|payload|{
             let mut floor=floor_from_payload(draft,depth,payload)?;
             let mut trial=draft.clone();
             match crate::rooms_population::install_classified(&mut trial,&mut floor,payload) {
@@ -742,4 +742,49 @@ fn caged_monster_native_lever_bump_opens_one_grate_and_keeps_heart() {
 #[cfg(test)]
 fn pocket_room_has_access(f:&Floor,at:usize)->bool {
     crate::generation::reachable_without_braziers(f,None).contains(&at)
+}
+
+#[test]
+fn witch_coven_native_dungeon_garrison_and_amulet_pickup() {
+    for seed in 0..64 {
+        let Ok(mut r)=crate::startup::create_avatar_run_rooms_first_native(&format!("witch-coven-native-{seed}")) else{continue;};
+        if ensure_floors(&mut r,20).is_err(){continue;}
+        r.depth=20.;
+        let f=r.floor().unwrap();
+        let Some(sites)=f.outpost_rooms.as_ref() else{continue;};
+        let mut found=None;
+        for (&room,site) in sites {
+            let Some(id)=site.amulet_id else{continue;};
+            let e=r.ground[&r.depth.to_string()].iter().find(|e|e.item.id==id).unwrap();
+            let at=e.y as usize*f.width()+e.x as usize;
+            if f.rooms_first_terrain.as_ref().unwrap()[at]!="chiseled stone"{continue;}
+            found=Some((room,e.x,e.y,e.item.clone()));break;
+        }
+        let Some((room,x,y,item))=found else{continue;};
+        let site=r.depth*10000.+(room+1) as f64;
+        let guards:Vec<_>=r.actors_at(r.depth).iter().filter(|a|crate::engine::condition(a,crate::outpost::ROOM)==site).collect();
+        assert_eq!(guards.len(),4);
+        assert_eq!(guards.iter().filter(|a|a.creature_kind.as_ref().map(String::as_str)==Some("witch")).count(),1);
+        assert!(guards.iter().all(|a|crate::outpost::guards(&r,a)));
+        for a in guards {
+            let kind=a.creature_kind.as_ref().unwrap().as_str();
+            if kind=="witch"{assert!(!a.heartless.value_or(false));}
+            else {
+                assert!(crate::witch::SUMMONS.contains(&kind));
+                assert!(a.heartless.value_or(false));
+                assert_eq!(crate::engine::condition(a,"witchSummoned"),1.);
+            }
+        }
+        assert_eq!(item.amulet_tier,6.0.into());
+        let mut r:crate::Run=serde_json::from_slice(&serde_json::to_vec(&r).unwrap()).unwrap();
+        assert!(crate::replay::ReplayRecord::from_run(&r).rooms_first_coven_outposts_birth.value_or(false));
+        r.inventory.clear();
+        r.player.x=x;r.player.y=y;
+        assert!(crate::inventory::collect_underfoot(&mut r,20.).unwrap()>0);
+        assert!(r.inventory.iter().any(|i|i.id==item.id));
+        assert!(!r.floor().unwrap().outpost_rooms.as_ref().is_some_and(|sites|sites.contains_key(&room)));
+        assert!(!r.actors_at(r.depth).iter().any(|a|crate::engine::condition(a,crate::outpost::ROOM)==site && crate::outpost::guards(&r,a)));
+        return;
+    }
+    panic!("No Dungeon Witch Coven on floor 20 among 64 native seeds");
 }

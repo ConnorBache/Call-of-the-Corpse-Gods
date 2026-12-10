@@ -65,6 +65,20 @@ pub(crate) fn initialize_max_birth(item: &mut Item, revision: f64) -> Result<(),
     if item.amulet_tier.is_missing() { assign_birth(item, MAX_TIER); }
     Ok(())
 }
+/// Scripted Witch coven reward: one tier over the depth reference.
+pub(crate) fn coven_tier(depth: u32) -> u8 {
+    tier_for_depth(depth).saturating_add(1).min(MAX_TIER)
+}
+
+pub(crate) fn initialize_coven_birth(item: &mut Item, revision: f64, depth: u32) -> Result<(), String> {
+    if revision != 52. || !item.amulet_tier.is_missing()
+        || !crate::revision50_amulet_effects::is_amulet(item) {
+        return Err("Invalid coven reward amulet".into());
+    }
+    assign_birth(item, coven_tier(depth));
+    Ok(())
+}
+
 fn assign_birth(item: &mut Item, tier: u8) {
     item.amulet_tier = (tier as f64).into();
     item.name = format!("Tier {tier} {}", crate::revision50_amulet_effects::display_name(item).unwrap());
