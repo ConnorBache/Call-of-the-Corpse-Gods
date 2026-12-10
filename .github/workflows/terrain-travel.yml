@@ -36,4 +36,5 @@ jobs:
           cargo test --locked -p corpse-core --lib timeweave_movement_tests
       - name: Verify desktop click travel and safety
         working-directory: source
-        run: cargo test --locked -p corpse-desktop --bin corpse-desktop travel_ui::
+        run: |
+          cargo test --locked -p corpse-desktop --bin corpse-desktop travel_ui::
