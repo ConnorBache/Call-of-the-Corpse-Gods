@@ -17,19 +17,19 @@ fn standing_in_steam(f: &corpse_core::Floor, a: &Actor) -> bool {
 }
 fn exposure(r: &Run, x: f64, y: f64, verb: &str, entering: bool) -> Option<String> {
     let f = r.floor()?;
-    if x < 0.
-        || y < 0.
-        || x >= f.width() as f64
-        || y >= f.height() as f64
-        || !vision::visible(r, x as usize, y as usize)
-    {
-        return None;
+    let at=corpse_core::portals::cell(f,x,y)?;
+    let visible=vision::visible(r,x as usize,y as usize);
+    let tile=if visible { f.tiles.get(at) }
+        else if f.seen.get(at)==Some(&true) { f.remembered_tiles.as_ref().and_then(|v|v.get(at)) }
+        else { None };
+    // Lava is terrain, not a fire effect. Do not suppress this warning while
+    // already burning, and never inspect the live state of an unseen tile.
+    if tile.is_some_and(|t|t=="lava") {
+        return Some(format!("{verb} in lava? It can be lethal."));
     }
+    if !visible { return None; }
     let h = corpse_core::hazard_memory::observed_hazards_at_revision(
-        f,
-        y as usize * f.width() + x as usize,
-        r.tick,
-        r.simulation_revision.value_or(29.0),
+        f, at, r.tick, r.simulation_revision.value_or(29.0),
     );
     let p = &r.player;
     // Only suppress entry confirmations, not warnings for waiting in place.
@@ -561,6 +561,19 @@ mod gas_entry_tests {
         assert_eq!((r.floor().unwrap().width(), r.floor().unwrap().height()), (9, 9));
         r
     }
+    #[test]
+    fn lava_warning_treats_lava_as_terrain_even_when_already_burning() {
+        let mut r=room();
+        let at=3*9+3;
+        r.floor_mut().unwrap().tiles[at]="lava".into();
+        let step=Command::Move{dx:1.,dy:0.};
+        assert!(intentional(&r,&step).unwrap().contains("lava"));
+        r.player.conditions.insert("burning".into(),4.);
+        assert!(intentional(&r,&step).unwrap().contains("lava"));
+        r.floor_mut().unwrap().tiles[at]="floor".into();
+        assert!(intentional(&r,&step).is_none());
+    }
+
     fn gas(r: &mut Run, x: usize, y: usize, kind: &str) {
         let f = r.floor_mut().unwrap(); let at = y * f.width() + x;
         assert!(x < f.width() && y < f.height(), "gas test coordinate ({x}, {y}) is outside {}x{}", f.width(), f.height());

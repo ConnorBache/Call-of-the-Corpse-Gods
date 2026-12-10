@@ -1,0 +1,23 @@
+name: Verify warning before stepping into lava
+on:
+  push:
+    branches: [qa/r52-lava-warning-only-20261210]
+permissions:
+  contents: read
+env:
+  RUST_MIN_STACK: "33554432"
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact desktop-only change
+        run: |
+          git rm --cached .github/workflows/lava-warning.yml
+          test "$(git write-tree)" = "d906ccffcbf1e3e5ff262cdf1b3180dcffec13cf"
+      - run: sudo apt-get install -y libsdl2-dev || (sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev)
+      - run: cargo test --locked -p corpse-desktop --bin corpse-desktop lava_warning_treats_lava_as_terrain_even_when_already_burning
