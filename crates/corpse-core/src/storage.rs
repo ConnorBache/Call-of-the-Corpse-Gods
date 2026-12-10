@@ -200,6 +200,9 @@ pub fn validate(run: &Run) -> Result<()> {
     {
         return Err(StorageError("Invalid Inventor loot command boundary".into()));
     }
+    if !crate::ally_chronicle::valid(&run.ally_chronicle_from,run.simulation_revision.value_or(29.),run.replay.len()) {
+        return Err(StorageError("Invalid ally Chronicle replay boundary".into()));
+    }
     if !run.vision_birthers_from.is_missing()
         && !(run.simulation_revision.value_or(29.) >= 52.
             && matches!(run.vision_birthers_from, crate::Field::Value(n) if n <= run.replay.len()))

@@ -66,6 +66,10 @@ pub fn actor_mut(r:&mut Run,id:f64)->Option<&mut Actor> {
     r.actors.invalidate();r.actors.trusted_index_mut(floor)?.get_mut(at)
 }
 pub fn log(r: &mut Run, message: impl Into<String>, kind: &str) {
+    if !crate::ally_chronicle::admitted(r) {return;}
+    chronicle_notice(r,message,kind);
+}
+pub(crate) fn chronicle_notice(r:&mut Run,message:impl Into<String>,kind:&str) {
     let message = revision43_message(message.into(), r.simulation_revision.value_or(29.));
     let kinds = r.log_kinds.get_or_insert_with(Vec::new);
     kinds.truncate(r.log.len());
@@ -1162,6 +1166,7 @@ fn stomp(r: &mut Run, announce: bool) {
     }
 }
 pub fn move_actor(r:&mut Run,id:f64,dx:f64,dy:f64,movement_only:bool)->Result<bool,EngineError> {
+    let _chronicle=crate::ally_chronicle::action(r,id,false);
     let before=actor(r,id).map(|a|(a.x,a.y,condition(a,"forcedMove")));
     let result=crate::dreamwalking::with_actor(r,id,|r|move_actor_inner(r,id,dx,dy,movement_only,None));
     if r.simulation_revision.value_or(29.)>=52. && before.is_some_and(|(x,y,forced)|forced==0.
@@ -1829,6 +1834,7 @@ fn mark_player_surprise(r:&mut Run,source:Option<&Actor>,before:&Actor){
 fn complete_actor_action(r: &mut Run, id: f64, bonus: bool, paralyzed: &[f64], cache: &mut PathCache) -> Result<(), EngineError> {
     if crate::beckoning_skip::consume(r,id){return Ok(());}
     if actor(r,id).is_some_and(|a|surprise_response_blocked(r,a)){return Ok(());}
+    let _chronicle=crate::ally_chronicle::action(r,id,true);
     let before = actor(r, id).cloned();
     let (result,receipt)=crate::revision52_speed::measure(id,bonus,||actor_action_inner(r,id,bonus,paralyzed,cache));
     result?;
@@ -2875,20 +2881,20 @@ fn attack_base_with_accuracy(
         }
     });
     let hit = rng::random(r) < chance;
-    let observed = aid == r.player.id
-        || bid == r.player.id
-        || vision::visible_actor(r, &a)
-        || vision::visible_actor(r, &b);
+    let _chronicle_root=crate::ally_chronicle::attack_scope(r);
+    let (_chronicle,sight)=crate::ally_chronicle::fight(r,&a,&b,true);
+    let (sees_a,sees_b)=sight.unwrap_or_else(||(vision::visible_actor(r,&a),vision::visible_actor(r,&b)));
+    let observed = aid == r.player.id || bid == r.player.id || sees_a || sees_b;
     let subject = if aid == r.player.id {
         "You"
-    } else if vision::visible_actor(r, &a) {
+    } else if sees_a {
         crate::actor_presentation::name(r, &a)
     } else {
         "Something unseen"
     };
     let object = if bid == r.player.id {
         "you"
-    } else if vision::visible_actor(r, &b) {
+    } else if sees_b {
         crate::actor_presentation::name(r, &b)
     } else {
         "something unseen"
@@ -3435,6 +3441,7 @@ fn death_core_with_source(
         "environment"
     };
     if id == r.player.id {
+        let _chronicle=crate::ally_chronicle::event(r,true,true);
         crate::terrain_runtime::lava_death_fire(r, &a).map_err(EngineError)?;
         crate::events::terminal_health(r, a.hp);
         r.player.hp = 0.0;
@@ -3471,7 +3478,10 @@ fn death_core_with_source(
         );
         return Ok(());
     }
-    let visible = vision::visible_actor(r, &a);
+    let ally_loss=crate::ally_chronicle::current(r)&&crate::ally_chronicle::allied(r,&a);
+    let visible = if ally_loss {crate::ally_chronicle::seen(r,&a)} else {vision::visible_actor(r, &a)};
+    let _chronicle=crate::ally_chronicle::event(r,visible,ally_loss);
+    if ally_loss {chronicle_notice(r,crate::ally_chronicle::LOSS,"environment");}
     let victim = if visible {
         crate::actor_presentation::name(r, &a).to_string()
     } else {
@@ -3806,6 +3816,11 @@ fn damage_environment_core(
     if crate::divine_reactions::absorb_nightmare(r, &a, source_snapshot.as_ref()) {
         return Ok(());
     }
+    let _chronicle_root=crate::ally_chronicle::attack_scope(r);
+    let _chronicle=if direct {
+        if let Some(b)=source_snapshot.as_ref() {crate::ally_chronicle::fight(r,b,&a,true).0}
+        else {crate::ally_chronicle::action(r,victim,false)}
+    } else {crate::ally_chronicle::action(r,victim,false)};
     if a.state == "neutral" && source == Some(r.player.id) {
         actor_mut_trusted(r, victim).unwrap().state = "hunting".into();
     }
@@ -4178,6 +4193,7 @@ fn idle_ally_target(r: &mut Run, a: &Actor) -> Option<Point> {
     }
 }
 fn ally_turn(r: &mut Run, id: f64, haste: bool, cache: &mut PathCache) -> Result<(), EngineError> {
+    let _chronicle=crate::ally_chronicle::action(r,id,false);
     crate::dreamwalking::with_actor(r,id,|r|ally_turn_inner(r,id,haste,cache))
 }
 fn ally_turn_inner(r: &mut Run, id: f64, haste: bool, cache: &mut PathCache) -> Result<(), EngineError> {
@@ -4538,6 +4554,7 @@ pub fn monster_ai_turn(r: &mut Run, id: f64, movement_only: bool) -> Result<bool
     monster_ai_turn_target(r, id, None, movement_only)
 }
 fn monster_ai_turn_target(r:&mut Run,id:f64,target:Option<f64>,movement_only:bool)->Result<bool,EngineError> {
+    let _chronicle=crate::ally_chronicle::action(r,id,false);
     crate::dreamwalking::with_actor(r,id,|r|monster_ai_turn_target_inner(r,id,target,movement_only))
 }
 fn monster_ai_turn_target_inner(

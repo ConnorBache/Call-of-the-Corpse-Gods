@@ -703,6 +703,7 @@ pub(crate) fn new_run_shell_revision_policy(seed: &str, mode: &str, dev: bool, r
         future_floor_retains_policy_from: crate::Field::Missing,
         blood_dr_rules_from: crate::Field::Missing,
         clay_displace_from: crate::Field::Missing,
+        ally_chronicle_from: if revision>=52. {0usize.into()} else {crate::Field::Missing},
         future_floor: None,
         firebolt_travel_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
         composite_bow_generated: if revision >= 51. { false.into() } else { crate::Field::Missing },

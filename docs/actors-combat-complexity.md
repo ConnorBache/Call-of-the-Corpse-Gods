@@ -54,3 +54,8 @@ stored candidates on legal occupancy, then runs the existing attack path
 per candidate until the mover dies, moves again, or changes floor. Its
 ordinary damage, death and movement callbacks are additional to the scan.
 No combat RNG is drawn if no attempt occurs.
+
+
+### Ally Chronicle visibility
+
+A resolved ally fight checks both endpoints for direct optical visibility once before narrating; position-sensitive ally actions query visibility only when emitting a line. Each check uses the existing actor index and optical visibility cost. A nested action guard uses constant storage per active call depth and does not change AI, animations, damage, or RNG. Unseen fights yield one cue per scoped action; a confirmed allied death yields one loss cue. Off-floor catch-up forwards just these generic lines and the existing explosion cue. A command-index policy retains the old Chronicle on historical replays.

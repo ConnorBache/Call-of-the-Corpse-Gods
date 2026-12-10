@@ -45,6 +45,7 @@ pub mod abilities;
 pub mod ai;
 pub mod combat;
 mod attack_text;
+mod ally_chronicle;
 pub mod engine;
 pub mod environment;
 pub mod water_blood;

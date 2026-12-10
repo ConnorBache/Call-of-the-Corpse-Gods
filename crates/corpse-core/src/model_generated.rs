@@ -1954,6 +1954,8 @@ pub struct Run {
     pub blood_dr_rules_from: Field<usize>,
     #[serde(default, skip_serializing_if = "Field::is_missing")]
     pub clay_displace_from: Field<usize>,
+    #[serde(default, skip_serializing_if = "Field::is_missing")]
+    pub ally_chronicle_from: Field<usize>,
     #[serde(rename = "futureFloor", default, skip_serializing_if = "Option::is_none")]
     pub future_floor: Option<crate::future_floor::State>,
     #[serde(rename = "metrics")]
