@@ -3042,3 +3042,16 @@ actor checks one tile in O(1) and uses the existing sticky-ground departure
 receipt; flight and forced departure follow existing movement exemptions.
 Each visible marker contributes one bounded tile-local sprite and dirties its
 existing retained bounds as it wiggles. No animation data enters saves.
+
+## Native Rooms First puddles
+
+Each eligible cool-room attempt scans at most two possible Euclidean radii
+(2 and 3). For F available room cells, the check uses at most 42 ordered
+membership lookups per candidate across the two radii, O(F log(F+1)) time
+and O(F) scratch. A footprint stores at most 29 ordinary shallow-water
+cells. Stairs build a transient set of P puddle cells in O(P log(P+1)) time
+and O(P) space; each candidate approach adds one set lookup. A separate
+seeded coin flip may create one existing Eel per chosen puddle, adding a
+single cell to the existing feature-actor reservations and population
+serialization. The policy adds one saved birth flag but no runtime scan,
+timer, or random draw.

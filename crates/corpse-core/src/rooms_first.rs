@@ -547,3 +547,32 @@ pub(crate) fn source_active(f: &Floor, source: &FloorLightSourcesEntry) -> bool 
 /// Saved waterfall overlay bits; the low nibble contains the four cardinal edges.
 pub const WATERFALL_SOURCE:u8=64;
 pub const WATERFALL_DROP:u8=128;
+
+#[test]
+fn puddle_eel_reaches_the_native_run_as_a_submerged_actor() {
+    use crate::Field;
+    for seed in ["puddle-campaign-07","puddle-campaign-31","puddle-campaign-46"] {
+        let Ok(mut r)=crate::startup::create_avatar_run_rooms_first_native(seed) else {continue};
+        if ensure_floors(&mut r,2).is_err(){continue;}
+        for depth in 3..=12 {
+            let Ok(payload)=planner(&r,depth,r.floors.last().and_then(|f|f.rooms_first_history.as_ref())) else {break};
+            let eel=payload["mobs"].as_array().unwrap().iter().find(|a|a["species"]=="eel" && a["scripted"]==true);
+            if let Some(eel)=eel {
+                let [x,y]=serde_json::from_value::<[usize;2]>(eel["at"].clone()).unwrap();
+                ensure_floors(&mut r,depth).unwrap();
+                let f=r.floors.last().unwrap();
+                let at=y*f.width()+x;
+                assert_eq!(f.tiles[at],"shallow-water");
+                assert_eq!(r.actors_at(depth as f64).iter().filter(|a|a.x==x as f64&&a.y==y as f64).count(),1);
+                let eel=r.actors_at(depth as f64).iter().find(|a|a.x==x as f64&&a.y==y as f64).unwrap();
+                assert_eq!(eel.glyph,"e");
+                assert_eq!(crate::engine::condition(eel,"underwater"),1.);
+                assert!(crate::travel::habitat_valid(f,eel,eel.x,eel.y));
+                assert_eq!(crate::replay::ReplayRecord::from_run(&r).rooms_first_puddles_birth,Field::Value(true));
+                return;
+            }
+            if ensure_floors(&mut r,depth).is_err(){break;}
+        }
+    }
+    panic!("native campaign seeds did not yield a scripted puddle eel");
+}
