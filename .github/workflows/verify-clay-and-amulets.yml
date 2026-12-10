@@ -1,0 +1,39 @@
+name: Verify Clay Army damage and amulet range
+on:
+  push:
+    branches: ["qa/r52-clay-and-amulet-20261210"]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    env:
+      RUST_MIN_STACK: "33554432"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: "97fa9641f22a5dd7d42e2dfd76ae000812b8b7d4"
+          path: approved-source
+          persist-credentials: false
+      - name: Check out the reviewed patch
+        uses: actions/checkout@v4
+        with:
+          path: qa-patch
+          persist-credentials: false
+      - name: Apply only the two reviewed gameplay changes
+        working-directory: approved-source
+        run: |
+          test "$(git rev-parse HEAD)" = "97fa9641f22a5dd7d42e2dfd76ae000812b8b7d4"
+          git apply --index --check "../qa-patch/verification/clay-and-unlimited.patch"
+          git apply --index "../qa-patch/verification/clay-and-unlimited.patch"
+          git diff --cached --check
+          test "$(git write-tree)" = "bc539741a9bee43caa198f5fdbc1db1a19e1e3d0"
+      - run: cargo test --locked -p corpse-core --lib clay_half_damage -- --nocapture
+        working-directory: approved-source
+      - run: cargo test --locked -p corpse-core --lib unlimited_control_targets_preview_and_cast_beyond_legacy_range -- --nocapture
+        working-directory: approved-source
+      - run: sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev
+      - run: cargo test --locked -p corpse-desktop --bin corpse-desktop clay_half_damage
+        working-directory: approved-source

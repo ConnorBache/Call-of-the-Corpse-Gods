@@ -1,0 +1,592 @@
+diff --git a/crates/corpse-core/src/amulet_rules.rs b/crates/corpse-core/src/amulet_rules.rs
+index 9e73d5f..e3dae9b 100644
+--- a/crates/corpse-core/src/amulet_rules.rs
++++ b/crates/corpse-core/src/amulet_rules.rs
+@@ -25,6 +25,24 @@ pub fn apply_replay_policy(r: &mut Run, from: &Field<usize>, cursor: usize) {
+     else if cursor == 0 { r.amulet_rules_from = Field::Null; }
+ }
+ 
++/// Separate timeline boundary: old recorded casts must keep their original limits.
++pub(crate) fn unlimited_control(r: &Run) -> bool {
++    current(r) && r.unlimited_control_amulets_from.as_ref().is_some()
++}
++pub(crate) fn valid_unlimited_control(from: &Field<usize>, revision: f64, len: usize) -> bool {
++    from.is_missing() || (revision >= 52. && from.as_ref().is_some_and(|&n| n <= len))
++}
++pub(crate) fn admit_unlimited_control(r: &mut Run) {
++    if r.simulation_revision.value_or(29.) >= 52. && r.unlimited_control_amulets_from.is_missing() {
++        r.unlimited_control_amulets_from = r.replay.len().into();
++    }
++}
++pub(crate) fn apply_unlimited_control_replay_policy(r: &mut Run, from: &Field<usize>, cursor: usize) {
++    if r.simulation_revision.value_or(29.) < 52. { return; }
++    if from.as_ref() == Some(&cursor) { r.unlimited_control_amulets_from = cursor.into(); }
++    else if cursor == 0 { r.unlimited_control_amulets_from = Field::Missing; }
++}
++
+ #[cfg(test)]
+ #[path = "amulet_rules_tests.rs"]
+ mod tests;
+diff --git a/crates/corpse-core/src/future_anchor_clone.rs b/crates/corpse-core/src/future_anchor_clone.rs
+index 5a265f8..ca048a0 100644
+--- a/crates/corpse-core/src/future_anchor_clone.rs
++++ b/crates/corpse-core/src/future_anchor_clone.rs
+@@ -161,7 +161,9 @@ fn clone_anchor_state(run:&Run)->Run {
+             future_floor_retains_policy_from: Default::default(),
+             blood_dr_rules_from: Default::default(),
+         clay_displace_from: Default::default(),
++        clay_half_damage_from: Default::default(),
+         ally_chronicle_from: Default::default(),
++        unlimited_control_amulets_from: Default::default(),
+             future_floor: None,
+             metrics: run.metrics.clone(),
+             dev: run.dev.clone(),
+diff --git a/crates/corpse-core/src/future_floor.rs b/crates/corpse-core/src/future_floor.rs
+index 7a7fa38..51b2e01 100644
+--- a/crates/corpse-core/src/future_floor.rs
++++ b/crates/corpse-core/src/future_floor.rs
+@@ -160,7 +160,9 @@ pub fn restore(r:&mut Run)->Result<bool,String>{
+     next.future_floor_retains_policy_from = r.future_floor_retains_policy_from.clone();
+     next.blood_dr_rules_from = r.blood_dr_rules_from.clone();
+     next.clay_displace_from = r.clay_displace_from.clone();
++    next.clay_half_damage_from = r.clay_half_damage_from.clone();
+     next.ally_chronicle_from = r.ally_chronicle_from.clone();
++    next.unlimited_control_amulets_from = r.unlimited_control_amulets_from.clone();
+     // Keep historical playback's original restore semantics before migration.
+     if r.future_floor_retains_policy_from.as_ref().is_some() {
+         next.whole_heart_energy_from = r.whole_heart_energy_from.clone();
+diff --git a/crates/corpse-core/src/model_generated.rs b/crates/corpse-core/src/model_generated.rs
+index c3c9be9..9d119f7 100644
+--- a/crates/corpse-core/src/model_generated.rs
++++ b/crates/corpse-core/src/model_generated.rs
+@@ -1955,7 +1955,11 @@ pub struct Run {
+     #[serde(default, skip_serializing_if = "Field::is_missing")]
+     pub clay_displace_from: Field<usize>,
+     #[serde(default, skip_serializing_if = "Field::is_missing")]
++    pub clay_half_damage_from: Field<usize>,
++    #[serde(default, skip_serializing_if = "Field::is_missing")]
+     pub ally_chronicle_from: Field<usize>,
++    #[serde(default, skip_serializing_if = "Field::is_missing")]
++    pub unlimited_control_amulets_from: Field<usize>,
+     #[serde(rename = "futureFloor", default, skip_serializing_if = "Option::is_none")]
+     pub future_floor: Option<crate::future_floor::State>,
+     #[serde(rename = "metrics")]
+diff --git a/crates/corpse-core/src/replay.rs b/crates/corpse-core/src/replay.rs
+index d8aee97..868ae5f 100644
+--- a/crates/corpse-core/src/replay.rs
++++ b/crates/corpse-core/src/replay.rs
+@@ -235,7 +235,11 @@ pub struct ReplayRecord {
+     #[serde(default, skip_serializing_if = "Field::is_missing")]
+     pub clay_displace_from: Field<usize>,
+     #[serde(default, skip_serializing_if = "Field::is_missing")]
++    pub clay_half_damage_from: Field<usize>,
++    #[serde(default, skip_serializing_if = "Field::is_missing")]
+     pub ally_chronicle_from: Field<usize>,
++    #[serde(default, skip_serializing_if = "Field::is_missing")]
++    pub unlimited_control_amulets_from: Field<usize>,
+     pub seed: String,
+     pub mode: String,
+     #[serde(default, skip_serializing_if = "Field::is_missing")]
+@@ -367,7 +371,9 @@ impl ReplayRecord {
+             future_floor_retains_policy_from: run.future_floor_retains_policy_from.clone(),
+             blood_dr_rules_from: run.blood_dr_rules_from.clone(),
+             clay_displace_from: run.clay_displace_from.clone(),
++            clay_half_damage_from: run.clay_half_damage_from.clone(),
+             ally_chronicle_from: run.ally_chronicle_from.clone(),
++            unlimited_control_amulets_from: run.unlimited_control_amulets_from.clone(),
+             future_floor_rules_from: match run.future_floor_rules_from { Field::Value(n) => n.into(), _ => Field::Missing },
+             firebolt_travel_from: match run.firebolt_travel_from { Field::Value(n) => n.into(), _ => Field::Missing },
+             avatar_starter_policy: run.avatar_starter_policy.clone(),
+@@ -807,9 +813,15 @@ impl ReplayRecord {
+         if !crate::ally_chronicle::valid(&self.ally_chronicle_from,self.simulation_revision.value_or(29.),self.commands.len()) {
+             return Err(StorageError("Invalid ally Chronicle replay boundary".into()));
+         }
++        if !crate::amulet_rules::valid_unlimited_control(&self.unlimited_control_amulets_from,self.simulation_revision.value_or(29.),self.commands.len()) {
++            return Err(StorageError("Invalid unlimited control amulets replay boundary".into()));
++        }
+         if !crate::revision50_terrain::valid_clay_displace(&self.clay_displace_from, self.simulation_revision.value_or(29.), self.commands.len()) {
+             return Err(StorageError("Invalid Clay Army displacement boundary".into()));
+         }
++        if !crate::revision50_terrain::valid_clay_half_damage(&self.clay_half_damage_from, self.simulation_revision.value_or(29.), self.commands.len()) {
++            return Err(StorageError("Invalid Clay Army damage boundary".into()));
++        }
+         if !crate::divine_combat::valid_dr_rules(&self.blood_dr_rules_from, self.simulation_revision.value_or(29.), self.commands.len()) {
+             return Err(StorageError("Invalid ability DR rule boundary".into()));
+         }
+@@ -884,7 +896,9 @@ impl ReplayRecord {
+         crate::future_floor::apply_retention_policy(&mut engine.run, &self.future_floor_retains_policy_from, cursor);
+         crate::divine_combat::apply_dr_replay_policy(&mut engine.run, &self.blood_dr_rules_from, cursor);
+         crate::revision50_terrain::apply_clay_displace_replay_policy(&mut engine.run, &self.clay_displace_from, cursor);
++        crate::revision50_terrain::apply_clay_half_damage_replay_policy(&mut engine.run, &self.clay_half_damage_from, cursor);
+         crate::ally_chronicle::replay(&mut engine.run, &self.ally_chronicle_from, cursor);
++        crate::amulet_rules::apply_unlimited_control_replay_policy(&mut engine.run, &self.unlimited_control_amulets_from, cursor);
+         crate::firebolt_travel::apply_replay_policy(&mut engine.run, &self.firebolt_travel_from, cursor);
+         if cursor==0 {engine.set_legacy_revert(self.version==1.0||self.revert_policy.as_ref().map(String::as_str)==Some("legacy"));}
+         if self.version==2.0&&self.snapshot_from.as_ref()==Some(&cursor) {engine.set_legacy_revert(false);}
+@@ -967,7 +981,9 @@ impl ReplaySession {
+         crate::future_floor::apply_retention_policy(&mut initial, &record.future_floor_retains_policy_from, 0);
+         crate::divine_combat::apply_dr_replay_policy(&mut initial, &record.blood_dr_rules_from, 0);
+         crate::revision50_terrain::apply_clay_displace_replay_policy(&mut initial, &record.clay_displace_from, 0);
++        crate::revision50_terrain::apply_clay_half_damage_replay_policy(&mut initial, &record.clay_half_damage_from, 0);
+         crate::ally_chronicle::replay(&mut initial, &record.ally_chronicle_from, 0);
++        crate::amulet_rules::apply_unlimited_control_replay_policy(&mut initial, &record.unlimited_control_amulets_from, 0);
+         let mut engine=Engine::new_for_replay(initial.clone())?;
+         record.apply_policy(&mut engine,0).map_err(StorageError)?;
+         Ok(Self {
+@@ -1049,7 +1065,9 @@ impl ReplaySession {
+         crate::future_floor::apply_retention_policy(&mut initial, &record.future_floor_retains_policy_from, 0);
+         crate::divine_combat::apply_dr_replay_policy(&mut initial, &record.blood_dr_rules_from, 0);
+         crate::revision50_terrain::apply_clay_displace_replay_policy(&mut initial, &record.clay_displace_from, 0);
++        crate::revision50_terrain::apply_clay_half_damage_replay_policy(&mut initial, &record.clay_half_damage_from, 0);
+         crate::ally_chronicle::replay(&mut initial, &record.ally_chronicle_from, 0);
++        crate::amulet_rules::apply_unlimited_control_replay_policy(&mut initial, &record.unlimited_control_amulets_from, 0);
+         let mut engine=Engine::new_for_replay(initial.clone())?;
+         record.apply_policy(&mut engine,0).map_err(StorageError)?;
+         Ok(Self {
+@@ -1084,9 +1102,15 @@ impl ReplaySession {
+         if self.record.ally_chronicle_from.as_ref() == Some(&self.cursor) {
+             crate::ally_chronicle::replay(&mut self.engine.run,&self.record.ally_chronicle_from,self.cursor);
+         }
++        if self.record.unlimited_control_amulets_from.as_ref() == Some(&self.cursor) {
++            crate::amulet_rules::apply_unlimited_control_replay_policy(&mut self.engine.run,&self.record.unlimited_control_amulets_from,self.cursor);
++        }
+         if self.record.clay_displace_from.as_ref() == Some(&self.cursor) {
+             crate::revision50_terrain::apply_clay_displace_replay_policy(&mut self.engine.run,&self.record.clay_displace_from,self.cursor);
+         }
++        if self.record.clay_half_damage_from.as_ref() == Some(&self.cursor) {
++            crate::revision50_terrain::apply_clay_half_damage_replay_policy(&mut self.engine.run,&self.record.clay_half_damage_from,self.cursor);
++        }
+         if self.record.blood_dr_rules_from.as_ref() == Some(&self.cursor) {
+             crate::divine_combat::apply_dr_replay_policy(&mut self.engine.run, &self.record.blood_dr_rules_from, self.cursor);
+             crate::revision50_terrain::apply_clay_displace_replay_policy(&mut self.engine.run, &self.record.clay_displace_from, self.cursor);
+@@ -1159,7 +1183,9 @@ impl ReplaySession {
+         crate::future_floor::apply_retention_policy(&mut initial, &self.record.future_floor_retains_policy_from, 0);
+         crate::divine_combat::apply_dr_replay_policy(&mut initial, &self.record.blood_dr_rules_from, 0);
+         crate::revision50_terrain::apply_clay_displace_replay_policy(&mut initial, &self.record.clay_displace_from, 0);
++        crate::revision50_terrain::apply_clay_half_damage_replay_policy(&mut initial, &self.record.clay_half_damage_from, 0);
+         crate::ally_chronicle::replay(&mut initial, &self.record.ally_chronicle_from, 0);
++        crate::amulet_rules::apply_unlimited_control_replay_policy(&mut initial, &self.record.unlimited_control_amulets_from, 0);
+         self.engine = Engine::new_for_replay(initial)?;
+         self.record.apply_policy(&mut self.engine,0).map_err(StorageError)?;
+         self.cursor = 0;
+diff --git a/crates/corpse-core/src/revision50_amulet_effects.rs b/crates/corpse-core/src/revision50_amulet_effects.rs
+index 52aa836..892d850 100644
+--- a/crates/corpse-core/src/revision50_amulet_effects.rs
++++ b/crates/corpse-core/src/revision50_amulet_effects.rs
+@@ -470,6 +470,11 @@ pub fn aim_preview(r:&Run,item:&Item,x:f64,y:f64)->AimPreview {
+     let Some(kind)=effect(item) else {
+         out.area=crate::revision50_control_amulets::preview(r,item,x,y);
+         let control=crate::revision50_control_amulets::effect(item);
++        use crate::revision50_control_amulets::ControlEffect;
++        if crate::amulet_rules::unlimited_control(r) && out.area.is_empty()
++            && matches!(control, Some(ControlEffect::Teleportation | ControlEffect::Roots)) {
++            return out;
++        }
+         if r.simulation_revision.value_or(29.)>=52. && control.is_some_and(|k|k!=crate::revision50_control_amulets::ControlEffect::Floods) {
+             // Reuse the bounded, knowledge-only non-piercing ray geometry.
+             // The synthetic item is solely a geometry selector, not an activation.
+@@ -914,6 +919,44 @@ mod tests {
+     }
+ 
+     fn r52_room()->Run {let mut r=aimed_room();r.simulation_revision=52.0.into();r}
++    #[test] fn unlimited_control_targets_preview_and_cast_beyond_legacy_range() {
++        use crate::amulet_rules::{apply_unlimited_control_replay_policy, valid_unlimited_control};
++        use crate::revision52_amulet_tiers::{details, profile};
++        for (effect,cap) in [("roots",6.),("teleportation",8.)] {
++            let mut r=r52_room();
++            enemy(&mut r,20.,23.,10.);
++            let mut item=Item{id:1.,kind:"amulet".into(),name:effect.to_string().into(),effect:effect.to_string().into(),
++                equipped:"amulet".to_string().into(),..Default::default()};
++            crate::revision50_amulets::initialize_item_for_revision(&mut item,52.).unwrap();
++            r.inventory.push(item);
++            let c=Command::UseAt{id:1.,x:23.,y:10.};
++            let boundary=2usize.into();
++            assert!(valid_unlimited_control(&boundary,52.,2));
++            assert!(!valid_unlimited_control(&boundary,52.,1));
++            apply_unlimited_control_replay_policy(&mut r,&boundary,0);
++            assert_eq!(profile(&r,&r.inventory[0]).unwrap().range,Some(cap));
++            assert!(admission(&r,&c).unwrap().is_err());
++            apply_unlimited_control_replay_policy(&mut r,&boundary,2);
++            assert_eq!(profile(&r,&r.inventory[0]).unwrap().range,None);
++            assert!(details(&r,&r.inventory[0]).unwrap().contains("unlimited range"));
++            assert!(admission(&r,&c).unwrap().is_ok());
++            assert_eq!(target_blocker_ui(&r,&r.inventory[0],23.,10.),None);
++            let preview=aim_preview(&r,&r.inventory[0],23.,10.);
++            assert_eq!(preview.area,vec![(23,10)]);
++            if effect=="roots" {
++                let mut flying=r.clone();
++                engine::actor_mut_trusted(&mut flying,20.).unwrap().conditions.insert("flying".into(),10.);
++                assert_eq!(target_blocker_ui(&flying,&flying.inventory[0],23.,10.),Some("Roots require a grounded creature."));
++                assert!(admission(&flying,&c).unwrap().is_err());
++                assert!(aim_preview(&flying,&flying.inventory[0],23.,10.).area.is_empty());
++            }
++            assert_eq!(preview.delivery.last(),Some(&(23,10)));
++            cast(&mut r,1.,23.,10.);
++            let a=engine::actor(&r,20.).unwrap();
++            if effect=="roots" {assert!(engine::condition(a,"r50Roots")>0.);}
++            else {assert_ne!((a.x,a.y),(23.,10.));}
++        }
++    }
+     #[test] fn r52_iceblast_uses_first_creature_and_actual_animation_area() {
+         let mut r=r52_room();add(&mut r,Effect::Iceblast,1.);enemy(&mut r,20.,14.,10.);enemy(&mut r,21.,18.,10.);
+         let before=r.clone();let p=aim_preview(&r,&r.inventory[0],18.,10.);
+diff --git a/crates/corpse-core/src/revision50_control_amulets.rs b/crates/corpse-core/src/revision50_control_amulets.rs
+index cb6ca88..ba00f7b 100644
+--- a/crates/corpse-core/src/revision50_control_amulets.rs
++++ b/crates/corpse-core/src/revision50_control_amulets.rs
+@@ -303,6 +303,7 @@ fn run_profile(r:&Run,kind:ControlEffect)->Profile {
+         ControlEffect::Beckoning|ControlEffect::Discord=>p.range=None,
+         ControlEffect::Roots=>{p.duration=Some(8.);p.periodic_damage=0.;}, _=>{},
+     }}
++    if crate::amulet_rules::unlimited_control(r) && matches!(kind,ControlEffect::Roots|ControlEffect::Teleportation) {p.range=None;}
+     p
+ }
+ pub fn target_valid(r:&Run,kind:ControlEffect,x:f64,y:f64)->bool {target_valid_with_profile(r,kind,x,y,run_profile(r,kind))}
+@@ -317,7 +318,7 @@ pub fn target_valid_with_profile(r:&Run,kind:ControlEffect,x:f64,y:f64,p:Profile
+     match kind {
+         ControlEffect::Beckoning=>beckoning_plan(r,x,y,p.range.unwrap_or(f64::INFINITY)).is_some(),
+         ControlEffect::Discord=>visible_target(r,x,y,p.range.unwrap_or(f64::INFINITY)).is_some(),
+-        ControlEffect::Roots=>visible_target(r,x,y,6.).is_some_and(|a|!engine::flying_in(r,a)),
++        ControlEffect::Roots=>visible_target(r,x,y,p.range.unwrap_or(f64::INFINITY)).is_some_and(|a|!engine::flying_in(r,a)),
+         ControlEffect::Obstruction=>obstruction_cells(r,x,y).is_some_and(|cells| {
+             let f=crate::dreamwalking::floor_for(r,&r.player).unwrap();
+             crate::vision::visible(r,x as usize,y as usize) && cells.into_iter().all(|at|can_replace_terrain(r,at)
+@@ -375,7 +376,7 @@ pub fn execute_with_profile(r:&mut Run,kind:ControlEffect,x:f64,y:f64,p:Profile)
+         },
+         ControlEffect::Discord=>{let id=intercepted.unwrap_or_else(||visible_target(r,x,y,p.range.unwrap_or(f64::INFINITY)).unwrap().id);let duration=crate::monster_statuses::status_duration(r,engine::actor(r,id).unwrap(),p.duration.unwrap());engine::actor_mut_trusted(r,id).unwrap().conditions.insert(DISCORD.into(),duration);let a=engine::actor(r,id).unwrap();crate::events::cue(r,a,"A08","crossed-ring",crate::events::Stage::Special,&[a.into()]);},
+         ControlEffect::Roots=>{
+-            let id=intercepted.unwrap_or_else(||visible_target(r,x,y,6.).unwrap().id);let depth=r.depth;let source=r.player.id;let legacy_tier=tiers::enabled(r)&&!crate::amulet_rules::current(r);
++            let id=intercepted.unwrap_or_else(||visible_target(r,x,y,p.range.unwrap_or(f64::INFINITY)).unwrap().id);let depth=r.depth;let source=r.player.id;let legacy_tier=tiers::enabled(r)&&!crate::amulet_rules::current(r);
+             let duration=crate::monster_statuses::status_duration(r,engine::actor(r,id).unwrap(),p.duration.unwrap());
+             let a=engine::actor_mut_trusted(r,id).unwrap();
+             for (key,value) in [(ROOTS,duration),(ROOT_X,a.x),(ROOT_Y,a.y),(ROOT_DEPTH,depth),(ROOT_SOURCE,source)] {a.conditions.insert(key.into(),value);}
+@@ -490,7 +491,7 @@ pub fn target_blocker_ui(r:&Run,item:&Item,x:f64,y:f64)->Option<&'static str> {
+     if matches!(kind,ControlEffect::Teleportation|ControlEffect::Floods) {return crate::revision50_wave_teleport::target_blocker_ui_with_range(r,kind==ControlEffect::Teleportation,x,y,p.range.unwrap_or(f64::INFINITY))}
+     if kind!=ControlEffect::Obstruction {
+         let range=p.range.unwrap_or(f64::INFINITY);
+-        let Some(a)=visible_target(r,x,y,range) else{return Some("Choose a visible creature within this amulet's range.")};
++        let Some(a)=visible_target(r,x,y,range) else{return Some(if kind==ControlEffect::Roots && range==f64::INFINITY {"Choose a visible creature."} else {"Choose a visible creature within this amulet's range."})};
+         if kind==ControlEffect::Roots&&engine::flying_in(r,a) {return Some("Roots require a grounded creature.")}
+         return None
+     }
+diff --git a/crates/corpse-core/src/revision50_terrain.rs b/crates/corpse-core/src/revision50_terrain.rs
+index 7d6c94d..d64b7d3 100644
+--- a/crates/corpse-core/src/revision50_terrain.rs
++++ b/crates/corpse-core/src/revision50_terrain.rs
+@@ -65,6 +65,23 @@ pub(crate) fn apply_clay_displace_replay_policy(r:&mut crate::Run,from:&crate::F
+     else if cursor==0{r.clay_displace_from=crate::Field::Missing;}
+ }
+ 
++pub fn clay_half_damage_current(r:&crate::Run)->bool{r.simulation_revision.value_or(29.)>=52.&&r.clay_half_damage_from.as_ref().is_some()}
++pub(crate) fn valid_clay_half_damage(from:&crate::Field<usize>,revision:f64,len:usize)->bool{
++    from.is_missing()||matches!(from,crate::Field::Value(n) if revision>=52.&&*n<=len)
++}
++pub(crate) fn admit_clay_half_damage(r:&mut crate::Run)->Result<(),String>{
++    let revision=r.simulation_revision.value_or(29.);
++    if !valid_clay_half_damage(&r.clay_half_damage_from,revision,r.replay.len()){
++        return Err("Invalid Clay Army damage boundary".into());
++    }
++    if revision>=52.&&r.clay_half_damage_from.is_missing(){r.clay_half_damage_from=r.replay.len().into();}
++    Ok(())
++}
++pub(crate) fn apply_clay_half_damage_replay_policy(r:&mut crate::Run,from:&crate::Field<usize>,cursor:usize){
++    if from.as_ref()==Some(&cursor){r.clay_half_damage_from=cursor.into();}
++    else if cursor==0{r.clay_half_damage_from=crate::Field::Missing;}
++}
++
+ /// Move loose contents to separate, nearest safe cells in the same plane.
+ /// Plan the whole displacement before touching an item or a corpse. The stable
+ /// ordering never consumes RNG. Scans ground/actors for a normal activation;
+@@ -363,9 +380,11 @@ fn clay_attacker_with_stats(r:&crate::Run,cell:Cell,id:f64,dream:bool,stats:crat
+         state:"ally".into(),stats:stats.clone(),..Default::default()};
+     a.conditions.insert(SOLDIER_KEY.into(),1.);
+     a.conditions.insert("phantasmiiPlane".into(),if dream{1.}else{0.});
+-    // Nonplayer ordinary attacks add s.offense once; avoid double counting.
+-    a.conditions.insert("weaponDamage".into(),crate::revision50_player_attack::with_offense_for_run(r,stats.offense)-stats.offense);
+-    a.conditions.insert("weaponOffenseMultiplier".into(),1.);
++    // Scale the same copied melee base and offense contribution before
++    // ordinary target DR. Never pass this as the attack accuracy multiplier.
++    let scale = if clay_half_damage_current(r) { 0.5 } else { 1.0 };
++    a.conditions.insert("weaponDamage".into(), (crate::revision50_player_attack::with_offense_for_run(r,stats.offense)-stats.offense)*scale);
++    a.conditions.insert("weaponOffenseMultiplier".into(),scale);
+     a
+ }
+ 
+@@ -823,6 +842,57 @@ mod tests {
+         assert!(!r.actors_at(r.depth).iter().any(is_soldier));
+     }
+     #[test]
++    fn clay_half_damage_is_applied_to_live_strike_before_target_dr() {
++        let mut old = run();
++        old.simulation_revision = 52.0.into();
++        old.player.abilities.push(CLAY_ARMY.into());
++        old.player.stats.accuracy = 100.;
++        old.player.stats.offense = 48.;
++        admit_clay_displace(&mut old).unwrap();
++        assert!(activate_clay(&mut old, 13., 14.).unwrap());
++        let depth = old.depth;
++        let enemy = &mut old.actors_at_mut(depth)[0];
++        enemy.x = 11.;
++        enemy.y = 14.;
++        enemy.hp = 1000.;
++        enemy.max_hp = 1000.;
++        enemy.state = "ally".into();
++        enemy.stats.dodge = 0.;
++        enemy.stats.dr = 0.;
++        let mut half = old.clone();
++        admit_clay_half_damage(&mut half).unwrap();
++        let mut armoured = half.clone();
++        armoured.actors_at_mut(depth)[0].stats.dr = 10.;
++        let before = clay_attacker(&old, c(12, 14), 999., false);
++        let after = clay_attacker(&half, c(12, 14), 999., false);
++        assert_eq!(before.stats.accuracy, after.stats.accuracy);
++        for trial in [&mut old, &mut half, &mut armoured] {
++            clay_end_turn(trial).unwrap();
++        }
++        let damage = |r: &crate::Run| 1000. - r.actors_at(depth)[0].hp;
++        assert!(damage(&old)>20., "full strike should land: {}",damage(&old));
++        assert!((2.*damage(&half) - damage(&old)).abs()<=1., "damage: old={} half={}", damage(&old), damage(&half));
++        assert_eq!(damage(&half)-damage(&armoured),10.);
++        println!("Clay Army matched strike, identical accuracy: full={} half={} half against 10 DR={}", damage(&old), damage(&half), damage(&armoured));
++    }
++    #[test]
++    fn clay_half_damage_boundary_is_stored_and_replayable() {
++        let mut r = run();
++        r.simulation_revision = 52.0.into();
++        assert!(!clay_half_damage_current(&r));
++        admit_clay_half_damage(&mut r).unwrap();
++        let saved = serde_json::to_string(&r).unwrap();
++        let mut r: crate::Run = serde_json::from_str(&saved).unwrap();
++        assert!(clay_half_damage_current(&r));
++        let boundary = 2usize.into();
++        apply_clay_half_damage_replay_policy(&mut r, &boundary, 0);
++        assert!(!clay_half_damage_current(&r));
++        apply_clay_half_damage_replay_policy(&mut r, &boundary, 1);
++        assert!(!clay_half_damage_current(&r));
++        apply_clay_half_damage_replay_policy(&mut r, &boundary, 2);
++        assert!(clay_half_damage_current(&r));
++    }
++    #[test]
+     fn clay_soldier_spares_player_and_sleeping_body_but_strikes_other_adjacent_creatures(){
+         let mut r=run();r.simulation_revision=52.0.into();
+         r.player.abilities.push(CLAY_ARMY.into());r.player.stats.accuracy=100.;
+diff --git a/crates/corpse-core/src/revision50_wave_teleport.rs b/crates/corpse-core/src/revision50_wave_teleport.rs
+index e023503..5ec9772 100644
+--- a/crates/corpse-core/src/revision50_wave_teleport.rs
++++ b/crates/corpse-core/src/revision50_wave_teleport.rs
+@@ -15,7 +15,10 @@ fn target(r: &Run, x: f64, y: f64) -> Option<&Actor> {
+         && crate::dreamwalking::same_plane(r,&r.player,a)
+         && crate::portals::same_position(r,a,x,y) && crate::vision::visible_actor(r,a))
+ }
+-pub fn target_valid(r:&Run,teleport:bool,x:f64,y:f64)->bool {target_valid_with_range(r,teleport,x,y,8.)}
++fn default_range(r:&Run,teleport:bool)->f64 {
++    if teleport && crate::amulet_rules::unlimited_control(r) {f64::INFINITY} else {8.}
++}
++pub fn target_valid(r:&Run,teleport:bool,x:f64,y:f64)->bool {target_valid_with_range(r,teleport,x,y,default_range(r,teleport))}
+ pub fn target_valid_with_range(r:&Run,teleport:bool,x:f64,y:f64,range:f64)->bool {
+     if !crate::revision50::enabled(r) || !x.is_finite() || !y.is_finite() || x.fract()!=0. || y.fract()!=0. {return false}
+     if crate::dreamwalking::floor_for(r,&r.player).and_then(|f|crate::portals::cell(f,x,y)).is_none()
+@@ -23,10 +26,10 @@ pub fn target_valid_with_range(r:&Run,teleport:bool,x:f64,y:f64,range:f64)->bool
+     if teleport { target(r,x,y).is_some_and(|a|crate::portals::actor_chebyshev(r,&r.player,a)<=range) }
+     else {let dx=x-r.player.x;let dy=y-r.player.y;dx==0. || dy==0. || dx.abs()==dy.abs()}
+ }
+-pub fn target_blocker_ui(r:&Run,teleport:bool,x:f64,y:f64)->Option<&'static str> {target_blocker_ui_with_range(r,teleport,x,y,8.)}
++pub fn target_blocker_ui(r:&Run,teleport:bool,x:f64,y:f64)->Option<&'static str> {target_blocker_ui_with_range(r,teleport,x,y,default_range(r,teleport))}
+ pub fn target_blocker_ui_with_range(r:&Run,teleport:bool,x:f64,y:f64,range:f64)->Option<&'static str> {
+     if target_valid_with_range(r,teleport,x,y,range) {None}
+-    else if teleport {Some(if range==8.{"Choose another visible creature within 8 tiles."}else{"Choose another visible creature within this amulet’s range."})}
++    else if teleport {Some(if range==f64::INFINITY {"Choose another visible creature."}else if range==8.{"Choose another visible creature within 8 tiles."}else{"Choose another visible creature within this amulet’s range."})}
+     else {Some("Choose a cardinal or diagonal direction for the wave.")}
+ }
+ fn direction(r:&Run,x:f64,y:f64)->(i32,i32) {
+@@ -69,7 +72,7 @@ fn wave_cells(r:&Run,x:f64,y:f64,known_only:bool,policy:WaterStop)->Vec<usize> {
+     }
+     cells
+ }
+-pub fn preview(r:&Run,teleport:bool,x:f64,y:f64)->Vec<(usize,usize)> {preview_with_range(r,teleport,x,y,8.)}
++pub fn preview(r:&Run,teleport:bool,x:f64,y:f64)->Vec<(usize,usize)> {preview_with_range(r,teleport,x,y,default_range(r,teleport))}
+ pub fn preview_with_range(r:&Run,teleport:bool,x:f64,y:f64,range:f64)->Vec<(usize,usize)> {
+     if !target_valid_with_range(r,teleport,x,y,range){return vec![]}
+     if teleport{return vec![(x as usize,y as usize)]}
+@@ -186,7 +189,7 @@ fn flood_with_damage(r:&mut Run,x:f64,y:f64,policy:WaterStop,damage:f64)->Result
+     crate::revision50_control_amulets::deepen_floods_terrain(r,&shallow);
+     Ok(())
+ }
+-pub fn execute(r:&mut Run,teleportation:bool,x:f64,y:f64)->Result<(),EngineError> {execute_with_profile(r,teleportation,x,y,8.,20.)}
++pub fn execute(r:&mut Run,teleportation:bool,x:f64,y:f64)->Result<(),EngineError> {execute_with_profile(r,teleportation,x,y,default_range(r,teleportation),20.)}
+ pub fn execute_with_profile(r:&mut Run,teleportation:bool,x:f64,y:f64,range:f64,damage:f64)->Result<(),EngineError> {
+     if !target_valid_with_range(r,teleportation,x,y,range){return Err(EngineError("Invalid amulet target.".into()))}
+     if teleportation {
+diff --git a/crates/corpse-core/src/revision52_amulet_tiers.rs b/crates/corpse-core/src/revision52_amulet_tiers.rs
+index 25a54df..68f01cd 100644
+--- a/crates/corpse-core/src/revision52_amulet_tiers.rs
++++ b/crates/corpse-core/src/revision52_amulet_tiers.rs
+@@ -139,6 +139,7 @@ pub fn profile(r: &Run, item: &Item) -> Option<Profile> {
+             _ => {},
+         }
+     }
++    if crate::amulet_rules::unlimited_control(r) && matches!(item.effect.as_ref()?.as_str(),"roots"|"teleportation") {p.range=None;}
+     Some(p)
+ }
+ pub fn display_name(r:&Run,item:&Item)->Option<String> {
+@@ -177,7 +178,8 @@ pub fn details(r:&Run,item:&Item)->Option<String> {
+         "blinking"=>return None,
+         "beckoning"=>if crate::amulet_rules::current(r) {"Targets a visible creature at unlimited range with a clear path to you.".into()} else {format!("Targets a visible creature within {} tiles with a clear path to you.",p.range?)},
+         "discord" if crate::amulet_rules::current(r)=>"Targets a visible creature at unlimited range.".into(),
+-        "teleportation"=>format!("Targets a visible creature within {} tiles.",p.range?),
++        "teleportation"=>match p.range {Some(range)=>format!("Targets a visible creature within {range} tiles."),None=>"Targets a visible creature at unlimited range.".into()},
++        "roots" if crate::amulet_rules::unlimited_control(r)=>"Targets a grounded, visible creature at unlimited range. Fire, teleporting, or forced movement breaks the roots.".into(),
+         _=>crate::revision50_amulet_effects::details_for_run(r,item)?.into(),
+     })
+ }
+diff --git a/crates/corpse-core/src/snapshot_clone.rs b/crates/corpse-core/src/snapshot_clone.rs
+index 229c309..e3bb69e 100644
+--- a/crates/corpse-core/src/snapshot_clone.rs
++++ b/crates/corpse-core/src/snapshot_clone.rs
+@@ -159,7 +159,9 @@ fn clone_snapshot_state(run:&Run)->Run {
+             future_floor_retains_policy_from: Default::default(),
+             blood_dr_rules_from: Default::default(),
+         clay_displace_from: Default::default(),
++        clay_half_damage_from: Default::default(),
+         ally_chronicle_from: Default::default(),
++        unlimited_control_amulets_from: Default::default(),
+             future_floor: run.future_floor.clone(),
+             metrics: run.metrics.clone(),
+             dev: run.dev.clone(),
+diff --git a/crates/corpse-core/src/startup.rs b/crates/corpse-core/src/startup.rs
+index 3252da5..88c5911 100644
+--- a/crates/corpse-core/src/startup.rs
++++ b/crates/corpse-core/src/startup.rs
+@@ -703,7 +703,9 @@ pub(crate) fn new_run_shell_revision_policy(seed: &str, mode: &str, dev: bool, r
+         future_floor_retains_policy_from: crate::Field::Missing,
+         blood_dr_rules_from: crate::Field::Missing,
+         clay_displace_from: crate::Field::Missing,
++        clay_half_damage_from: crate::Field::Missing,
+         ally_chronicle_from: if revision>=52. {0usize.into()} else {crate::Field::Missing},
++        unlimited_control_amulets_from: if revision>=52. {0usize.into()} else {crate::Field::Missing},
+         future_floor: None,
+         firebolt_travel_from: if revision >= 52. { 0usize.into() } else { crate::Field::Missing },
+         composite_bow_generated: if revision >= 51. { false.into() } else { crate::Field::Missing },
+diff --git a/crates/corpse-core/src/storage.rs b/crates/corpse-core/src/storage.rs
+index 419c820..80384d2 100644
+--- a/crates/corpse-core/src/storage.rs
++++ b/crates/corpse-core/src/storage.rs
+@@ -203,6 +203,9 @@ pub fn validate(run: &Run) -> Result<()> {
+     if !crate::ally_chronicle::valid(&run.ally_chronicle_from,run.simulation_revision.value_or(29.),run.replay.len()) {
+         return Err(StorageError("Invalid ally Chronicle replay boundary".into()));
+     }
++    if !crate::amulet_rules::valid_unlimited_control(&run.unlimited_control_amulets_from,run.simulation_revision.value_or(29.),run.replay.len()) {
++        return Err(StorageError("Invalid unlimited control amulets replay boundary".into()));
++    }
+     if !run.vision_birthers_from.is_missing()
+         && !(run.simulation_revision.value_or(29.) >= 52.
+             && matches!(run.vision_birthers_from, crate::Field::Value(n) if n <= run.replay.len()))
+diff --git a/crates/corpse-core/src/temporal.rs b/crates/corpse-core/src/temporal.rs
+index e45f632..c78bf62 100644
+--- a/crates/corpse-core/src/temporal.rs
++++ b/crates/corpse-core/src/temporal.rs
+@@ -211,7 +211,9 @@ impl Snapshot {
+         restored.future_floor_retains_policy_from = run.future_floor_retains_policy_from.clone();
+         restored.blood_dr_rules_from = run.blood_dr_rules_from.clone();
+         restored.clay_displace_from = run.clay_displace_from.clone();
++        restored.clay_half_damage_from = run.clay_half_damage_from.clone();
+         restored.ally_chronicle_from = run.ally_chronicle_from.clone();
++        restored.unlimited_control_amulets_from = run.unlimited_control_amulets_from.clone();
+         restored.future_floor = run.future_floor.clone();
+         crate::revision52_reserves::normalize_run(&mut restored).map_err(StorageError)?;
+         crate::revision50::settle_current_duels(&mut restored);
+@@ -670,7 +672,9 @@ pub fn remember_future(run: &mut Run, history: &History) -> Result<()> {
+     copy.future_floor_retains_policy_from = Field::Missing;
+     copy.blood_dr_rules_from = Field::Missing;
+     copy.clay_displace_from = Field::Missing;
++    copy.clay_half_damage_from = Field::Missing;
+     copy.ally_chronicle_from = Field::Missing;
++    copy.unlimited_control_amulets_from = Field::Missing;
+     copy.future_floor = None;
+     run.future = Some(storage::serialize(&copy)?.into());
+     Ok(())
+@@ -750,7 +754,9 @@ fn commit_future41(run:&mut Run, history:&mut History, mut restored:Run, next_hi
+     restored.future_floor_retains_policy_from = run.future_floor_retains_policy_from.clone();
+     restored.blood_dr_rules_from = run.blood_dr_rules_from.clone();
+     restored.clay_displace_from = run.clay_displace_from.clone();
++    restored.clay_half_damage_from = run.clay_half_damage_from.clone();
+     restored.ally_chronicle_from = run.ally_chronicle_from.clone();
++    restored.unlimited_control_amulets_from = run.unlimited_control_amulets_from.clone();
+     restored.future_floor=run.future_floor.clone();
+     restored.run_id=run.run_id.clone();restored.future=None;
+     *history=next_history;*run=restored;retain_costs(run,ledger);crate::health_dirty::invalidate(run);
+@@ -823,7 +829,9 @@ pub fn restore_future(run: &mut Run, history: &mut History) -> Result<bool> {
+         restored.future_floor_retains_policy_from = run.future_floor_retains_policy_from.clone();
+         restored.blood_dr_rules_from = run.blood_dr_rules_from.clone();
+         restored.clay_displace_from = run.clay_displace_from.clone();
++        restored.clay_half_damage_from = run.clay_half_damage_from.clone();
+         restored.ally_chronicle_from = run.ally_chronicle_from.clone();
++        restored.unlimited_control_amulets_from = run.unlimited_control_amulets_from.clone();
+         restored.future_floor = run.future_floor.clone();
+     restored.run_id = run.run_id.clone();
+     restored.future = None;
+@@ -1324,7 +1332,9 @@ impl Engine {
+         crate::future_floor::admit_current(&mut run).map_err(StorageError)?;
+         crate::divine_combat::admit_dr_rules(&mut run).map_err(StorageError)?;
+         crate::revision50_terrain::admit_clay_displace(&mut run).map_err(StorageError)?;
++        crate::revision50_terrain::admit_clay_half_damage(&mut run).map_err(StorageError)?;
+         crate::ally_chronicle::admit(&mut run);
++        crate::amulet_rules::admit_unlimited_control(&mut run);
+         crate::firebolt_travel::admit_current(&mut run).map_err(StorageError)?;
+         storage::validate(&run)?;
+         storage::validate_current_revision(&run)?;
+diff --git a/crates/corpse-desktop/src/ability_ui.rs b/crates/corpse-desktop/src/ability_ui.rs
+index 916f137..1bbb764 100644
+--- a/crates/corpse-desktop/src/ability_ui.rs
++++ b/crates/corpse-desktop/src/ability_ui.rs
+@@ -106,10 +106,19 @@ pub const NEVER_SURRENDER_DR: &str = "Add DR equal to 1/6 your max HP only the f
+ pub const BLEED_THEM_COPY: &str = "Hit an enemy to cause them to bleed for 1 HP per turn for turns equal to your damage bonus.";
+ const HARDENED_BLOOD_DR: &str = "Gain 1 DR per 10 missing HP, rounded down.";
+ const CLAY_OTHER_TARGETS_DESCRIPTION:&str="When activated, spend 20 energy and move one tile. Where you were standing becomes a Clay Soldier which will attack anyone else who is adjacent to it at the end of a turn with your damage and accuracy.";
+-pub fn display_description<'a>(run: &Run, id: &str, original: &'a str) -> &'a str {
+-    if id==corpse_core::revision50_terrain::CLAY_ARMY&&corpse_core::revision50_terrain::clay_rules_current(run){
+-        return CLAY_OTHER_TARGETS_DESCRIPTION;
++const CLAY_HALF_DAMAGE_DESCRIPTION:&str="When activated, spend 20 energy and move one tile. Where you were standing becomes a Clay Soldier which will attack anyone else who is adjacent to it at the end of a turn with half your damage and your accuracy.";
++fn clay_description(run: &Run, id: &str) -> Option<&'static str> {
++    if id != corpse_core::revision50_terrain::CLAY_ARMY { return None; }
++    if corpse_core::revision50_terrain::clay_half_damage_current(run) {
++        Some(CLAY_HALF_DAMAGE_DESCRIPTION)
++    } else if corpse_core::revision50_terrain::clay_rules_current(run) {
++        Some(CLAY_OTHER_TARGETS_DESCRIPTION)
++    } else {
++        None
+     }
++}
++pub fn display_description<'a>(run: &Run, id: &str, original: &'a str) -> &'a str {
++    if let Some(description) = clay_description(run, id) { return description; }
+     if corpse_core::divine_combat::dr_rules_current(run) {
+         match id {
+             "pelian-never-surrender" => return NEVER_SURRENDER_DR,
+@@ -417,8 +426,7 @@ pub fn observe_detail(r: &Run, id: &str) -> AbilityView {
+         let copy = COPY.get_or_init(|| serde_json::from_str(
+             include_str!("../assets/ability-right-click-copy-r52.json")
+         ).expect("authored R52 ability right-click text"));
+-        let updated = id==corpse_core::revision50_terrain::CLAY_ARMY&&corpse_core::revision50_terrain::clay_rules_current(r);
+-        if let Some(new) = if updated {Some(CLAY_OTHER_TARGETS_DESCRIPTION)} else {copy.get(id).map(String::as_str)} {
++        if let Some(new) = clay_description(r, id).or_else(||copy.get(id).map(String::as_str)) {
+             let notice = row.description.rsplit_once("\nUnavailable: ").map(|(_, notice)| notice);
+             row.description = if let Some(notice) = notice {
+                 format!("{new}\nUnavailable: {notice}")
+@@ -1812,6 +1820,17 @@ fn short_ability_names_fit_in_the_hud_without_changing_canonical_identity() {
+         r.player.abilities.push(corpse_core::revision50_terrain::CLAY_ARMY.into());
+         assert_eq!(observe_detail(&r,corpse_core::revision50_terrain::CLAY_ARMY).description,CLAY_OTHER_TARGETS_DESCRIPTION);
+     }
++    #[test] fn clay_half_damage_copy_matches_level_up_and_right_click() {
++        let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
++        r.simulation_revision=52.0.into();
++        r.clay_displace_from=0usize.into();
++        r.clay_half_damage_from=0usize.into();
++        let id=corpse_core::revision50_terrain::CLAY_ARMY;
++        r.player.abilities.push(id.into());
++        let description=display_description(&r,id,"legacy");
++        assert_eq!(description, observe_detail(&r,id).description);
++        assert!(description.ends_with("with half your damage and your accuracy."));
++    }
+     #[test] fn clay_and_tinker_keep_rules_without_repeated_tutorial() {
+         let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+         r.simulation_revision=52.0.into();
