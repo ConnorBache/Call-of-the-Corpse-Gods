@@ -104,6 +104,7 @@ pub enum Animation {
     Razorleaves { phase: f64, speed: f64, color: Rgb, opacity: f64 },
     WardPulse { speed: f64 },
     Torch,
+    Waterfall,
 }
 #[derive(Clone, Copy, PartialEq)]
 #[cfg_attr(test, derive(Debug))]
@@ -130,6 +131,7 @@ pub struct Cell {
     pub hallucination: Option<std::sync::Arc<[Cell;6]>>,
     /// Cached visible Timeweave direction; paint never reads the Run or trail index.
     pub timeweave: Option<(i8, i8)>,
+    pub waterfall:u8,
     /// Exact known original duel perimeter; persistent state, no animation loop.
     pub duel_edges:[bool;4],
     /// Italic treatment of the ASCII portal glyph, not a different character.
@@ -2810,6 +2812,9 @@ impl Painter {
                     crate::color::composite(cell_bg, decoration(*color), *opacity),
                 );
             }
+            if cell.waterfall!=0&&!v.dreamwalking{
+                self.waterfall_ink(cell,x,y,cw,ch,if cell.direct{now}else{0.});
+            }
             if let Some(direction) = cell.timeweave {
                 self.timeweave_arrow_ink(x, y, cw, ch, direction, crate::illumination_ui::paint_color([54,211,193],cell.display_light));
             }
@@ -2895,7 +2900,7 @@ impl Painter {
             if now > 0. {
                 for animation in &cell.animations {
                     match *animation {
-                        Animation::Water { .. } | Animation::TerrainFinish { .. } | Animation::Razorleaves { .. } | Animation::WardPulse { .. } => {}
+                        Animation::Water { .. } | Animation::TerrainFinish { .. } | Animation::Razorleaves { .. } | Animation::WardPulse { .. } | Animation::Waterfall => {}
                         Animation::Gas { phase, color } => {
                             let pulse = 0.5 + 0.5 * (now / 1900. + phase).sin();
                             self.blend_rect(x,y,cw,ch,color,((0.012+pulse*0.018)*255.) as u8);
@@ -4320,5 +4325,52 @@ mod fast_menu_layout_tests {
                 assert!(advance as f64*p.scale<=available as f64*p.scale);
             }
         }
+    }
+}
+
+impl Painter {
+    /// Thin cyan current under creature/item glyphs. Only a directly visible
+    /// stream animates; stale exploration remains dim and stationary.
+    fn waterfall_ink(&mut self,cell:&Cell,x:i32,y:i32,w:i32,h:i32,now:f64){
+        let mark=cell.waterfall;
+        let cx=x+w/2;
+        let cy=y+h/2;
+        let color=crate::illumination_ui::paint_color(if cell.direct{[57,163,210]}else{[46,80,101]},cell.display_light);
+        let foam=crate::illumination_ui::paint_color(if cell.direct{[143,222,244]}else{[72,103,114]},cell.display_light);
+        let lanes=[(cx,y,2,(cy-y+1).max(1)),(cx,cy,(x+w-cx).max(1),2),
+            (cx,cy,2,(y+h-cy).max(1)),(x,cy,(cx-x+1).max(1),2)];
+        for (i,(sx,sy,sw,sh)) in lanes.into_iter().enumerate(){
+            if mark&(1<<i)!=0{self.blend_rect(sx,sy,sw,sh,color,184);}
+        }
+        if mark&corpse_core::rooms_first::WATERFALL_DROP!=0{
+            let phase=((now/120.+(cell.x+cell.y)as f64).rem_euclid(4.))as i32;
+            let rows=(y+h-1-cy).max(1);
+            self.blend_rect(cx,cy,2,rows,foam,120);
+            for dx in [-2,2]{self.blend_rect((cx+dx).clamp(x,x+w-1),cy+(phase%rows),1,1,foam,170);}
+        }else{
+            let i=usize::from((mark>>4)&3);
+            let (sx,sy,sw,sh)=lanes[i];
+            let v=|length:i32|((now/92.-(cell.x+cell.y)as f64).rem_euclid(f64::from(length)))as i32;
+            let (px,py)=match i{0=>(cx,sy+sh-1-v(sh)),1=>(sx+v(sw),cy),
+                2=>(cx,sy+v(sh)),_=>(sx+sw-1-v(sw),cy)};
+            self.blend_rect(px,py,1,1,foam,210);
+        }
+    }
+}
+
+#[cfg(test)]
+mod waterfall_render_tests{
+    use super::*;
+    #[test]
+    fn waterfall_ink_animates_without_replacing_underlying_tile(){
+        let mut p=Painter::new();
+        let cell=Cell{direct:true,current:true,waterfall:corpse_core::rooms_first::WATERFALL_DROP|8,..Default::default()};
+        p.clear([0,0,0]);
+        p.waterfall_ink(&cell,0,0,12,18,0.);
+        let still=p.pixels.clone();
+        assert!(still.chunks_exact(4).any(|p|p[2]>p[0]));
+        p.clear([0,0,0]);
+        p.waterfall_ink(&cell,0,0,12,18,240.);
+        assert_ne!(still,p.pixels);
     }
 }

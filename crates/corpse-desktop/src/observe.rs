@@ -1808,6 +1808,7 @@ fn terrain_frame_palette(
                     else { profile.number(&format!("terrain.{tile}.animationSpeed")) },
             });
         }
+        if o.direct && o.rooms_waterfall!=0 {animations.push(crate::render::Animation::Waterfall);}
         if let Some(h) = &o.hazards {
             if h.razorleaves.value_or(false) {
                 razorleaf_appearance(profile,o,x,y,seed,source_material_background,&mut bg,ctx,observation.all_seeing,&mut animations);
@@ -2205,6 +2206,7 @@ fn terrain_frame_palette(
             emphasis: glyph_emphasis,
             underlays,
             material_background: Some(source_material_background),
+            waterfall:o.rooms_waterfall,
             current: o.current,
             direct: o.direct,
             fg,

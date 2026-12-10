@@ -1293,6 +1293,7 @@ impl<'a> TileStack<'a> {
         if let Some(open)=o.door_open {fixture(if open {"an open door"} else {"a closed door"}.into(),true);}
         if o.grate {fixture("a grate".into(),true);}
         if o.bridge {fixture("a bridge".into(),true);}
+        if o.rooms_waterfall!=0 {fixture("a waterfall".into(),false);}
         if rally_here(r, x, y) { fixture("a rally point".into(), false); }
         let local_items=items.iter().filter(|g|g.x==x as f64&&g.y==y as f64).map(|g|{
             let name=pack::ground_name(r,&g.item);
@@ -2788,6 +2789,7 @@ mod tests {
             },
             rooms_first_terrain: None,
             rooms_first_material: None,
+        rooms_waterfall:0,
             rooms_brimstone: None,
             rooms_mouth_closed: None,
             door_open: if current {

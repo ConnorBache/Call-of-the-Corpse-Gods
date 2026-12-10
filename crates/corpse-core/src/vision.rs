@@ -829,6 +829,8 @@ pub struct ObservedCell {
     /// Immutable rooms-first identity/finish. Never present on unknown terrain.
     pub rooms_first_terrain: Option<String>,
     pub rooms_first_material: Option<String>,
+    /// Visual stream marker, admitted only from known physical terrain.
+    pub rooms_waterfall:u8,
     pub rooms_brimstone: Option<crate::terrain_runtime::Brimstone>,
     pub rooms_mouth_closed: Option<bool>,
     pub door_open: Option<bool>,
@@ -958,6 +960,15 @@ pub fn observe_terrain(r: &Run) -> Option<TerrainObservation> {
                 rooms_first_material: if !dream && (current || remembered) {
                     f.rooms_first_materials.as_ref().and_then(|v| v.get(i)).cloned().flatten()
                 } else { None },
+                rooms_waterfall: if !dream && (current || remembered) {
+                    let t=if current {Some(f.tiles[i].as_str())}
+                        else {f.remembered_tiles.as_ref().and_then(|v|v.get(i)).map(String::as_str)};
+                    f.rooms_first_waterfalls.as_ref().and_then(|marks|marks.get(&i)).copied().filter(|&mark|
+                        if mark&crate::rooms_first::WATERFALL_SOURCE!=0 {t==Some("wall")}
+                        else if mark&crate::rooms_first::WATERFALL_DROP!=0 {t==Some("chasm")}
+                        else {t.is_some_and(|v|!matches!(v,"wall"|"tree"|"chasm"|"pit"))}
+                    ).unwrap_or(0)
+                } else {0},
                 rooms_brimstone: if direct && !dream && f.tiles[i] == "brimstone" {
                     f.rooms_hazard_state.as_ref().and_then(|s| s.brimstone.get(&i)).copied()
                 } else { None },

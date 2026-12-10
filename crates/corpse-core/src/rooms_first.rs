@@ -85,6 +85,8 @@ struct Plan {
     doors: Vec<Pos>,
     torches: Vec<Torch>,
     currents: Vec<Current>,
+    #[serde(default)]
+    waterfalls: Vec<(Pos,u8)>,
     portals: Vec<Portal>,
     wrongspace: Vec<Warp>,
     vents: Vec<Vent>,
@@ -230,6 +232,17 @@ fn floor_from_plan(p: Plan, depth: u32, cyclic_vents: bool) -> Result<Floor, Str
         }
         sources.push(FloorLightSourcesEntry { x:t.at[0] as f64,y:t.at[1] as f64,power:t.power,falloff:t.falloff,kind:"torch".to_string().into() });
     }
+    let mut waterfalls=indexmap::IndexMap::new();
+    for (p,mark) in p.waterfalls {
+        let at=index(p)?;
+        let source=mark&WATERFALL_SOURCE!=0;
+        let drop=mark&WATERFALL_DROP!=0;
+        if mark&15==0 || (source&&drop) || (source&&tiles[at]!="wall") ||
+            (drop&&tiles[at]!="chasm") || (!source&&!drop&&matches!(tiles[at].as_str(),"wall"|"tree"|"chasm")) ||
+            waterfalls.insert(at,mark).is_some() {
+            return Err("Invalid or repeated rooms-first waterfall mark".into());
+        }
+    }
     let mut currents = vec![0.0; n];
     for c in p.currents {
         let at = index(c.at)?;
@@ -306,6 +319,7 @@ fn floor_from_plan(p: Plan, depth: u32, cyclic_vents: bool) -> Result<Floor, Str
         hellfire:hellfire.into(), portals:portals.into(), grates:grates.into(), vents:vents.into(),
         rooms_hazard_state:hazards.into(),
         rooms_first_terrain:p.tiles.into(), rooms_first_materials:p.materials.into(),
+        rooms_first_waterfalls:if waterfalls.is_empty(){Field::Missing}else{waterfalls.into()},
         rooms_first_history:p.history.into(), rooms_first_up_approach:up_approach.into(),
         rooms_first_links:links.into_values().collect::<Vec<_>>().into(),
         ..Default::default()
@@ -370,3 +384,7 @@ pub(crate) fn source_active(f: &Floor, source: &FloorLightSourcesEntry) -> bool 
     source.kind.as_ref().is_none_or(|kind|kind!="lava")
         || crate::portals::cell(f,source.x,source.y).is_some_and(|i|f.tiles[i]=="lava")
 }
+
+/// Saved waterfall overlay bits; the low nibble contains the four cardinal edges.
+pub const WATERFALL_SOURCE:u8=64;
+pub const WATERFALL_DROP:u8=128;
