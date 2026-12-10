@@ -417,6 +417,9 @@ pub fn create_actor(kind: &str, id: f64, x: f64, y: f64, sleeping: bool) -> Resu
 /// Explicit actor revision preserves frozen differential callers and saved-run generation.
 pub fn create_actor_revision(kind: &str, id: f64, x: f64, y: f64, sleeping: bool, revision: f64) -> Result<Actor, String> {
     if ![29.0, 30.0, 31.0, 32.0, 33.0, 34.0, 35.0, 36.0, 37.0, 38.0, 39.0, 40.0, 41.0, 42.0, 43.0, 44.0, 45.0, 46.0, 50.0, 51.0, 52.0].contains(&revision) { return Err("Unsupported actor revision".into()); }
+    if kind == crate::man_eating_plant::KIND && revision == 52.0 {
+        return crate::man_eating_plant::create(id, x, y, revision);
+    }
     let mut a = catalog()
         .actors
         .get(kind)

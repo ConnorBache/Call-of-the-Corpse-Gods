@@ -272,27 +272,33 @@ pub(crate) fn rooms_arrival(r:&mut Run,id:f64,old:usize) -> Result<bool,crate::e
     let Some(i)=contact_cell(r,a) else { return Ok(false); };
     if i==old || a.dead.value_or(false) || a.hp<=0. { return Ok(false); }
     let flying=crate::travel::flying(r,a);
-    match r.floor().unwrap().tiles[i].as_str() {
+    let interrupted = match r.floor().unwrap().tiles[i].as_str() {
         "lava" => {
             lava_contact(r,id)?;
-            Ok(actor(r,id).is_none_or(|a| a.hp<=0. || a.dead.value_or(false)))
+            actor(r,id).is_none_or(|a| a.hp<=0. || a.dead.value_or(false))
         }
         "teeth" if !flying => {
             damage_environment(r,id,3.,None,"groundTeeth",true)?;
-            Ok(actor(r,id).is_none_or(|a| a.hp<=0. || a.dead.value_or(false)))
+            actor(r,id).is_none_or(|a| a.hp<=0. || a.dead.value_or(false))
         }
         "mouth" if !flying && !crate::revision50_nightmares::is_decoy(a) && !crate::ahvamitt::is_actor(a) => {
             let (turn,depth)=(r.tick as u64,r.depth);
             let f=r.floor_mut().unwrap();
             let state=f.rooms_hazard_state.get_or_insert_with(Default::default);
-            if state.mouth_until.get(&i).is_some_and(|&until| turn<until) { return Ok(false); }
-            state.mouth_until.insert(i,turn.saturating_add(100));
-            f.dirty=true;
-            crate::travel::fall_mouth(r,depth,id).map_err(EngineError)?;
-            Ok(true)
+            if state.mouth_until.get(&i).is_some_and(|&until| turn<until) {
+                false
+            } else {
+                state.mouth_until.insert(i,turn.saturating_add(100));
+                f.dirty=true;
+                crate::travel::fall_mouth(r,depth,id).map_err(EngineError)?;
+                true
+            }
         }
-        _ => Ok(false)
-    }
+        _ => false
+    };
+    if interrupted { return Ok(true); }
+    crate::man_eating_plant::react_to_arrival(r,id,old)?;
+    Ok(actor(r,id).is_none_or(|a| a.hp<=0. || a.dead.value_or(false)))
 }
 
 pub(crate) fn rooms_exposure(r:&mut Run,id:f64) -> Result<bool,crate::engine::EngineError> {

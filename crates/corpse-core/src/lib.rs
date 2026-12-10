@@ -98,6 +98,7 @@ pub mod corpse_placement;
 pub(crate) mod corpse_currents;
 
 pub mod lifecycle;
+pub mod man_eating_plant;
 pub mod monster_statuses;
 pub mod profile;
 
