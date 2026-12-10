@@ -1,4 +1,4 @@
-name: Verify active-floor flight contact
+name: Verify puddles, ichor, and flight together
 on:
   push:
     branches: [qa/r52-flight-contact-20261210]
@@ -14,17 +14,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: "cf8bb9884266b0621c06fade1b28a98a48d657b7"
+          ref: "ec02f5f403443bcf24757df955095bc28a7661a5"
           persist-credentials: false
       - name: Verify candidate tree
-        run: test "$(git rev-parse HEAD^{tree})" = "d1d16eebfdef41dbacbfeb4c28cbfa6a38c632fb"
+        run: test "$(git rev-parse HEAD^{tree})" = "382349be27c532b4aae4dadd03afe9a679a80be2"
       - run: |
           sudo apt-get install -y libsdl2-dev || (sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev)
       - run: |
           cargo test --locked -p corpse-core --lib flight_ground_tests
       - run: |
-          cargo test --locked -p corpse-core --lib terrain_runtime::
+          cargo test --locked -p corpse-core --lib puddle
       - run: |
           cargo test --locked -p corpse-desktop --bin corpse-desktop hazards_ui::
       - run: |
+          cargo test --locked -p corpse-desktop --bin corpse-desktop ichor
+          cargo test --locked -p corpse-desktop --bin corpse-desktop compiled_ground_oracles
           cargo test --locked -p corpse-desktop --bin corpse-desktop travel_ui::
