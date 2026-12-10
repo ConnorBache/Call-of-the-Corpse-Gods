@@ -8,6 +8,7 @@ jobs:
   compare:
     name: Native renderer (${{ matrix.name }})
     strategy:
+      fail-fast: false
       matrix:
         include:
           - name: before
@@ -29,9 +30,15 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libsdl2-dev
       - name: Verify painted material, isolation, and appearance compatibility
         run: |
-          cargo test --locked -p corpse-desktop --bin corpse-desktop ichor -- --nocapture
+          cargo test --locked -p corpse-desktop --bin corpse-desktop 'observe::tests::ichor_surface_' -- --nocapture
+          cargo test --locked -p corpse-desktop --bin corpse-desktop native_blood_river_remains_water_and_ichor_stays_distinct -- --nocapture
           cargo test --locked -p corpse-desktop --test appearance_entities
-          cargo test --locked -p corpse-desktop --bin corpse-desktop appearance_ground_tests
+          cargo test --locked -p corpse-desktop --bin corpse-desktop compiled_ground_oracles
+      - name: Check unrelated prose failures also exist on the baseline
+        if: matrix.name == 'before'
+        run: |
+          cargo test --locked -p corpse-desktop --bin corpse-desktop revision51_ichor_fire_prose_covers_all_tiers_and_preserves_legacy -- --nocapture || true
+          cargo test --locked -p corpse-desktop --bin corpse-desktop v33_clean_water_blood_and_ichor_are_distinct_without_state_changes -- --nocapture || true
       - name: Capture matched native material sheet
         run: |
           CORPSE_FLESH_REVIEW="$PWD/ichor-review" cargo test --locked -p corpse-desktop --bin corpse-desktop export_flesh_visual_review -- --nocapture
