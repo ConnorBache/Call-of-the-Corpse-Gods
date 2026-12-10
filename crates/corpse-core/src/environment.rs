@@ -21,7 +21,14 @@ pub const GAS_TYPES: [&str; 12] = [
 pub(crate) fn cyclic_vent_gas(gas: &str) -> bool { matches!(gas, "caustic"|"paralysis"|EVERDARK) }
 
 pub fn everdark_at(f: &Floor, at: usize) -> bool {
-    gas_kind_at_tile(f, at) == Some(EVERDARK)
+    f.environment.as_ref().is_some_and(|e| {
+        if let (Some(types), Some(volumes)) = (e.gas_type.as_ref(), e.gas_volume.as_ref()) {
+            types.get(at).and_then(|kind| kind.as_deref()) == Some(EVERDARK)
+                && volumes.get(at).is_some_and(|&volume| volume > 0.)
+        } else {
+            channel(e, EVERDARK).get(at).is_some_and(|&volume| volume > 0.)
+        }
+    })
 }
 
 fn channel<'a>(e: &'a EnvironmentalState, gas: &str) -> &'a [f64] {
