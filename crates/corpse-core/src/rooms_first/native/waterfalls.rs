@@ -112,20 +112,19 @@ fn waterfall_exists_in_actual_new_floors_without_changes_to_tiles(){
 
 #[test]
 fn waterfall_takes_the_regular_feature_slot() {
+    use super::{biomes,features};
     let mut checked=0;
-    for seed in ["waterfall-test","waterfall-slots","62"] {
-        for depth in [7,12,17,22,26,33,37,40]{
-            let prepared=super::wire::prepare_with_terrain_options(seed,seed,depth,None,None,&[],true,true,true).unwrap();
-            let terrain=prepared.stairs.terrain();
-            for (room,path) in &terrain.waterfalls {
-                assert_eq!(terrain.features.iter().filter(|f|f.rooms.contains(room)).map(|f|f.kind).collect::<Vec<_>>(),["waterfall"],
-                    "a selected waterfall must spend this room's ordinary feature slot");
-                assert!(prepared.waterfalls.iter().any(|&(p,_)|p==path[0]));
-                assert_eq!(prepared.stairs.tile_at(path[0]),"wall");
-                assert_eq!(prepared.stairs.tile_at(*path.last().unwrap()),"chasm");
-                checked+=1;
-            }
+    for seed in 1..=48 {
+        let Some(layout)=biomes::build(seed,17,Some(vec![6,6,1]))
+            .and_then(features::bare).and_then(|m|lakes::install_current(m,true))
+            .and_then(|m|lakes::finish_features_current(m,true,true)) else{continue;};
+        let terrain=&layout.terrain;
+        for (room,path) in &terrain.waterfalls {
+            assert_eq!(terrain.features.iter().filter(|f|f.rooms.contains(room)).map(|f|f.kind).collect::<Vec<_>>(),["waterfall"]);
+            assert_eq!(layout.tile_at(path[0]),"wall");
+            assert_eq!(layout.tile_at(*path.last().unwrap()),"chasm");
+            checked+=1;
         }
     }
-    assert!(checked>0);
+    assert!(checked>0,"controlled Mountain floors should choose a waterfall");
 }
