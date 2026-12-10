@@ -449,7 +449,7 @@ fn terrain_copy_parts(f: &Floor, o: &vision::ObservedCell) -> TerrainCopy {
         else if o.hellfire { "hellfire" } else if o.ice { "ice" } else if o.puddles { "puddle" } else { key };
     let tile_finish = if o.door_open.is_none() && !o.grate && !bridge && !o.ice && !o.puddles && !o.hellfire { rooms_surface(o) } else { None };
     let (name, scene, memory) = if let Some((name, words)) = tile_finish { (name, words, words) } else { match key {
-        "ice" => ("Ice", "When a creature attempts to move off an ice tile, there is a 1/3 chance that it slips.", "ice"),
+        "ice" => ("Ice", "Ice covers the ground.", "ice"),
         "puddle" => ("Puddle", "a puddle sits on the ground.", "a puddle"),
         "hellfire" => ("Hellfire", "Hellfire is fire that never stops burning.", "Hellfire"),
         "entrance" => (crate::observe::FLESH_ENTRANCE, FLESH_ENTRANCE_SCENE, "the Flesh Entrance"),
@@ -2857,6 +2857,19 @@ mod tests {
                     .and_then(|m| m.get(&at.to_string()))
                     .cloned()
             },
+        }
+    }
+    #[test]
+    fn ice_hover_describes_ice_without_explaining_slipping() {
+        let r=base();
+        let f=r.floor().unwrap();
+        for (tile,ice) in [("ice",false),("floor",true)] {
+            let mut o=cell(f,0,true,r.tick);
+            o.tile=Some(tile.into());o.biome=None;o.ice=ice;o.puddles=false;o.hellfire=false;
+            o.hazards=None;o.door_open=None;o.grate=false;o.bridge=false;o.entrance=false;
+            let (name,scene)=terrain_copy(f,&o);
+            assert_eq!(name,"Ice");
+            assert_eq!(scene,"Ice covers the ground.");
         }
     }
     #[test]
