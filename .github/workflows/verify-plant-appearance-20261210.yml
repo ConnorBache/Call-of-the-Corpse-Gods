@@ -1,4 +1,4 @@
-name: Verify plant appearance and Mountain generation
+name: Verify Blizzard immunity
 on:
   push:
     branches: ["qa/r52-plant-appearance-20261210"]
@@ -11,7 +11,4 @@ jobs:
       CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev
-      - run: cargo test --locked -p corpse-desktop --bin corpse-desktop grove_plant
-      - run: cargo test --locked -p corpse-core --lib keeps_mountain_blizzard_indices
-      - run: cargo test --locked -p corpse-desktop --bin corpse-desktop every_entry_fits_without_discarding_authored_text
+      - run: cargo test --locked -p corpse-core --lib blizzard

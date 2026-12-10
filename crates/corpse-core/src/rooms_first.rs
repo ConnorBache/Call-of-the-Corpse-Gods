@@ -474,15 +474,30 @@ pub fn blizzard_at(f:&Floor,index:usize)->bool {
     f.rooms_first_blizzards.as_ref().is_some_and(|tiles|tiles.binary_search(&index).is_ok())
 }
 
-/// Blizzard Slow is derived from position, not a timed condition. Enemy Slow
-/// effects from other sources are unaffected when an actor leaves a patch.
+/// Blizzard Slow is derived from position. Yetis and Wendigos ignore it;
+/// Slow from other sources remains independent.
 pub fn blizzard_slows(r:&Run,a:&crate::Actor)->bool {
+    if matches!(a.creature_kind.as_ref().map(String::as_str),Some("yeti"|"wendigo")) {return false;}
     !a.dead.value_or(false) && a.hp>0.
         && !crate::dreamwalking::dream_actor(r,a)
         && a.x>=0. && a.y>=0.
         && crate::dreamwalking::floor_in_plane(r,false).is_some_and(|f|
             a.x < f.width() as f64 && a.y < f.height() as f64
                 && blizzard_at(f,a.y as usize*f.width()+a.x as usize))
+}
+
+#[test]
+fn blizzard_does_not_slow_yetis_or_wendigos() {
+    let f=Floor{depth:1.,tiles:vec!["snow".into();64],rooms_first_blizzards:vec![10usize].into(),..Default::default()};
+    let r=Run{depth:1.,tick:2.,simulation_revision:52.0.into(),rooms_first_blizzard_birth:true.into(),
+        floors:vec![std::sync::Arc::new(f)],..Default::default()};
+    for species in ["yeti","wendigo","rat"] {
+        let mut a=crate::population::create_actor_revision(species,2.,2.,1.,false,52.).unwrap();
+        assert_eq!(a.creature_kind.as_ref().map(String::as_str),Some(species));
+        assert_eq!(blizzard_slows(&r,&a),species=="rat");
+        a.conditions.insert("slowed".into(),2.);
+        assert!(crate::ai::slow_source(&r,&a),"Ordinary Slow still affects {species}");
+    }
 }
 
 pub(crate) fn validate(r:&Run) -> bool {
