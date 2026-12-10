@@ -11,7 +11,6 @@ jobs:
     env:
       SDL_VIDEODRIVER: dummy
       CORPSE_ROOMS_FIRST_SCRIPT: ${{ github.workspace }}/rooms-first/game_bridge/generate.py
-      CORPSE_ROOMS_FIRST_PYTHON: ${{ runner.temp }}/rooms-python/bin/python
       CARGO_PROFILE_TEST_DEBUG: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
       RUST_MIN_STACK: '16777216'
@@ -23,6 +22,7 @@ jobs:
     - name: Prepare the version-locked legacy planner runtime
       run: |
         python3.12 -m venv "$RUNNER_TEMP/rooms-python"
+        echo "CORPSE_ROOMS_FIRST_PYTHON=$RUNNER_TEMP/rooms-python/bin/python" >> "$GITHUB_ENV"
         "$RUNNER_TEMP/rooms-python/bin/python" -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: --require-hashes -r .github/r52-legacy-test-requirements.txt
     - name: Gas and generation regressions
       run: |
