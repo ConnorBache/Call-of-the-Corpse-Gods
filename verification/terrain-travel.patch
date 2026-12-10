@@ -1,0 +1,791 @@
+diff --git a/crates/corpse-core/src/creature_feeding.rs b/crates/corpse-core/src/creature_feeding.rs
+index de244b4..92b5fd8 100644
+--- a/crates/corpse-core/src/creature_feeding.rs
++++ b/crates/corpse-core/src/creature_feeding.rs
+@@ -105,7 +105,7 @@ fn adjacent_source(f: &Floor, at: usize) -> Option<(usize,f64)> {
+ fn safe_cell(r: &Run, a: &Actor, i: usize) -> bool {
+     let f=r.floor().unwrap(); let p=point(f,i);
+     engine::actor_passable(r,a,p.x as f64,p.y as f64)
+-        && crate::ichor::habitat_path_allowed(f,a,i)
++        && crate::ichor::voluntary_habitat_path_allowed(r, f, a, i)
+         && !engine::bulwark_blocks(r,a,p.x as f64,p.y as f64)
+         && (f.tiles[i] != "chasm" || crate::environment::is_flying_in(r,a))
+         && !crate::environment::creature_hazard_at(r,a,i)
+diff --git a/crates/corpse-core/src/engine.rs b/crates/corpse-core/src/engine.rs
+index 274c2e5..109a11d 100644
+--- a/crates/corpse-core/src/engine.rs
++++ b/crates/corpse-core/src/engine.rs
+@@ -22,6 +22,9 @@ pub struct DispatchOutcome {
+     /// A committed use, throw, or shot, even when no normal turn advanced.
+     /// Presentation-only result; never recorded in saves or replays.
+     pub used_item: bool,
++    /// The player's attempted move was delayed by sticky terrain or ice.
++    /// Command-local feedback, never part of a saved run or replay.
++    pub terrain_delayed_move: bool,
+     pub changed: bool,
+     pub events: Vec<crate::events::PresentationEvent>,
+     pub pending_snapshot: Option<crate::temporal::Snapshot>,
+@@ -801,9 +804,11 @@ fn dispatch_inner(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineErr
+         if let Command::Move{dx,dy}=c {
+             if dx.abs()<=1.0 && dy.abs()<=1.0 && (*dx!=0.0 || *dy!=0.0) {
+                 let before=r.clone();
+-                if move_player_command(r,*dx,*dy,true)?.0 {
++                let (took, trace) = move_player_command(r,*dx,*dy,true)?;
++                if took {
+                     r.player.conditions.shift_remove("r50PursuitCredit");
+                     let mut out=finish_action(r,false)?;
++                    out.terrain_delayed_move = trace.terrain_delayed;
+                     if crate::temporal::retains_revert_history(r) {out.pending_snapshot=Some(crate::temporal::Snapshot::capture(&before));}
+                     return Ok(out);
+                 }
+@@ -856,19 +861,22 @@ fn dispatch_inner(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineErr
+                 && !crate::godbeast_interactions::lever_pending(r, r.player.x + dx, r.player.y + dy)
+                 && ai::is_hasted_in(r, &r.player)
+                 && condition(&r.player, "paralyzed") == 0.0
+-                && move_player_command(r, *dx, *dy, true)?.0
+             {
+-                let cap = crate::inventory::carrying_capacity(r)?;
+-                crate::inventory::collect_underfoot(r, cap)?;
+-                advance_haste(r)?;
+-                r.phase = Field::Value("normal".into());
+-                let mut out = finish_action(r, false)?;
+-                if crate::temporal::retains_revert_history(r) {
+-                    let mut snapshot = crate::temporal::Snapshot::capture(&phase_before);
+-                    snapshot.cursor = phase_cursor;
+-                    out.pending_snapshot = Some(snapshot);
++                let (took, trace) = move_player_command(r, *dx, *dy, true)?;
++                if took {
++                    let cap = crate::inventory::carrying_capacity(r)?;
++                    crate::inventory::collect_underfoot(r, cap)?;
++                    advance_haste(r)?;
++                    r.phase = Field::Value("normal".into());
++                    let mut out = finish_action(r, false)?;
++                    out.terrain_delayed_move = trace.terrain_delayed;
++                    if crate::temporal::retains_revert_history(r) {
++                        let mut snapshot = crate::temporal::Snapshot::capture(&phase_before);
++                        snapshot.cursor = phase_cursor;
++                        out.pending_snapshot = Some(snapshot);
++                    }
++                    return Ok(out);
+                 }
+-                return Ok(out);
+             }
+         }
+         advance_haste(r)?;
+@@ -879,6 +887,7 @@ fn dispatch_inner(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineErr
+     crate::events::begin_player_action(r);
+     let mut player_move_was_attack=false;
+     let mut player_moved=false;
++    let mut terrain_delayed_move=false;
+     let took = crate::dreamwalking::with_actor(r,r.player.id,|r| -> Result<bool,EngineError> {Ok(match c {
+         Command::Interact { x, y } => {
+             if crate::portals::point_chebyshev(r,&r.player,*x,*y) <= 1.0 {
+@@ -891,9 +900,10 @@ fn dispatch_inner(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineErr
+         }
+         Command::Move { dx, dy } => {
+             if dx.abs() <= 1.0 && dy.abs() <= 1.0 && (*dx != 0.0 || *dy != 0.0) {
+-                let (took,moved,attacked)=move_player_command(r,*dx,*dy,false)?;
+-                player_moved=moved;
+-                player_move_was_attack=attacked;
++                let (took, trace)=move_player_command(r,*dx,*dy,false)?;
++                player_moved=trace.voluntary_move;
++                player_move_was_attack=trace.attacked;
++                terrain_delayed_move=trace.terrain_delayed;
+                 took
+             } else {false}
+         }
+@@ -964,6 +974,7 @@ fn dispatch_inner(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineErr
+             crate::inventory::collect_underfoot(r,cap)?;
+             let mut out=finish_action(r,false)?;
+             out.used_item=used_item;
++            out.terrain_delayed_move=terrain_delayed_move;
+             return Ok(out);
+         }
+     }
+@@ -990,6 +1001,7 @@ fn dispatch_inner(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineErr
+             crate::animation_player::local(r,&r.player,"P08","speed",crate::events::Stage::Travel);
+             r.phase = Field::Value("normal".into());
+             let mut out = finish_action(r, false)?;
++            out.terrain_delayed_move = terrain_delayed_move;
+             if crate::temporal::retains_revert_history(r) {
+                 let mut snapshot = crate::temporal::Snapshot::capture(&phase_before);
+                 snapshot.cursor = phase_cursor;
+@@ -1042,6 +1054,7 @@ fn dispatch_inner(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineErr
+     }
+     let mut out=finish(r,took)?;
+     out.used_item=used_item;
++    out.terrain_delayed_move=terrain_delayed_move;
+     Ok(out)
+ }
+ fn finish(r: &mut Run, took: bool) -> Result<DispatchOutcome, EngineError> {
+@@ -1095,6 +1108,7 @@ fn finish_inner(r: &mut Run, took: bool, completed_action: bool) -> Result<Dispa
+         pending_snapshot: None,
+         took_turn: took,
+         used_item: false,
++        terrain_delayed_move: false,
+         changed: true,
+     })
+ }
+@@ -1166,9 +1180,12 @@ fn stomp(r: &mut Run, announce: bool) {
+     }
+ }
+ pub fn move_actor(r:&mut Run,id:f64,dx:f64,dy:f64,movement_only:bool)->Result<bool,EngineError> {
++    move_actor_observed(r,id,dx,dy,movement_only,None)
++}
++fn move_actor_observed(r:&mut Run,id:f64,dx:f64,dy:f64,movement_only:bool,trace:Option<&mut CommandMoveTrace>)->Result<bool,EngineError> {
+     let _chronicle=crate::ally_chronicle::action(r,id,false);
+     let before=actor(r,id).map(|a|(a.x,a.y,condition(a,"forcedMove")));
+-    let result=crate::dreamwalking::with_actor(r,id,|r|move_actor_inner(r,id,dx,dy,movement_only,None));
++    let result=crate::dreamwalking::with_actor(r,id,|r|move_actor_inner(r,id,dx,dy,movement_only,trace));
+     if r.simulation_revision.value_or(29.)>=52. && before.is_some_and(|(x,y,forced)|forced==0.
+         && actor(r,id).is_some_and(|a|a.x!=x || a.y!=y)) {crate::revision52_speed::record_move(id);}
+     result
+@@ -1209,7 +1226,7 @@ fn move_actor_inner(
+                 .filter(|d| {
+                     let (x, y) = (a.x + d.x as f64, a.y + d.y as f64);
+                     actor_passable(r, &a, x, y)
+-                        && crate::ichor::movement_allowed(r, &a, x, y)
++                        && crate::ichor::voluntary_movement_allowed(r, &a, x, y)
+                         && !bulwark_blocks(r, &a, x, y)
+                         && movement::diagonal_step_allowed(
+                             &f.tiles,
+@@ -1267,9 +1284,10 @@ fn move_actor_step(
+         return Ok(false);
+     }
+     let (mut x,mut y)=options[0];
+-    let voluntary_chasm = trace.is_some() && condition(&a,"forcedMove")==0.0
++    let records_move = trace.as_ref().is_some_and(|t| !t.delay_only);
++    let voluntary_chasm = records_move && condition(&a,"forcedMove")==0.0
+         && options.len()==1 && (x,y)==(entry_x,entry_y);
+-    let ordinary_edge=if trace.is_some()&&options.len()==1&&(x,y)==(entry_x,entry_y){ordinary_timeweave_edge(r,&a,x,y)}else{None};
++    let ordinary_edge=if records_move&&options.len()==1&&(x,y)==(entry_x,entry_y){ordinary_timeweave_edge(r,&a,x,y)}else{None};
+     // Probe refuses transitions before their side effects; normal movement unchanged.
+     if trace.as_ref().is_some_and(|t|t.probe_only)&&ordinary_edge.is_none(){return Ok(false);}
+ 
+@@ -1277,7 +1295,7 @@ fn move_actor_step(
+     // not discarded from the lottery, and failed movement cannot reroll it.
+     if options.len()>1 && options.iter().any(|&(ox,oy)| {
+         !in_bounds(r,ox,oy) || !actor_passable(r,&a,ox,oy)
+-            || bulwark_blocks(r,&a,ox,oy) || !crate::ichor::movement_allowed(r,&a,ox,oy)
++            || bulwark_blocks(r,&a,ox,oy) || !crate::ichor::voluntary_movement_allowed(r,&a,ox,oy)
+             || r.floor().is_some_and(|f| {
+                 let at=oy as usize*f.width()+ox as usize;
+                 (id!=r.player.id&&f.tiles[at]=="chasm"&&!flying_in(r,&a))
+@@ -1329,7 +1347,7 @@ fn move_actor_step(
+         && crate::revision50_terrain::attack_wall(r,&a,x,y)? {return Ok(true);}
+     if !actor_passable(r, &a, entry_x, entry_y) || !actor_passable(r, &a, x, y)
+         || bulwark_blocks(r, &a, x, y)
+-        || !crate::ichor::movement_allowed(r, &a, x, y)
++        || !crate::ichor::voluntary_movement_allowed(r, &a, x, y)
+     {
+         return Ok(false);
+     }
+@@ -1368,7 +1386,7 @@ fn move_actor_step(
+                 }
+                 return Ok(true);
+             }
+-            if !can_traverse(r, other, a.x, a.y) {
++            if !can_traverse_with_habitat(r, other, a.x, a.y, crate::ichor::movement_allowed) {
+                 return Ok(false);
+             }
+         } else {
+@@ -1411,7 +1429,13 @@ fn move_actor_step(
+             return Ok(true);
+         }
+     }
+-    if movement_held(r, id) || crate::revision50_grappler::locked(r,&a) {
++    if let Some(hold) = movement_hold(r, id) {
++        if let Some(trace) = trace.as_deref_mut() {
++            trace.terrain_delayed = hold == MovementHold::StickyTerrain;
++        }
++        return Ok(true);
++    }
++    if crate::revision50_grappler::locked(r,&a) {
+         return Ok(true);
+     }
+     if condition(&a, "forcedMove") == 0.0
+@@ -1419,7 +1443,10 @@ fn move_actor_step(
+     {
+         return Ok(true);
+     }
+-    if (dx != 0. || dy != 0.) && crate::terrain_runtime::slip(r, id) { return Ok(true); }
++    if (dx != 0. || dy != 0.) && crate::terrain_runtime::slip(r, id) {
++        if let Some(trace) = trace.as_deref_mut() { trace.terrain_delayed = true; }
++        return Ok(true);
++    }
+     if options.len()>1 {(x,y)=crate::portals::commit_step(r,&a,entry_x,entry_y);}
+     let f = r.floor().unwrap();
+     let cell = y as usize * f.width() + x as usize;
+@@ -1607,7 +1634,7 @@ fn path_step_cached(r: &mut Run, id: f64, target: Point, cache: &mut PathCache)
+             !crate::revision50_terrain::clay_blocks_run(r,&a,(i%f.width())as f64,(i/f.width())as f64)
+                 && !crate::revision50_control_amulets::obstruction_blocks(r,&a,(i%f.width())as f64,(i/f.width())as f64)
+                 && !crate::revision51_stairs::blocked_cell(r,&a,f,i)
+-                && crate::ichor::habitat_path_allowed(f, &a, i)
++                && crate::ichor::voluntary_habitat_path_allowed(r, f, &a, i)
+                 && (phase || !f.grates.as_ref().is_some_and(|g| g.contains(&(i as f64))))
+                 && !bulwark_blocks(r, &a, (i % f.width()) as f64, (i / f.width()) as f64)
+         })
+@@ -4128,10 +4155,16 @@ pub fn settle_equipment_death(r: &mut Run) -> Result<(), EngineError> {
+     Ok(())
+ }
+ pub fn can_traverse(r: &Run, a: &Actor, x: f64, y: f64) -> bool {
+-    if r.simulation_revision.value_or(29.)>=36. && crate::portals::step_options(r,a,x,y).iter().any(|&(ox,oy)|!actor_passable(r,a,ox,oy)||bulwark_blocks(r,a,ox,oy)||!crate::ichor::movement_allowed(r,a,ox,oy)||r.floor().is_some_and(|f|f.tiles[oy as usize*f.width()+ox as usize]=="chasm"&&!flying_in(r,a))){return false}
++    can_traverse_with_habitat(r, a, x, y, crate::ichor::voluntary_movement_allowed)
++}
++
++fn can_traverse_with_habitat(r: &Run, a: &Actor, x: f64, y: f64,
++    habitat: fn(&Run, &Actor, f64, f64) -> bool) -> bool {
++
++    if r.simulation_revision.value_or(29.)>=36. && crate::portals::step_options(r,a,x,y).iter().any(|&(ox,oy)|!actor_passable(r,a,ox,oy)||bulwark_blocks(r,a,ox,oy)||!habitat(r,a,ox,oy)||r.floor().is_some_and(|f|f.tiles[oy as usize*f.width()+ox as usize]=="chasm"&&!flying_in(r,a))){return false}
+     if !actor_passable(r, a, x, y)
+         || bulwark_blocks(r, a, x, y)
+-        || !crate::ichor::movement_allowed(r, a, x, y)
++        || !habitat(r, a, x, y)
+     {
+         return false;
+     }
+@@ -4343,14 +4376,24 @@ fn slow_rest(r: &Run, a: &Actor) -> bool {
+     r.tick % 2.0 == 0.0 && ai::effective_slow(r,a)
+ }
+ 
++#[derive(PartialEq, Eq)]
++enum MovementHold {
++    StickyTerrain,
++    Restrained,
++}
++
+ pub fn movement_held(r: &mut Run, id: f64) -> bool {
++    movement_hold(r, id).is_some()
++}
++
++fn movement_hold(r: &mut Run, id: f64) -> Option<MovementHold> {
+     let a = actor(r, id).unwrap().clone();
+     if condition(&a, "forcedMove") != 0.0 {
+-        return false;
++        return None;
+     }
+-    if crate::man_eating_plant::is(&a) || crate::revision50_control_amulets::rooted(r,&a) {return true;}
++    if crate::man_eating_plant::is(&a) || crate::revision50_control_amulets::rooted(r,&a) {return Some(MovementHold::Restrained);}
+     if crate::monster_grab::movement_held(r, id) {
+-        return true;
++        return Some(MovementHold::Restrained);
+     }
+     let f = r.floor().unwrap();
+     let i = a.y as usize * f.width() + a.x as usize;
+@@ -4387,7 +4430,7 @@ pub fn movement_held(r: &mut Run, id: f64) -> bool {
+             r.floor_mut().unwrap().dirty = true;
+         }
+         actor_mut_trusted(r, id).unwrap().conditions.shift_remove("stuck");
+-        return false;
++        return None;
+     }
+     actor_mut_trusted(r, id)
+         .unwrap()
+@@ -4414,7 +4457,7 @@ pub fn movement_held(r: &mut Run, id: f64) -> bool {
+             "player",
+         );
+     }
+-    true
++    Some(MovementHold::StickyTerrain)
+ }
+ 
+ pub fn monster_floor_entered(r: &mut Run) {
+@@ -4451,7 +4494,7 @@ fn straight_charge_edge(r:&Run,a:&Actor,x:f64,y:f64)->bool {
+     let Some(i)=crate::portals::cell(f,x,y) else{return false};
+     if (x,y)==(a.x,a.y) || (a.x-x).abs().max((a.y-y).abs())!=1.
+         || !actor_passable(r,a,x,y) || bulwark_blocks(r,a,x,y)
+-        || !crate::ichor::movement_allowed(r,a,x,y)
++        || !crate::ichor::voluntary_movement_allowed(r,a,x,y)
+         || crate::portals::step_options(r,a,x,y).as_slice()!=[(x,y)]
+         || !movement::diagonal_step_allowed(&f.tiles,f.width(),point(a),
+             Point{x:x as i32,y:y as i32},a.active.iter().any(|s|s=="etill-phase-through")) {return false}
+@@ -4489,7 +4532,7 @@ fn choose_commitment(r: &mut Run, id: f64) -> Result<(), EngineError> {
+             .map(|i| {
+                 !f.grates.as_ref().is_some_and(|g| g.contains(&(i as f64)))
+                     && !crate::revision51_stairs::blocked_cell(r,&a,f,i)
+-                && crate::ichor::habitat_path_allowed(f, &a, i)
++                && crate::ichor::voluntary_habitat_path_allowed(r, f, &a, i)
+                     && !bulwark_blocks(r, &a, (i % f.width()) as f64, (i / f.width()) as f64)
+             })
+             .collect();
+@@ -5144,6 +5187,8 @@ struct CommandMoveTrace {
+     edge:Option<(crate::timeweave::Cell,crate::timeweave::Cell)>,
+     voluntary_move:bool,
+     attacked:bool,
++    terrain_delayed:bool,
++    delay_only:bool,
+     probe_only:bool,
+ }
+ /// O(player ability count), revision/passive admission; no clocks or RNG.
+@@ -5208,8 +5253,12 @@ fn player_move_attempt(r:&mut Run,dx:f64,dy:f64,movement_only:bool,probe_only:bo
+ }
+ /// Normal movement transitive cost plus expected O(1+k) entry-prefix removal,
+ /// or O(L) middle/source replacement; shared trail first-write detaches O(H+L).
+-fn move_player_command(r:&mut Run,dx:f64,dy:f64,movement_only:bool)->Result<(bool,bool,bool),EngineError>{
+-    if r.simulation_revision.value_or(29.)<43. && !timeweave_enabled(r){return move_actor(r,r.player.id,dx,dy,movement_only).map(|took|(took,false,false));}
++fn move_player_command(r:&mut Run,dx:f64,dy:f64,movement_only:bool)->Result<(bool,CommandMoveTrace),EngineError>{
++    if r.simulation_revision.value_or(29.)<43. && !timeweave_enabled(r) {
++        let mut trace = CommandMoveTrace { delay_only: true, ..Default::default() };
++        let took = move_actor_observed(r,r.player.id,dx,dy,movement_only,Some(&mut trace))?;
++        return Ok((took, CommandMoveTrace { terrain_delayed: trace.terrain_delayed, ..Default::default() }));
++    }
+     let (took,trace)=player_move_attempt(r,dx,dy,movement_only,false)?;
+     let edge=trace.edge.filter(|(_,to)|!trace.attacked&&timeweave_player_cell(r)==Some(*to));
+     if let Some((from,to))=edge.filter(|_|timeweave_enabled(r)) {
+@@ -5226,7 +5275,7 @@ fn move_player_command(r:&mut Run,dx:f64,dy:f64,movement_only:bool)->Result<(boo
+             trail.append(crate::timeweave::Segment{cell:from,from,to});
+         }
+     }
+-    Ok((took,trace.voluntary_move,trace.attacked))
++    Ok((took,trace))
+ }
+ /// R52 arrival rule: a correct reverse entry consumes only that segment;
+ /// a wrong-angle entry consumes it and every older segment. Expected O(1+k)
+diff --git a/crates/corpse-core/src/ichor.rs b/crates/corpse-core/src/ichor.rs
+index e36b828..75f34bd 100644
+--- a/crates/corpse-core/src/ichor.rs
++++ b/crates/corpse-core/src/ichor.rs
+@@ -477,6 +477,40 @@ pub fn habitat_path_allowed(f: &Floor, a: &Actor, i: usize) -> bool {
+     }
+     habitat_valid(f, a, (i % f.width()) as f64, (i / f.width()) as f64)
+ }
++/// A voluntary move may end in water, but its next current displacement must
++/// also stay in habitat. The terrain-only check deliberately ignores occupancy:
++/// a blocker can move before the current phase, and a contested shallow bank
++/// can instead use any of the at most four alternate banks. No RNG or search.
++fn aquatic_current_safe(r: &Run, f: &Floor, a: &Actor, at: usize) -> bool {
++    if !r.rooms_first_shifting_pits_birth.value_or(false)
++        || a.id == r.player.id
++        || !a.abilities.iter().any(|id| id == "enemy:beast:aquatic")
++        || a.abilities.iter().any(|id| id == "enemy:beast:ichor-bound")
++    {
++        return true;
++    }
++    let Some(to) = crate::environment::current_destination_revision(
++        f, at, r.simulation_revision.value_or(29.),
++    ) else { return true; };
++    if crate::environment::is_flying_in(r, a) { return true; }
++    let has_links = f.portals.as_ref().is_some_and(|v| !v.is_empty())
++        || f.non_euclidean.as_ref().is_some_and(|v| !v.is_empty())
++        || f.speed_up.as_ref().is_some_and(|v| !v.is_empty())
++        || f.rooms_first_links.as_ref().is_some_and(|v| !v.is_empty());
++    let valid = |cell| habitat_valid(f, a, (cell % f.width()) as f64, (cell / f.width()) as f64);
++    let safe = |cell| {
++        valid(cell)
++            && (!has_links || crate::portals::walking_exits(f, at, cell).into_iter().all(valid))
++    };
++    safe(to)
++        && (!crate::shore_currents::bank(f, to)
++            || crate::shore_currents::alternate_bank(f, at, |cell| !safe(cell)).is_none())
++}
++
++pub(crate) fn voluntary_habitat_path_allowed(r: &Run, f: &Floor, a: &Actor, at: usize) -> bool {
++    habitat_path_allowed(f, a, at) && aquatic_current_safe(r, f, a, at)
++}
++
+ pub fn stranded(r: &Run, a: &Actor) -> bool {
+     !habitat_valid(r.floor().expect("current floor"), a, a.x, a.y)
+ }
+@@ -506,6 +540,15 @@ pub fn movement_allowed(r: &Run, a: &Actor, x: f64, y: f64) -> bool {
+     }
+     habitat_valid(r.floor().unwrap(), a, x, y)
+ }
++
++pub(crate) fn voluntary_movement_allowed(r: &Run, a: &Actor, x: f64, y: f64) -> bool {
++    if !movement_allowed(r, a, x, y) { return false; }
++    if crate::engine::condition(a, "forcedMove") != 0. || (x == a.x && y == a.y) {
++        return true;
++    }
++    let f = r.floor().unwrap();
++    aquatic_current_safe(r, f, a, y as usize * f.width() + x as usize)
++}
+ /// enemyHitEffects invocation is after the landed hit, even zero damage, but
+ /// the source returns immediately if the defender has died.
+ pub fn siphon_hit(r: &mut Run, attacker: f64, defender: f64) {
+@@ -550,3 +593,118 @@ pub fn siphon_hit(r: &mut Run, attacker: f64, defender: f64) {
+         );
+     }
+ }
++
++#[cfg(test)]
++mod aquatic_current_tests {
++    use super::*;
++    use crate::{engine, Field, movement::Point};
++
++    const SWIMMER: f64 = 200.;
++    const START_X: usize = 10;
++    const CURRENT_X: usize = 11;
++    const BANK_X: usize = 12;
++    const Y: usize = 10;
++
++    fn tile(r: &mut Run, x: usize, y: usize, kind: &str) {
++        let f = r.floor_mut().unwrap();
++        let at = y * f.width() + x;
++        f.tiles[at] = kind.into();
++    }
++
++    fn scene(kind: &str) -> Run {
++        let mut r: Run = serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
++        r.simulation_revision = 52.0.into();
++        r.rooms_first_shifting_pits_birth = true.into();
++        r.player.x = 18.;
++        r.player.y = Y as f64;
++        r.next_id = 201.;
++        r.actors_at_mut(r.depth).clear();
++        let mut a = crate::new_creatures::template(kind).unwrap().clone();
++        a.id = SWIMMER;
++        a.x = START_X as f64;
++        a.y = Y as f64;
++        r.actors_at_mut(r.depth).push(a);
++        {
++            let f = r.floor_mut().unwrap();
++            f.tiles.fill("wall".into());
++            let at = Y * f.width() + CURRENT_X;
++            let mut currents = vec![0.; f.tiles.len()];
++            currents[at] = 3.;
++            f.currents = currents.into();
++            f.ichor = Field::Missing;
++            f.environment = Field::Missing;
++            f.portals = Field::Missing;
++            f.non_euclidean = Field::Missing;
++            f.speed_up = Field::Missing;
++            f.rooms_first_links = Field::Missing;
++        }
++        tile(&mut r, 18, Y, "floor");
++        tile(&mut r, START_X, Y, "water");
++        tile(&mut r, CURRENT_X, Y, "water");
++        tile(&mut r, BANK_X, Y, "floor");
++        r
++    }
++
++    #[test]
++    fn aquatic_shore_current_blocks_voluntary_entry_but_not_forced_stranding() {
++        for kind in ["eel", "shark"] {
++            let mut r = scene(kind);
++            let rng = r.rng;
++            assert!(!engine::move_actor(&mut r, SWIMMER, 1., 0., false).unwrap());
++            assert_eq!(engine::actor(&r, SWIMMER).unwrap().x, START_X as f64);
++            assert_eq!(r.rng, rng);
++
++            let mut legacy = r.clone();
++            legacy.rooms_first_shifting_pits_birth = Field::Missing;
++            assert!(engine::move_actor(&mut legacy, SWIMMER, 1., 0., false).unwrap());
++            assert_eq!(engine::actor(&legacy, SWIMMER).unwrap().x, CURRENT_X as f64);
++
++            // A creature already on that tile (from spawning, knockback or
++            // earlier drift) is still pushed ashore by the real current tick.
++            engine::actor_mut_trusted(&mut r, SWIMMER).unwrap().x = CURRENT_X as f64;
++            crate::currents::tick_currents(&mut r).unwrap();
++            let a = engine::actor(&r, SWIMMER).unwrap();
++            assert_eq!(a.x, BANK_X as f64);
++            assert!(stranded(&r, a));
++            assert_eq!(engine::condition(a, "forcedMove"), 0.);
++        }
++    }
++
++    #[test]
++    fn aquatic_shore_current_allows_water_and_avoids_possible_dry_fallback() {
++        for kind in ["water", "shallow-water"] {
++            let mut r = scene("shark");
++            tile(&mut r, BANK_X, Y, kind);
++            assert!(engine::move_actor(&mut r, SWIMMER, 1., 0., false).unwrap());
++            crate::currents::tick_currents(&mut r).unwrap();
++            let a = engine::actor(&r, SWIMMER).unwrap();
++            assert_eq!(a.x, BANK_X as f64);
++            assert!(!stranded(&r, a));
++        }
++
++        let mut r = scene("shark");
++        tile(&mut r, BANK_X, Y, "shallow-water");
++        tile(&mut r, CURRENT_X, Y - 1, "floor");
++        r.player.x = BANK_X as f64; // occupying the preferred shallow exit
++        assert!(!engine::move_actor(&mut r, SWIMMER, 1., 0., false).unwrap());
++        engine::actor_mut_trusted(&mut r, SWIMMER).unwrap().x = CURRENT_X as f64;
++        crate::currents::tick_currents(&mut r).unwrap();
++        let a = engine::actor(&r, SWIMMER).unwrap();
++        assert_eq!((a.x, a.y), (CURRENT_X as f64, (Y - 1) as f64));
++        assert!(stranded(&r, a));
++    }
++
++    #[test]
++    fn aquatic_shore_current_planner_uses_the_safe_route() {
++        let mut r = scene("shark");
++        for x in START_X..=13 { tile(&mut r, x, Y - 1, "water"); }
++        for x in START_X..=12 { tile(&mut r, x, Y + 1, "wall"); }
++        tile(&mut r, 13, Y, "water");
++        let goal = Point { x: 13, y: Y as i32 };
++        let step = engine::creature_path_step(&mut r, SWIMMER, goal).unwrap();
++        assert_eq!(step.y, -1);
++        assert!(engine::move_actor(&mut r, SWIMMER, step.x as f64, step.y as f64, false).unwrap());
++        crate::currents::tick_currents(&mut r).unwrap();
++        assert_eq!(engine::actor(&r, SWIMMER).unwrap().y, (Y - 1) as f64);
++    }
++}
+diff --git a/crates/corpse-core/src/offscreen.rs b/crates/corpse-core/src/offscreen.rs
+index bf72804..e6c41e6 100644
+--- a/crates/corpse-core/src/offscreen.rs
++++ b/crates/corpse-core/src/offscreen.rs
+@@ -1040,7 +1040,7 @@ fn precise_actor_phase(head: &mut Run, pending: &mut Vec<Transfer>) -> Result<()
+                     !crate::revision50_terrain::clay_blocks_run(head,&a,(i%width)as f64,(i/width)as f64)
+                         && !crate::revision50_control_amulets::obstruction_blocks(head,&a,(i%width)as f64,(i/width)as f64)
+                         && !crate::revision51_stairs::blocked_cell(head,&a,f,i)
+-                        && crate::ichor::habitat_path_allowed(f, &a, i)
++                        && crate::ichor::voluntary_habitat_path_allowed(head, f, &a, i)
+                         && (phase || !f.grates.as_ref().is_some_and(|v| v.contains(&(i as f64))))
+                         && !crate::engine::bulwark_blocks(
+                             head,
+@@ -1121,7 +1121,7 @@ fn precise_actor_phase(head: &mut Run, pending: &mut Vec<Transfer>) -> Result<()
+                     let y = a.y + d.y as f64;
+                     let to = y as usize * width + x as usize;
+                     if !occupied.contains(&to)
+-                        && crate::ichor::movement_allowed(head, &a, x, y)
++                        && crate::ichor::voluntary_movement_allowed(head, &a, x, y)
+                         && crate::travel::can_traverse(head, &a, x, y)
+                     {
+                         if !crate::engine::movement_held(head, id) {
+diff --git a/crates/corpse-core/src/revision51_enemy_reroute.rs b/crates/corpse-core/src/revision51_enemy_reroute.rs
+index 83c1339..873253f 100644
+--- a/crates/corpse-core/src/revision51_enemy_reroute.rs
++++ b/crates/corpse-core/src/revision51_enemy_reroute.rs
+@@ -125,7 +125,7 @@ pub(crate) fn replacement_step(r: &Run, id: f64, goal: Point, chosen: Point) ->
+     let terrain: Vec<_> = (0..n).map(|at| {
+         let (x, y) = ((at % w) as f64, (at / w) as f64);
+         engine::actor_passable(r, a, x, y) && !engine::bulwark_blocks(r, a, x, y)
+-            && (terminal[at] || (crate::ichor::habitat_path_allowed(f, a, at)
++            && (terminal[at] || (crate::ichor::voluntary_habitat_path_allowed(r, f, a, at)
+                 && (f.tiles[at] != "chasm" || flying)))
+     }).collect();
+     let allowed: Vec<_> = (0..n).map(|at| terrain[at] && (!occupied[at] || terminal[at] || at == source)).collect();
+diff --git a/crates/corpse-core/src/temporal.rs b/crates/corpse-core/src/temporal.rs
+index c78bf62..0e7e536 100644
+--- a/crates/corpse-core/src/temporal.rs
++++ b/crates/corpse-core/src/temporal.rs
+@@ -1510,6 +1510,7 @@ impl Engine {
+                         changed: true,
+                         took_turn: false,
+                         used_item: false,
++                        terrain_delayed_move: false,
+                     });
+                 }
+                 if self
+@@ -1536,6 +1537,7 @@ impl Engine {
+                         changed: true,
+                         took_turn: false,
+                         used_item: false,
++                        terrain_delayed_move: false,
+                     });
+                 }
+                 let signature = |r: &Run| {
+@@ -1621,6 +1623,7 @@ impl Engine {
+                     changed: true,
+                     took_turn: false,
+                     used_item: false,
++                    terrain_delayed_move: false,
+                 });
+             }
+         }
+diff --git a/crates/corpse-desktop/src/main.rs b/crates/corpse-desktop/src/main.rs
+index e8f1d0e..ab7af95 100644
+--- a/crates/corpse-desktop/src/main.rs
++++ b/crates/corpse-desktop/src/main.rs
+@@ -2947,7 +2947,7 @@ fn run_app(args: Vec<String>) -> Result<(), String> {
+                             hazard_prompt = Some((command, message));
+                         } else {
+                             match dispatch(r, &mut effects, now, &command) {
+-                                Ok(_) => match walk.after_step(&r.run, false) {
++                                Ok(outcome) => match walk.after_dispatch(&r.run, &outcome) {
+                                     Ok(true) => travel = Some((walk, now + 45.)),
+                                     Ok(false) => {}
+                                     Err(e) => { if !quiet { notice = e; } },
+diff --git a/crates/corpse-desktop/src/revision52_action_pathing_tests.rs b/crates/corpse-desktop/src/revision52_action_pathing_tests.rs
+index da6f37b..0afc281 100644
+--- a/crates/corpse-desktop/src/revision52_action_pathing_tests.rs
++++ b/crates/corpse-desktop/src/revision52_action_pathing_tests.rs
+@@ -357,3 +357,68 @@ fn steam_warns_when_visible_and_deliberate_not_for_forced_moves_or_embers() {
+     assert!(crate::hazards_ui::intentional(&r,&command).is_none());
+     assert!(!observed_knowledge(&r).hazards[to]);
+ }
++
++/// A click creates the route and each retry runs the real desktop dispatch,
++/// including the normal engine scheduler and pending animation feedback.
++#[test]
++fn r52_click_travel_retries_ice_and_glim_slime_without_another_click() {
++    use crate::{effects::Effects, temporal::Engine};
++    for terrain in ["ice", "slime"] {
++        let mut r = room();
++        corridor(&mut r);
++        let at = coords(&r);
++        if terrain == "ice" {
++            let mut ice = vec![false; N];
++            ice[at] = true;
++            r.floor_mut().unwrap().ice = ice.into();
++            // Choose a seed whose first two actual moves slip; the third
++            // can still slip and the route must remain active either way.
++            r.rng = (1..=128u32).find_map(|i| {
++                let mut probe = r.clone();
++                probe.rng = i.wrapping_mul(0x9e3779b9) as f64;
++                let cmd = Command::Move { dx: 1., dy: 0. };
++                (0..2).all(|_| engine::dispatch(&mut probe, &cmd).unwrap().terrain_delayed_move)
++                    .then_some(i.wrapping_mul(0x9e3779b9) as f64)
++            }).expect("two-slip test seed");
++        } else {
++            let mut slime = vec![0.; N];
++            slime[at] = 1.;
++            r.floor_mut().unwrap().slime = slime.into();
++        }
++        let mut e = Engine::new(r).unwrap();
++        let mut effects = Effects::default();
++        let Start::Walk(mut walk) = start(&e.run, 7, 4) else { panic!("known corridor"); };
++        let mut delays = 0;
++        for attempt in 0..32 {
++            let cmd = walk.next_command(&e.run).unwrap().expect("route still active");
++            let before = (coords(&e.run), e.run.tick);
++            let result = crate::dispatch(&mut e, &mut effects, attempt as f64 * 1000., &cmd).unwrap();
++            if result.terrain_delayed_move {
++                delays += 1;
++                assert_eq!(coords(&e.run), before.0);
++                assert!(e.run.tick > before.1);
++            }
++            if !walk.after_dispatch(&e.run, &result).unwrap() { break; }
++        }
++        assert_eq!(coords(&e.run), 4 * W + 7);
++        assert!(walk.path().is_empty());
++        assert!(delays >= if terrain == "ice" { 2 } else { 1 });
++    }
++}
++
++#[test]
++fn r52_click_travel_rechecks_safety_even_when_terrain_delays_the_move() {
++    let mut r = room();
++    corridor(&mut r);
++    let Start::Walk(mut travel) = start(&r, 7, 4) else { panic!("known corridor"); };
++    let Some(_) = travel.next_command(&r).unwrap() else { panic!("scheduled move"); };
++    r.player.hp -= 1.;
++    let out = engine::DispatchOutcome { terrain_delayed_move: true, ..Default::default() };
++    assert!(travel.after_dispatch(&r, &out).unwrap_err().contains("harmed"));
++    assert!(travel.path().is_empty());
++    let Start::Walk(mut travel) = start(&r, 7, 4) else { panic!("known corridor"); };
++    assert!(travel.next_command(&r).unwrap().is_some());
++    // Without the typed indication, a refused move must not spend more time.
++    assert!(!travel.after_dispatch(&r, &engine::DispatchOutcome::default()).unwrap());
++    assert!(travel.path().is_empty());
++}
+diff --git a/crates/corpse-desktop/src/travel_ui.rs b/crates/corpse-desktop/src/travel_ui.rs
+index b0ee45a..189423c 100644
+--- a/crates/corpse-desktop/src/travel_ui.rs
++++ b/crates/corpse-desktop/src/travel_ui.rs
+@@ -986,12 +986,19 @@ pub fn start(r: &Run, x: usize, y: usize) -> Start {
+         Start::Walk(Travel::new(r, x, y, path))
+     }
+ }
++struct PendingStep {
++    step: Step,
++    origin: (f64, f64),
++    hp: f64,
++    attack: bool,
++}
++
+ pub struct Travel {
+     path: Vec<Step>,
+     target: (usize, usize),
+     depth: f64,
+     knowledge: Snapshot,
+-    pending: Option<(Step, f64, bool)>,
++    pending: Option<PendingStep>,
+     exploring: bool,
+ }
+ impl Travel {
+@@ -1066,20 +1073,35 @@ impl Travel {
+             }
+         }
+         self.path.remove(0);
+-        self.pending = Some((step, p.hp, attack));
++        self.pending = Some(PendingStep { step, origin: (p.x, p.y), hp: p.hp, attack });
+         Ok(Some(Command::Move { dx, dy }))
+     }
+-    /// Call once after the prepared command was dispatched (or raised a hazard
+-    /// confirmation). No simulation snapshot clone is needed.
++    /// Call once after dispatch. Only a confirmed terrain delay may retain a
++    /// route without an arrival; errors and hazard prompts still stop travel.
++    pub fn after_dispatch(&mut self, r: &Run, result: &engine::DispatchOutcome) -> Result<bool, String> {
++        self.resolve_step(r, false, result.terrain_delayed_move)
++    }
++
++    #[cfg(test)]
+     pub fn after_step(&mut self, r: &Run, hazard_open: bool) -> Result<bool, String> {
+-        let Some((step, hp, attack)) = self.pending.take() else {
++        self.resolve_step(r, hazard_open, false)
++    }
++
++    fn resolve_step(&mut self, r: &Run, hazard_open: bool, terrain_delayed: bool) -> Result<bool, String> {
++        let Some(PendingStep { step, origin, hp, attack }) = self.pending.take() else {
+             return Ok(false);
+         };
+         if attack {
+             self.path.clear();
+             return Err("Travel paused after attacking the blocking creature.".into());
+         }
+-        if step.uncertain && !hazard_open {
++        if r.depth != self.depth || r.status != "playing" || !r.offers.is_empty() || hazard_open {
++            self.path.clear();
++            return Ok(false);
++        }
++        let position = (r.player.x, r.player.y);
++        let retry = terrain_delayed && position == origin;
++        if step.uncertain && !retry {
+             self.path.clear();
+             let arrived = r.floor().is_some_and(|f|
+                 corpse_core::non_euclidean_generation::exits(f,step.y*f.width()+step.x)
+@@ -1089,11 +1111,7 @@ impl Travel {
+             }
+             return Ok(false);
+         }
+-        if r.depth != self.depth
+-            || r.player.x != step.arrival_x as f64
+-            || r.player.y != step.arrival_y as f64
+-            || hazard_open
+-        {
++        if !retry && position != (step.arrival_x as f64, step.arrival_y as f64) {
+             self.path.clear();
+             return Ok(false);
+         }
+@@ -1116,7 +1134,7 @@ impl Travel {
+                 corpse_core::non_euclidean_generation::exits(f,self.target.1*f.width()+self.target.0)
+                     .contains(&(r.player.y as usize*f.width()+r.player.x as usize))
+             }));
+-        if !reached {
++        if retry || !reached {
+             self.path = path_to(r, self.target.0, self.target.1, false);
+             if self.path.is_empty() {
+                 return Err("Travel paused: no known route reaches that destination.".into());
+diff --git a/docs/complexity-ledger.md b/docs/complexity-ledger.md
+index bf75cca..42a13fa 100644
+--- a/docs/complexity-ledger.md
++++ b/docs/complexity-ledger.md
+@@ -2967,3 +2967,26 @@ brush penalty for seeing the terrain itself, not for spotting creatures or
+ for rendering its shade. Existing opaque-intermediate semantics apply:
+ neither the ray's origin nor its endpoint shuts off the ray. The replay
+ stores one O(1) command boundary; prior visibility is preserved.
++
++## Click-to-move through sticky terrain and ice
++
++A committed move reports a command-local terrain delay in O(1) time and bytes.
++It is not stored in saves, replay commands, or rewind state. The desktop keeps
++one origin point and, after a delay with no displacement, runs its existing
++threat/health checks and known-route replan. For V floor tiles and at most 8
++action phases this retains the existing O(V log V) weighted search time and O(V)
++scratch, plus existing threat/terrain observation. One retry is scheduled per
++ordinary movement/animation boundary; there is no synchronous retry loop and the
++same hazard preflight runs again before each attempt.
++
++## Aquatic voluntary current avoidance
++
++An aquatic movement candidate checks the encoded next current step, including
++up to four shore alternates where occupancy could redirect a push. No RNG,
++actor scan, or added search is needed for ordinary water. With linked movement
++terrain, each examined exit can pay the existing O(P+G+E) link query for P
++portal pairs, G pocket groups and E possible exits. This cost is per eligible
++checked tile: existing path masks evaluate up to V tiles, and the committed
++voluntary step checks its allowed arrivals again. The guard avoids extra
++whole-floor state or new serialized fields. Forced displacement and existing
++replay rules before the unreleased Shifting Pit generation boundary are unchanged.

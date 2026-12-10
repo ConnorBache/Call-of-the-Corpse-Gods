@@ -1,0 +1,39 @@
+name: Verify terrain travel and aquatic current avoidance
+on:
+  push:
+    branches: [qa/r52-terrain-travel-20261210]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    env:
+      RUST_MIN_STACK: "33554432"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: "703fc451607ada98c8c45cb130d37921379e3d54"
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: review
+          persist-credentials: false
+      - name: Verify exact reviewed tree
+        working-directory: source
+        run: |
+          git apply --index ../review/verification/terrain-travel.patch
+          git diff --cached --check
+          test "$(git write-tree)" = "6554be0851794c132f088ae899f2078208bf0ece"
+      - run: sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev
+      - name: Verify native current displacement and route selection
+        working-directory: source
+        run: |
+          cargo test --locked -p corpse-core --lib aquatic_shore_current
+          cargo test --locked -p corpse-core --lib currents
+          cargo test --locked -p corpse-core --lib timeweave_movement_tests
+      - name: Verify desktop click travel and safety
+        working-directory: source
+        run: cargo test --locked -p corpse-desktop --bin corpse-desktop travel_ui::
