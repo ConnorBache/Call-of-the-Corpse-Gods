@@ -73,6 +73,8 @@ fn ground_arms_patch(free:&Cells,rng:&mut Random)->Option<(Point,Cells)>{
 
 
 pub(super) const OUTPOST:&str="hemogoblin outpost";
+pub(super) const CORN_OUTPOST:&str="corn outpost";
+pub(super) fn is_outpost(kind:&str)->bool{matches!(kind,OUTPOST|CORN_OUTPOST)}
 fn outpost_eligible(biome:usize)->bool {matches!(biome,1|3|4|6|9)}
 
 const PUDDLE:&str="puddle";
@@ -289,7 +291,7 @@ struct Features<'a>{
     blizzards:bool,
     shifting_pits:bool,
     puddles:bool,
-    outposts:bool,
+    outposts:bool,corn_outposts:bool,
     blizzard_shapes:std::cell::OnceCell<Vec<super::lakes::Blob>>,
     waterfall_exits:Cells,
     count:Vec<usize>,
@@ -312,6 +314,7 @@ impl Features<'_>{
         if ground_arms_eligible(biome,self.shifting_pits){list.push(GROUND_ARMS);}
         if self.blizzards && matches!(biome,6|9) {list.push("blizzard");}
         if self.outposts && outpost_eligible(biome) {list.push(OUTPOST);}
+        if self.corn_outposts && biome==8 && self.f.depth>=25 {list.push(CORN_OUTPOST);}
         list
     }
     fn adjacent_clean(&self,ids:&[usize])->bool{
@@ -420,7 +423,7 @@ impl Features<'_>{
                 let actor=(roll.below(2)==0).then_some("eel");
                 Some(Feature{actor,..new(patch.into_iter().map(|q|(q,"shallow water")).collect(),p)})
             },
-            OUTPOST=>{
+            OUTPOST|CORN_OUTPOST=>{
                 let shore=self.shore.as_ref()?;
                 let walk:Cells=room.tiles.iter().copied().filter(|p| {
                     self.paint.get(p).or_else(||shore.tiles.get(p)).is_some_and(|&tile|
@@ -430,7 +433,8 @@ impl Features<'_>{
                 let distances=geometry::distances(&walk,inside);
                 let mut dry:Vec<_>=free.into_iter().filter(|p|distances[pos(*p)]>=0
                     && shore.tiles.get(p).is_some_and(|&tile|safe(tile))).collect();
-                let count=5*self.f.depth as usize;
+                let corn=if kind==CORN_OUTPOST{Some(super::hordes::corn_guard_pair(self.f.depth)?)}else{None};
+                let count=if corn.is_some(){4}else{5*self.f.depth as usize};
                 // Never reduce the garrison or put guards outside the room.
                 if dry.len()<=count {return None;}
                 let j=rng.below(dry.len());
@@ -438,7 +442,11 @@ impl Features<'_>{
                 let mut garrison=Vec::with_capacity(count);
                 for i in 0..count{
                     let j=rng.below(dry.len()); let at=dry.swap_remove(j);
-                    garrison.push((at,if i<self.f.depth as usize {crate::outpost::HEMOMANCER}else{"hemogoblin"}));
+                    let species=if let Some([even,odd])=corn {
+                        if i<3{even}else{odd}
+                    }else if i<self.f.depth as usize {crate::outpost::HEMOMANCER}
+                    else{"hemogoblin"};
+                    garrison.push((at,species));
                 }
                 Some(Feature{garrison,..new(BTreeMap::new(),p)})
             },
@@ -621,7 +629,7 @@ impl Features<'_>{
         self.paint.extend(f.tiles.iter().map(|(&p,&t)|(p,t)));
         if let Some(kind)=f.actor{self.actors.insert(f.anchor,kind);}
         self.actors.extend(f.plants.iter().map(|&p|(p,PLANT_KIND)));
-        if f.kind==OUTPOST {self.fixed.insert(f.anchor); self.actors.extend(f.garrison.iter().copied());}
+        if is_outpost(f.kind) {self.fixed.insert(f.anchor); self.actors.extend(f.garrison.iter().copied());}
         self.removed_doors.extend(&f.removed_doors);
         let part=self.part(f.rooms[0]);
         self.extra.extend(f.tiles.iter().filter_map(|(&p,&t)|(!self.f.terrain.contains_key(&p)).then_some((p,(part,t)))));
@@ -638,7 +646,7 @@ impl Features<'_>{
 pub(super) fn decorate(f:Floor)->Option<Terrain>{decorate_with_everdark(f,false,false)}
 
 pub(super) fn decorate_with_everdark(f:Floor,teeth_disks:bool,everdark:bool)->Option<Terrain>{
-    decorate_inner(f,teeth_disks,everdark,None,false,false,false,false,false,false)
+    decorate_inner(f,teeth_disks,everdark,None,false,false,false,false,false,false,false)
 }
 pub(super) fn bare(floor:Floor)->Option<Terrain>{
     let extra=BTreeMap::new();
@@ -646,10 +654,10 @@ pub(super) fn bare(floor:Floor)->Option<Terrain>{
     Some(Terrain{floor,control,extra,features:vec![],waterfalls:vec![],goal:vec![],blank:BTreeSet::new(),graph:vec![],
         kept_free:Cells::new(),removed_doors:Cells::new(),paint:BTreeMap::new(),actors:BTreeMap::new(),milestone:None})
 }
-pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool)->Option<Terrain>{
-    decorate_inner(f,teeth_disks,true,Some(shore),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts)
+pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool)->Option<Terrain>{
+    decorate_inner(f,teeth_disks,true,Some(shore),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts)
 }
-fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool)->Option<Terrain>{
+fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool)->Option<Terrain>{
     let mut rng=Random::from_str(&format!("{}:{}:meaningful-terrain",f.seed,f.depth));
     let (graph,by_room,chains)=geometry(&f);
     let goal:Vec<_>=f.biomes.iter().map(|_|1+rng.below(2)).collect();
@@ -663,7 +671,7 @@ fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>
     if let Some(z)=&shore {fixed.extend(z.waterline.keys().chain(z.diagonal_repairs.keys()).copied());}
     let mut s=Features{f:&f,shore,features:vec![],blank:BTreeSet::new(),graph,by_room,chains,fixed,
         removed_doors:Cells::new(),paint:BTreeMap::new(),extra:BTreeMap::new(),actors:BTreeMap::new(),
-        used:BTreeSet::new(),waterfall_rooms:BTreeSet::new(),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,blizzard_shapes:Default::default(),waterfall_exits,count:vec![0;goal.len()],goal,milestone:None};
+        used:BTreeSet::new(),waterfall_rooms:BTreeSet::new(),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,blizzard_shapes:Default::default(),waterfall_exits,count:vec![0;goal.len()],goal,milestone:None};
     let mut order:Vec<_>=(0..f.biomes.len()).collect();
     rng.shuffle(&mut order);
     for _ in 0..2{

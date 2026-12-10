@@ -2255,6 +2255,7 @@ fn supply_note(run:&Run,item:&Item)->String {
         "healing"=>return format!("Contains liquid which heals {amount} HP."),
         "energy"=>return format!("Contains liquid which restores {amount} energy."),
         corpse_core::outpost::CRYSTAL=>corpse_core::outpost::DESCRIPTION,
+        corpse_core::outpost::ELIXIR=>corpse_core::outpost::ELIXIR_DESCRIPTION,
         "incineration"=>"Bursts into flames upon opening.",
         "caustic gas"=>"Contains condensed caustic gas.",
         "paralysis"=>"Contains condensed paralysis gas.",

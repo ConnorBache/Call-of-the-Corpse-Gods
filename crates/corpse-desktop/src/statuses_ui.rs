@@ -131,6 +131,7 @@ pub fn inspect_description(revision: f64, status: &Status) -> String {
         "Corroded" => "Damage reduction is lowered.",
         "Fire immune" => "Protects against fire damage.",
         "Burning" => "Takes ongoing fire damage while burning.",
+        "Temporary Immortality" => "Your HP can’t fall below 1 while this elixir lasts.",
         "Flying" => "Can fly over floor hazards and gaps.",
         "Lucky" => "Improves the next attack.",
         "Unlucky" => "Hinders the next attack.",
@@ -375,6 +376,8 @@ pub fn observe(run: &Run, actor: &Actor) -> Vec<Status> {
     {
         push("Squirming helplessly: outside habitat", None);
     }
+    let immortality=corpse_core::outpost::immortality_turns(run,actor);
+    if immortality>0. {push("Temporary Immortality",Some(immortality));}
     const TIMED: [(&str, &str); 22] = [
         ("paralyzed", "Paralyzed"),
         ("telepathic", "Telepathy"),

@@ -3072,3 +3072,7 @@ timer, or random draw.
 ### Hemogoblin Outposts
 
 Outposts compete as one ordinary room feature. The post-lake dry connected-space scan is bounded by the floor grid and room count; each successful encounter samples 5D distinct guard cells and one crystal cell at depth D, without replacement. A room that cannot hold the full count is ineligible. The floor stores each footprint once. A holding guard builds an occupancy set in O(A log A) for A actors on the floor, then searches at most R room cells with O(R log R) ordered-set work plus bounded local movement/hazard checks. This runs only for outpost guards and only when resolving their actions. A guard returning after pursuit uses the existing world pathfinder. Runtime estimates are unmeasured.
+
+### Corn Dimension outpost
+
+Select the highest even Corn from three fixed species using the ordinary horde deck’s Corn biome and depth budget admission. This is O(PM) per distinct depth check, where P is the existing cached deck size and M is the bounded number of distinct species in a pack; no new candidates or runtime encounters are synthesized. Outpost placement reuses the post-lake room scan and requires five free cells. Timer admission and player HP floor checks add O(1) per damage packet, and the existing saved world clock governs the 20-world-turn deadline without a separate tick loop.

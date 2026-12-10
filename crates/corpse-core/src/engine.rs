@@ -378,6 +378,7 @@ fn validate_supported_for(r: &Run, pending_falls: &[f64]) -> Result<(), EngineEr
                     "monsterAllyRest",
                     crate::outpost::ROOM,
                     crate::outpost::ENGAGED,
+                    crate::outpost::IMMORTAL_UNTIL,
                     "bestiaryTraitsInitialized",
                     "paleTraitsInitialized",
                     "paleTraitsInitialized",
@@ -3459,6 +3460,11 @@ fn death_core_with_source(
     if a.hp > 0.0 || a.dead.value_or(false) {
         return Ok(());
     }
+    if crate::outpost::immortal(r,id){
+        r.player.hp=1.;
+        crate::half_here::sync(r);
+        return Ok(());
+    }
     actor_mut_trusted(r, id)
         .unwrap()
         .conditions
@@ -5078,7 +5084,8 @@ fn apply_hp_loss(r: &mut Run, victim: f64, n: f64, redirect: bool) -> f64 {
     let loss = if redirect && crate::hanged::protects(r, &body) {
         crate::hanged::split(pool.hp, pool.energy, n)
     } else { crate::hanged::Loss { hp: n, energy: 0. } };
-    let actual = loss.hp.min(pool.hp.max(0.));
+    let hp_loss=if crate::outpost::immortal(r,id){loss.hp.min((pool.hp-1.).max(0.))}else{loss.hp};
+    let actual = hp_loss.min(pool.hp.max(0.));
     // Packet-based on-hit/Bonded cues remain distinct from actual HP loss.
     crate::events::record_damage(r, victim, n.min(pool.hp.max(0.)));
     crate::combat_audit::record(r.tick, id, n, actual);
@@ -5097,10 +5104,10 @@ fn apply_hp_loss(r: &mut Run, victim: f64, n: f64, redirect: bool) -> f64 {
     if crate::dreamwalking::physical(r, &body) { crate::water_blood::deposit_damage(r, &body, actual); }
     if n > 0. { crate::creature_feeding::damage_interrupt(r, victim); }
     crate::divine_rescues::refresh_if_full(r, id);
-    actor_mut_trusted(r, id).unwrap().hp -= loss.hp;
+    actor_mut_trusted(r, id).unwrap().hp -= hp_loss;
     if victim != id {
         let endpoint = actor_mut_trusted(r, victim).unwrap();
-        endpoint.hp = pool.hp - loss.hp;
+        endpoint.hp = pool.hp - hp_loss;
         endpoint.energy = pool.energy - loss.energy;
     }
     crate::revision50_combat::masochism_after_hp_loss(r, id, pool.hp);

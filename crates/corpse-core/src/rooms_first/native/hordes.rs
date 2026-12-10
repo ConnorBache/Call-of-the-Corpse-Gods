@@ -255,6 +255,16 @@ impl Tier {
     }
 }
 
+/// Reuse the ordinary solver's biome/point/blessing eligibility, without
+/// requiring this particular floor to actually roll the solo or its pack.
+pub(super) fn corn_guard_pair(depth:u32)->Option<[&'static str;2]>{
+    let b=budget(depth);
+    let mask=biome_bit("corn-dimension");
+    [["horn-6","horn-7"],["horn-4","horn-5"],["horn-2","horn-3"]].into_iter().find(|[even,_]|
+        deck().packs.iter().any(|p|p.biomes&mask!=0 && p.points<=b.hi+EPS &&
+            p.blessings as usize<=b.bless_hi && p.members.iter().any(|(species,_)|species.as_str()==*even)))
+}
+
 fn tiers(depth:u32,rng:&mut Random) -> Vec<Tier> {
     let n = 6 + depth as usize / 5;
     let high = n/5 + usize::from(rng.below(5) < n%5);

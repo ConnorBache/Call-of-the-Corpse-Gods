@@ -44,16 +44,16 @@ pub(super) fn generate_with_population_check_and_blizzard(seed:&str,depth:u32,hi
 }
 pub(super) fn generate_with_population_check_and_shifting(seed:&str,depth:u32,history:Option<&History>,extras:&[Value],
     teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,accept:impl FnMut(&Value)->Result<bool,String>)->Result<Value,String>{
-    generate_with_population_check_and_puddles(seed,depth,history,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,accept)
+    generate_with_population_check_and_puddles(seed,depth,history,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,accept)
 }
 pub(super) fn generate_with_population_check_and_puddles(seed:&str,depth:u32,history:Option<&History>,extras:&[Value],
-    teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,mut accept:impl FnMut(&Value)->Result<bool,String>)->Result<Value,String>{
+    teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,mut accept:impl FnMut(&Value)->Result<bool,String>)->Result<Value,String>{
     let anchor=history.and_then(|h|h.next_up_anchor).map(|[x,y]|(x as i16,y as i16));
     let first=history.and_then(|h|h.sphinx_first_depth);
     let mut failures=Vec::new();
     for attempt in 0..16 {
         let terrain_seed=if attempt==0{seed.into()}else{format!("{seed}:horde-layout-retry:{attempt}")};
-        let Some(pre)=wire::prepare_with_puddles(seed,&terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts)else{
+        let Some(pre)=wire::prepare_with_puddles(seed,&terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts)else{
             failures.push("no compatible layout, objective or loot placement".to_owned());
             continue;
         };
@@ -166,4 +166,31 @@ fn waterfall_borge_rejected_population_advances_the_layout_attempt()->Result<(),
     assert!(attempts[1]>attempts[0]);
     assert_eq!(p["geometry_retry"].as_u64(),Some(attempts[1]));
     Ok(())
+}
+
+#[test]
+fn corn_outpost_uses_highest_eligible_even_corn_and_next_odd_corn(){
+    for depth in [25,28,32,39] {
+        let pair=hordes::corn_guard_pair(depth).expect("an eligible corn");
+        assert!(matches!(pair,["horn-2","horn-3"]|["horn-4","horn-5"]|["horn-6","horn-7"]));
+    }
+    let depth=29;
+    let [even,odd]=hordes::corn_guard_pair(depth).unwrap();
+    for i in 0..48{
+        let seed=format!("corn-outpost-{i}");
+        let Ok(p)=generate_with_population_check_and_puddles(&seed,depth,None,&[],true,true,true,true,true,true,true,true,true,|_|Ok(true))else{continue};
+        let sites=p["loot"].as_array().unwrap().iter().filter(|x|x["id"]==crate::outpost::ELIXIR).collect::<Vec<_>>();
+        if sites.is_empty(){continue;}
+        for site in sites {
+            let guards=p["mobs"].as_array().unwrap().iter().filter(|m|m["guard_room"]==site["guard_room"]).collect::<Vec<_>>();
+            assert_eq!(guards.len(),4);
+            assert_eq!(guards.iter().filter(|m|m["species"]==even).count(),3);
+            assert_eq!(guards.iter().filter(|m|m["species"]==odd).count(),1);
+            let mut limit=3;
+            assert!(crate::outpost::heartless(even,&mut limit));
+            assert!(!crate::outpost::heartless(odd,&mut limit));
+        }
+        return;
+    }
+    panic!("No Corn Dimension outpost in native planner samples");
 }

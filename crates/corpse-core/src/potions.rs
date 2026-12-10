@@ -26,6 +26,7 @@ pub fn supported(effect: &str) -> bool {
         "healing"
             | "energy"
             | crate::outpost::CRYSTAL
+            | crate::outpost::ELIXIR
             | "Veridian Sap"
             | "incineration"
             | "caustic gas"
@@ -98,6 +99,12 @@ pub fn apply(r: &mut Run, index: usize, x: f64, y: f64, thrown: bool) -> Result<
             if let Some(id) = pool {
                 let a = actor_mut_trusted(r, id).unwrap();
                 a.hp = (a.hp + 50.0 * strength).min(a.max_hp);
+            }
+        }
+        crate::outpost::ELIXIR => {
+            if !thrown && target == Some(r.player.id) {
+                let until=r.tick+20.;
+                r.player.conditions.insert(crate::outpost::IMMORTAL_UNTIL.into(),until);
             }
         }
         "energy" | crate::outpost::CRYSTAL => {

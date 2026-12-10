@@ -109,6 +109,7 @@ fn assign_id(r: &mut Run) -> f64 {
 fn item(loot: &Loot, id: f64, revision: f64) -> Result<Item, String> {
     match loot.kind.as_str() {
         "potion" if loot.id == crate::outpost::CRYSTAL => Ok(crate::outpost::crystal(id)),
+        "potion" if loot.id == crate::outpost::ELIXIR => Ok(crate::outpost::elixir(id)),
         "potion" => {
             let effect = match loot.id.as_str() {
                 "caustic-gas" => "caustic gas",
@@ -349,7 +350,7 @@ pub(crate) fn install_classified(r: &mut Run, f: &mut Floor, payload: &Value) ->
         let i = item(&p,assign_id(r),revision)?;
         if let Some(room)=p.guard_room{
             let site=outpost_rooms.get_mut(&room).ok_or("Crystal has no outpost")?;
-            if p.id!=crate::outpost::CRYSTAL || site.crystal_id.replace(i.id).is_some(){
+            if !crate::outpost::reward(&i) || site.crystal_id.replace(i.id).is_some(){
                 return Err("Invalid outpost crystal link".into());
             }
         }

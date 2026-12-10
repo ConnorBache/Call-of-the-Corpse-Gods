@@ -4,6 +4,10 @@ use serde::{Deserialize,Serialize};
 use std::collections::{BTreeSet,VecDeque};
 
 pub const CRYSTAL:&str="energy crystal";
+pub const ELIXIR:&str="temporary immortality";
+pub const ELIXIR_NAME:&str="Elixir of Temporary Immortality";
+pub const ELIXIR_DESCRIPTION:&str="An elixir which stoppers death for 20 turns sloshes inside.";
+pub const IMMORTAL_UNTIL:&str="temporaryImmortalityUntil";
 pub const DESCRIPTION:&str="Crushing this rare and valuable crystal restores 150 energy.";
 pub(crate) const ROOM:&str="hemogoblinOutpostRoom";
 pub(crate) const ENGAGED:&str="hemogoblinOutpostEngaged";
@@ -11,6 +15,7 @@ pub(crate) const HEMOMANCER:&str="hemogoblin-bloodmancer";
 pub(crate) const HEART_LIMIT:usize=3;
 
 pub(crate) fn heartless(species:&str, remaining:&mut usize)->bool{
+    if matches!(species,"horn-3"|"horn-5"|"horn-7"){return false;}
     if species!=HEMOMANCER||*remaining==0{return true;}
     *remaining-=1;
     false
@@ -19,6 +24,22 @@ pub(crate) fn heartless(species:&str, remaining:&mut usize)->bool{
 pub(crate) fn crystal(id:f64)->Item {
     Item{id,name:"Energy Crystal".into(),kind:"potion".into(),glyph:"♦".into(),
         effect:CRYSTAL.to_owned().into(),identified:true.into(),..Default::default()}
+}
+
+pub(crate) fn elixir(id:f64)->Item {
+    Item{id,name:ELIXIR_NAME.into(),kind:"potion".into(),glyph:"!".into(),effect:ELIXIR.to_owned().into(),
+        identified:true.into(),..Default::default()}
+}
+pub(crate) fn reward(item:&Item)->bool{
+    item.kind=="potion" && item.effect.as_ref().is_some_and(|e|matches!(e.as_str(),CRYSTAL|ELIXIR))
+}
+pub fn immortality_turns(r:&Run,a:&Actor)->f64{
+    (a.id==r.player.id).then(||crate::engine::condition(a,IMMORTAL_UNTIL))
+        .filter(|until|*until>0. && *until>=r.tick)
+        .map_or(0.,|until|(until-r.tick).max(0.)+f64::from(r.resolving_tick.value_or(false) as u8))
+}
+pub(crate) fn immortal(r:&Run,id:f64)->bool{
+    id==r.player.id && r.status=="playing" && immortality_turns(r,&r.player)>0.
 }
 
 #[derive(Debug,Clone,PartialEq,Serialize,Deserialize)]
@@ -70,7 +91,7 @@ impl GuardRoom {
 /// Match the reward before stack merging can change its inventory identity.
 /// Older development saves used one unlinked crystal inside the same room.
 pub(crate) fn crystal_taken(r:&mut Run,item:&Item,x:f64,y:f64){
-    if item.kind!="potion" || !item.effect.as_ref().is_some_and(|e|e==CRYSTAL){return;}
+    if !reward(item){return;}
     let Some(f)=r.floor()else{return;};
     let Some(rooms)=f.outpost_rooms.as_ref()else{return;};
     let at=crate::portals::cell(f,x,y);
@@ -211,6 +232,32 @@ mod tests {
         assert_eq!(remaining,3);
         let can_drop=(0..12).filter(|_|!heartless(HEMOMANCER,&mut remaining)).count();
         assert_eq!(can_drop,3);
+    }
+
+    #[test]
+    fn corn_outpost_elixir_clamps_damage_and_expires_after_twenty_world_turns() {
+        let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        r.simulation_revision=52.0.into();
+        r.player.hp=15.;
+        r.player.max_hp=100.;
+        r.inventory.clear();
+        r.inventory.push(elixir(900.));
+        let (id,x,y)=(r.player.id,r.player.x,r.player.y);
+        let first=r.tick;
+        assert_eq!(crate::revision50_item_knowledge::display_name(&r,&r.inventory[0]),ELIXIR_NAME);
+        assert!(crate::revision50_item_knowledge::potion_description_for_run(&r,&r.inventory[0]).ends_with(ELIXIR_DESCRIPTION));
+        assert!(crate::potions::apply(&mut r,0,x,y,false).unwrap());
+        assert_eq!(immortality_turns(&r,&r.player),20.);
+        r.resolving_tick=true.into();
+        for step in 1..=20{
+            r.tick=first+f64::from(step);
+            engine::damage_environment(&mut r,id,1000.,None,"poison",true).unwrap();
+            assert_eq!(r.player.hp,1.);
+            assert_eq!(r.status,"playing");
+        }
+        r.tick+=1.;
+        engine::damage_environment(&mut r,id,1000.,None,"poison",true).unwrap();
+        assert_eq!(r.status,"dead");
     }
 
     #[test]
