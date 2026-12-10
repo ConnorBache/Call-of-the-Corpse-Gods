@@ -23,3 +23,4 @@ jobs:
         cargo test --locked -p corpse-core --lib revision50_terrain:: -- --nocapture
         cargo test --locked -p corpse-core --lib replay_policy_tests
         cargo test --locked -p corpse-desktop --bin corpse-desktop current_dr_review
+        cargo test --locked -p corpse-desktop --bin corpse-desktop clay_current_copy
