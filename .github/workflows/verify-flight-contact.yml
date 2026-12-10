@@ -14,10 +14,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: "b21b8561588aec7d8566afdb0de08c2b1890650d"
+          ref: "cf8bb9884266b0621c06fade1b28a98a48d657b7"
           persist-credentials: false
       - name: Verify candidate tree
-        run: test "$(git rev-parse HEAD^{tree})" = "6eb9106b95e87cbee727f6d505c5298df8ba62e1"
+        run: test "$(git rev-parse HEAD^{tree})" = "d1d16eebfdef41dbacbfeb4c28cbfa6a38c632fb"
       - run: |
           sudo apt-get install -y libsdl2-dev || (sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev)
       - run: |
