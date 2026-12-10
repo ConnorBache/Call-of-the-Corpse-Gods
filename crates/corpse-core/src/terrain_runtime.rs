@@ -155,7 +155,7 @@ pub(crate) fn validate_vent_clouds(f: &Floor, cyclic: bool) -> bool {
         at < f.tiles.len() && (10..=30).contains(&s.period)
             && (1..=12).contains(&s.radius) && s.cyclic == cyclic
             && (!cyclic || vents.iter().any(|v|v.at==at as f64
-                && matches!(v.gas.as_str(),"caustic"|"paralysis")))
+                && crate::environment::cyclic_vent_gas(&v.gas)))
     }) && vents.iter().filter(|v| matches!(v.phase.as_str(), "feeding" | "vent-rest")).all(|v| {
         state.vents.get(&(v.at as usize)).is_some_and(|s| {
             let off = f64::from(s.period - s.cloud_turns());

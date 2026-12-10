@@ -39,7 +39,7 @@ pub fn darkness_at(f:&Floor,at:usize,tick:f64)->f64 {
 pub fn absolute_darkness(r:&Run)->bool {r.simulation_revision.value_or(29.)>=52.}
 /// O(D) time, O(1) scratch; D is the bounded, unique-per-cell potion mask.
 pub fn absolute_darkness_at(r:&Run,f:&Floor,at:usize)->bool {
-    absolute_darkness(r)&&darkness_at(f,at,r.tick)>0.
+    crate::environment::everdark_at(f,at) || (absolute_darkness(r)&&darkness_at(f,at,r.tick)>0.)
 }
 pub fn expire(r:&mut Run) {
     if !crate::revision50::enabled(r){return}

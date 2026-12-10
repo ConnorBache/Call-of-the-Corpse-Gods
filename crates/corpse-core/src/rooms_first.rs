@@ -93,7 +93,7 @@ struct Plan {
 
 fn planner(r: &Run, depth: u32, history: Option<&History>) -> Result<Value, String> {
     if r.rooms_first_native_birth.value_or(false) {
-        return native::generate(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r));
+        return native::generate_with_everdark(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false));
     }
 
     let location = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -276,7 +276,7 @@ fn floor_from_plan(p: Plan, depth: u32, cyclic_vents: bool) -> Result<Floor, Str
     for v in p.vents {
         let at = index(v.at)?;
         if !(10..=30).contains(&v.period) || v.first_pulse > v.period || !(1..=12).contains(&v.radius)
-            || !matches!(v.gas.as_str(),"caustic"|"paralysis"|"flammable")
+            || !matches!(v.gas.as_str(),"caustic"|"paralysis"|"flammable"|"everdark")
             || hazards.vents.insert(at,crate::terrain_runtime::RoomsVent {radius:v.radius,period:v.period,cyclic:cyclic_vents}).is_some() {
             return Err("Invalid or repeated rooms-first gas vent".into());
         }
