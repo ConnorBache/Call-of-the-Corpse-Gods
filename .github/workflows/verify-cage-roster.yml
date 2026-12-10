@@ -1,0 +1,22 @@
+name: Verify Cage Roster
+on:
+  push:
+    branches: [qa/r52-cage-roster-20261210]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    env:
+      RUST_MIN_STACK: "33554432"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8eb4b9c1a5e9f74839b47ff021e3bb981bfebec8
+          persist-credentials: false
+      - name: Verify cage roster, generation and player bump
+        run: |
+          test "$(git write-tree)" = "cc5ca1e1661ff6c04bf42525af810b1b9659b8cb"
+          cargo test --locked -p corpse-core --lib caged_monster -- --nocapture
