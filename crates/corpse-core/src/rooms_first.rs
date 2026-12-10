@@ -581,6 +581,9 @@ fn puddle_eel_reaches_the_native_run_as_a_submerged_actor() {
 fn outpost_reaches_native_run_with_exact_guards_and_unique_crystal() {
     for i in 0..32 {
         let Ok(mut r)=crate::startup::create_avatar_run_rooms_first_native(&format!("outpost-start-{i}")) else {continue};
+        assert!(!r.actors_at(r.depth).iter().any(|a|crate::outpost::guards(&r,a)));
+        if ensure_floors(&mut r,4).is_err(){continue;}
+        r.depth=4.;
         let guards:Vec<_>=r.actors_at(r.depth).iter().filter(|a|crate::outpost::guards(&r,a)).collect();
         if guards.is_empty(){continue;}
         let mut counts=std::collections::BTreeMap::<i64,(usize,usize)>::new();
@@ -589,11 +592,16 @@ fn outpost_reaches_native_run_with_exact_guards_and_unique_crystal() {
             let entry=counts.entry(site).or_default();
             match a.creature_kind.as_ref().map(String::as_str) {
                 Some("hemogoblin")=>{assert!(a.heartless.value_or(false));entry.0+=1;},
-                Some("hemogoblin-bloodmancer")=>{assert!(!a.heartless.value_or(false));entry.1+=1;},
+                Some("hemogoblin-bloodmancer")=>{entry.1+=1;},
                 other=>panic!("Unexpected outpost guard {other:?}"),
             }
         }
-        assert!(counts.values().all(|&n|n==(4,1)));
+        assert!(counts.values().all(|&n|n==(16,4)));
+        for &id in counts.keys(){
+            assert_eq!(r.actors_at(r.depth).iter().filter(|a|
+                crate::engine::condition(a,crate::outpost::ROOM) as i64==id
+                && !a.heartless.value_or(false)).count(),3);
+        }
         let crystals=r.ground.get(&r.depth.to_string()).unwrap().iter().filter(|g|
             g.item.effect.as_ref().is_some_and(|e|e==crate::outpost::CRYSTAL));
         let crystals=crystals.cloned().collect::<Vec<_>>();
@@ -605,18 +613,20 @@ fn outpost_reaches_native_run_with_exact_guards_and_unique_crystal() {
         // Deliberately merge the pickup into an existing stack.
         r.inventory.push(crate::outpost::crystal(999_001.));
         assert!(crate::inventory::collect_underfoot(&mut r,20.).unwrap()>0);
-        assert_eq!(r.actors_at(r.depth).iter().filter(|a|crate::outpost::guards(&r,a)).count(),before-5);
+        assert_eq!(r.actors_at(r.depth).iter().filter(|a|crate::outpost::guards(&r,a)).count(),before-20);
         assert!(r.inventory.iter().any(|i|i.id==999_001. && crate::inventory::quantity(i)==2.));
         assert!(crate::replay::ReplayRecord::from_run(&r).rooms_first_outposts_birth.value_or(false));
         return;
     }
-    panic!("No outpost among 32 fresh native seeds");
+    panic!("No Hemogoblin outpost on floor four among 32 native seeds");
 }
 
 #[test]
 fn pale_outpost_real_pickup_and_heart_rules(){
     for seed in 0..48{
         let Ok(mut r)=crate::startup::create_avatar_run_rooms_first_native(&format!("pale-outpost-start-{seed}"))else{continue};
+        if ensure_floors(&mut r,10).is_err(){continue;}
+        r.depth=10.;
         let Some(a)=r.actors_at(r.depth).iter().find(|a|crate::outpost::guards(&r,a)
             && a.creature_kind.as_ref().is_some_and(|s|s.starts_with("pale:")))else{continue};
         let site=crate::engine::condition(a,crate::outpost::ROOM);
@@ -639,5 +649,5 @@ fn pale_outpost_real_pickup_and_heart_rules(){
         assert!(!r.actors_at(r.depth).iter().any(|a|crate::engine::condition(a,crate::outpost::ROOM)==site&&crate::outpost::guards(&r,a)));
         return;
     }
-    panic!("No Pale outpost in native floor-one samples");
+    panic!("No Pale outpost in native depth-ten samples");
 }

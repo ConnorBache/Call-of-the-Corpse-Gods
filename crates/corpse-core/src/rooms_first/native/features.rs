@@ -427,6 +427,15 @@ impl Features<'_>{
                 Some(Feature{actor,..new(patch.into_iter().map(|q|(q,"shallow water")).collect(),p)})
             },
             OUTPOST|CORN_OUTPOST|PALE_OUTPOST=>{
+                let depth=self.f.depth;
+                let corn=if kind==CORN_OUTPOST{Some(super::hordes::corn_guard_pair(depth)?)}else{None};
+                let pale=(kind==PALE_OUTPOST).then(||super::hordes::pale_outpost_roster(depth));
+                if self.pale_outposts && corn.is_none(){
+                    let allowed=|species|super::hordes::outpost_member_allowed(depth,species);
+                    let all_allowed=if let Some(roster)=pale{roster.into_iter().all(allowed)}
+                        else{allowed(crate::outpost::HEMOMANCER)&&allowed("hemogoblin")};
+                    if !all_allowed{return None;}
+                }
                 let shore=self.shore.as_ref()?;
                 let walk:Cells=room.tiles.iter().copied().filter(|p| {
                     self.paint.get(p).or_else(||shore.tiles.get(p)).is_some_and(|&tile|
@@ -436,8 +445,6 @@ impl Features<'_>{
                 let distances=geometry::distances(&walk,inside);
                 let mut dry:Vec<_>=free.into_iter().filter(|p|distances[pos(*p)]>=0
                     && shore.tiles.get(p).is_some_and(|&tile|safe(tile))).collect();
-                let corn=if kind==CORN_OUTPOST{Some(super::hordes::corn_guard_pair(self.f.depth)?)}else{None};
-                let pale=(kind==PALE_OUTPOST).then(||super::hordes::pale_outpost_roster(self.f.depth));
                 let count=if corn.is_some(){4}else if let Some(roster)=pale{roster.len()}else{5*self.f.depth as usize};
                 // Never reduce the garrison or put guards outside the room.
                 if dry.len()<=count {return None;}
@@ -1075,4 +1082,11 @@ fn pale_outpost_habitats_and_shared_flesh_biomes(){
         let expected=if matches!(d,23..=27|29|30){crate::outpost::GREATER_PALES}else{crate::outpost::PALES};
         assert_eq!(super::hordes::pale_outpost_roster(d),expected,"floor {d}");
     }
+    let allowed=super::hordes::outpost_member_allowed;
+    for d in 1..=3{assert!(!allowed(d,crate::outpost::HEMOMANCER));}
+    assert!(allowed(4,crate::outpost::HEMOMANCER)&&allowed(4,"hemogoblin"));
+    for d in 1..=9{assert!(crate::outpost::PALES.iter().any(|m|!allowed(d,m)));}
+    assert!(crate::outpost::PALES.iter().all(|m|allowed(10,m)));
+    assert!(!crate::outpost::GREATER_PALES.iter().all(|m|allowed(25,m)));
+    assert!(crate::outpost::GREATER_PALES.iter().all(|m|allowed(26,m)));
 }

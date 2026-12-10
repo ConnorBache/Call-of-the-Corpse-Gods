@@ -291,6 +291,15 @@ pub(super) fn pale_outpost_roster(depth:u32)->[&'static str;6]{
     if has_greater {crate::outpost::GREATER_PALES}else{crate::outpost::PALES}
 }
 
+/// The scripted outposts keep their authored habitats, but no individual
+/// guard may exceed the ordinary maximum solo threat for this depth.
+pub(super) fn outpost_member_allowed(depth:u32,species:&str)->bool{
+    let b=budget(depth);
+    let maximum=Tier::Heavy.band(true).2*average_slot_budget(b,slot_count(depth));
+    deck().packs.iter().any(|p|p.id.strip_prefix("solo:")==Some(species)
+        && p.points<=maximum+EPS && p.points<=b.hi+EPS && p.blessings as usize<=b.bless_hi)
+}
+
 fn tiers(depth:u32,rng:&mut Random) -> Vec<Tier> {
     let n = slot_count(depth);
     let high = n/5 + usize::from(rng.below(5) < n%5);
