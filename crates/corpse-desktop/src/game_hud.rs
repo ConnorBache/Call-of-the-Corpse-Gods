@@ -132,7 +132,7 @@ pub fn observe(run: &Run) -> PackHud {
             };
             let tier=if bow {None} else {crate::pack::floor_panel_amulet_tier(run,i)};
             out.items.push(ItemAction{source:QuickSource::Item(i.id),label,amulet:!bow,arrows:bow.then_some(arrows as u32),
-                reserve:resource_ui::amulet_reserve(i,revision),tier,
+                reserve:resource_ui::amulet_reserve_with_policy(i,revision,corpse_core::revision52_amulet_tiers::alternating(run)),tier,
                 hint:None});
         }
     }

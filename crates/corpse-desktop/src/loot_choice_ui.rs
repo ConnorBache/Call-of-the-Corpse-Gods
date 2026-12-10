@@ -34,7 +34,7 @@ impl Dialog {
             ("Potion of Magick","Choose an amulet to raise by one tier.",
                 run.inventory.iter().filter(|i|loot_redesign::amulet_upgradeable(run,i)).map(|i|{
                     let name=pack::ground_name(run,i);
-                    let cap=corpse_core::revision50_amulet_effects::item_spec_for_revision(i,run.simulation_revision.value_or(29.))
+                    let cap=corpse_core::revision50_amulet_effects::item_spec_for_run(run,i)
                         .map_or(0.,|spec|spec.capacity);
                     let charge=i.amulet_state.as_ref().map_or(cap,|s|s.energy.min(cap));
                     let t=tier(i);

@@ -185,7 +185,8 @@ pub fn collect_underfoot(r: &mut Run, capacity: f64) -> Result<usize, EngineErro
                 item.quantity = taken.into();
             }
             if crate::revision50::enabled(r) {
-                crate::revision50_ability_energy::acquire_item_for_revision(&mut r.player, &mut item, r.simulation_revision.value_or(29.))
+                let modern=crate::revision52_amulet_tiers::alternating(r);
+                crate::revision50_ability_energy::acquire_item_with_policy(&mut r.player, &mut item, r.simulation_revision.value_or(29.), modern)
                     .map_err(EngineError)?;
             }
             store_new_item(r, item);

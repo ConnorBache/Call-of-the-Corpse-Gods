@@ -145,6 +145,7 @@ struct Group {
 #[derive(Clone, PartialEq)]
 struct Stamp {
     revision: f64,
+    alternating_amulet_tiers:bool,
     category_summary: String,
     category_headers: Vec<String>,
     amulets_on_rail: bool,
@@ -174,6 +175,7 @@ impl Stamp {
             amulets_on_rail: corpse_core::loot_redesign::current(run),
             category_headers,
             revision: run.simulation_revision.value_or(29.),
+            alternating_amulet_tiers:corpse_core::revision52_amulet_tiers::alternating(run),
             run_id: run.run_id.clone(),
             seed: run.seed.clone(),
             player: run.player.id,
@@ -1270,7 +1272,7 @@ impl PackView {
                 (y + self.layout.row).min(self.layout.list.1 + self.layout.list.3)
                     - y.max(self.layout.list.1),
             ));
-            let reserve=crate::render::resource_ui::amulet_reserve(&g.item,self.stamp.revision);
+            let reserve=crate::render::resource_ui::amulet_reserve_with_policy(&g.item,self.stamp.revision,self.stamp.alternating_amulet_tiers);
             let right_pad=if self.read_only||self.request.is_some(){6}else{58};
             let meter_width=if reserve.is_some(){((self.layout.list.2-right_pad)/3).clamp(60,100)}else{0};
             let available = (self.layout.list.2-right_pad-if reserve.is_some(){meter_width+8}else{0}-4).max(1);
@@ -1640,7 +1642,7 @@ fn item_actions(run: &Run, item: &Item) -> Vec<Button> {
     if run.simulation_revision.value_or(29.)>=50. && corpse_core::revision50_amulet_effects::is_amulet(item)
         && !corpse_core::revision52_amulet_tiers::retired(run,item) {
         let blocker=corpse_core::revision50_amulets::plan_item_activation(run,item.id,
-            corpse_core::revision50_amulet_effects::item_spec_for_revision(item,run.simulation_revision.value_or(29.)).as_ref()).err()
+            corpse_core::revision50_amulet_effects::item_spec_for_run(run,item).as_ref()).err()
             .map(corpse_core::revision50_amulet_effects::admission_message);
         push("Apply",ButtonAction::Target(PackTarget::UseAt(item.id)),blocker,
             "Choose a target for this amulet.".into());
@@ -2206,7 +2208,7 @@ fn append_named_jewelry(run: &Run, i: &Item, lines: &mut Vec<String>) -> bool {
     if let Some(description) = corpse_core::revision52_amulet_tiers::description(run, i) {
         lines.push(description);
         if corpse_core::revision52_amulet_tiers::retired(run,i) {return true;}
-        let spec=corpse_core::revision50_amulet_effects::item_spec_for_revision(i,run.simulation_revision.value_or(29.)).unwrap();
+        let spec=corpse_core::revision50_amulet_effects::item_spec_for_run(run,i).unwrap();
         let energy=i.amulet_state.as_ref().map_or(spec.capacity,|s|s.energy.min(spec.capacity));
         let base=spec.activation_cost;
         let cost=(base-if run.player.abilities.iter().any(|a|a=="kative-appropriate"){10.}else{0.}).max(0.);

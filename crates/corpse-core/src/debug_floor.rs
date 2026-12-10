@@ -211,7 +211,8 @@ fn take_revision50(r: &mut Run, at: usize) -> Result<bool, String> {
     let merge = key.as_ref().and_then(|key| r.inventory.iter().position(|i|crate::inventory::stack_key(i).as_ref()==Some(key)));
     let before = crate::equipment::capture_before(r);
     let mut player = r.player.clone();
-    crate::revision50_ability_energy::acquire_item_for_revision(&mut player, &mut item, r.simulation_revision.value_or(29.))?;
+    let modern=crate::revision52_amulet_tiers::alternating(r);
+    crate::revision50_ability_energy::acquire_item_with_policy(&mut player, &mut item, r.simulation_revision.value_or(29.), modern)?;
     state_mut(r).unwrap().stash.remove(at);
     r.player = player;
     if let Some(index) = merge {

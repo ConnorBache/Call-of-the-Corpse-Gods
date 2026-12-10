@@ -3002,3 +3002,23 @@ for V tiles and O(D) result space. Final landmark reconciliation visits only the
 accepted doors, O(D K) with K digit length for stored cell keys. No random
 draws, path search, or terrain carving is added. Lighting, loot, and monster
 visibility use the admitted doors; late landmarks can only invalidate a door.
+
+## Alternating Magick tiers
+
+At visible rank +N, there are N paid upgrades and floor(N/2) even upgrades.
+Combat profiles, displayed descriptions, and reserve caps compute the total
+with constant-size arithmetic; they do not scan tiers or change existing
+reserve charge. A Wall cast adds floor(N/2) to base length 3 and floor(N/4)
+to base width 1. Wall placement enumerates at most L×W cells before the
+existing bounds, terrain, fixture and actor rules admit each candidate;
+the tier cap bounds this rectangle to 52×25. No new gameplay RNG or
+serialized upgrade counters are needed.
+
+## Weave of Time superscripts
+
+When at least one observed trail cell exists, a pass over F admitted foreground
+glyphs builds an O(F) occupancy set, and one pass over V known terrain cells
+chooses the existing arrow or its raised position in O(V+F) expected time.
+Painting collects at most T visible raised arrows and draws them after the map
+layers, O(T) extra scratch and bounded per-cell raster work for the selected
+cell dimensions. No paint or cache decision reads hidden entities or game state.

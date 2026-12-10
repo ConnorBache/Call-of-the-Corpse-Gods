@@ -132,6 +132,8 @@ pub struct Cell {
     pub hallucination: Option<std::sync::Arc<[Cell;6]>>,
     /// Cached visible Timeweave direction; paint never reads the Run or trail index.
     pub timeweave: Option<(i8, i8)>,
+    /// Keep the underlying item, creature, or fixture in the main glyph slot.
+    pub timeweave_superscript: bool,
     pub waterfall:u8,
     /// Exact known original duel perimeter; persistent state, no animation loop.
     pub duel_edges:[bool;4],
@@ -851,6 +853,14 @@ impl Painter {
     /// Equal screen-space axes keep diagonals at 45 degrees, irrespective of tile aspect.
     fn timeweave_arrow(&mut self, x:i32, y:i32, cw:i32, ch:i32, direction:(i8,i8)) {
         self.timeweave_arrow_ink(x,y,cw,ch,direction,[54,211,193]);
+    }
+    fn timeweave_superscript(&mut self, x:i32, y:i32, cw:i32, ch:i32, direction:(i8,i8), color:Rgb) {
+        let size = ((cw.min(ch) + 1) / 2).max(3);
+        if size + 1 <= cw && size + 1 <= ch {
+            // Upper-left leaves the standard upper-right superscript and
+            // Blood counter free. All its pixels stay within this tile's damage bounds.
+            self.timeweave_arrow_ink(x + 1, y + 1, size, size, direction, color);
+        }
     }
     fn timeweave_arrow_ink(&mut self, x:i32, y:i32, cw:i32, ch:i32, (dx,dy):(i8,i8), color:Rgb) {
         if cw<3 || ch<3 || !(-1..=1).contains(&dx) || !(-1..=1).contains(&dy) || (dx==0 && dy==0) {return;}
@@ -2650,6 +2660,7 @@ impl Painter {
                     let original = &original;
                     cell.subscript = original.subscript.clone();
                     cell.timeweave = original.timeweave;
+                    cell.timeweave_superscript = original.timeweave_superscript;
                     cell.duel_edges = original.duel_edges;
                     if original.non_euclidean {
                         crate::non_euclidean_ui::restore_marker(cell, original);
@@ -2744,6 +2755,7 @@ impl Painter {
         } else { HashMap::new() };
         let mut blood_counter=None;
         let mut airborne=Vec::new();
+        let mut raised_timeweave=Vec::new();
         for index in cell_indices {
             let Some(cell)=painted_cells.get(index) else{continue;};
             if self.raster_stats.enabled{self.raster_stats.cells_considered+=1;}
@@ -2822,7 +2834,12 @@ impl Painter {
                 self.waterfall_ink(cell,x,y,cw,ch,if cell.direct{now}else{0.});
             }
             if let Some(direction) = cell.timeweave {
-                self.timeweave_arrow_ink(x, y, cw, ch, direction, crate::illumination_ui::paint_color([54,211,193],cell.display_light));
+                let color = crate::illumination_ui::paint_color([54,211,193],cell.display_light);
+                if cell.timeweave_superscript {
+                    raised_timeweave.push((x, y, direction, color));
+                } else {
+                    self.timeweave_arrow_ink(x, y, cw, ch, direction, color);
+                }
             }
             if cell.label == corpse_core::apollyon_features::PORTAL_TITLE && !v.dreamwalking {
                 crate::apollyon_ui::portal_ink(self,x,y,cw,ch,cell.current);
@@ -2975,6 +2992,9 @@ impl Painter {
         // Airborne particles stay visible over occupants without replacing their glyphs.
         for (rect, phase, time, color, opacity, wind) in airborne {
             self.falling_commas(rect,phase,time,color,opacity,wind);
+        }
+        for (x,y,direction,color) in raised_timeweave {
+            self.timeweave_superscript(x,y,cw,ch,direction,color);
         }
         // The right edge can extend over another cell. Paint after every
         // map layer so a neighboring tile background never erases the digit.

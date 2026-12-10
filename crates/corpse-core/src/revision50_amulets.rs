@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use crate::{Field, Item, Run};
 pub const BASE_ENERGY: f64 = 50.0;
+pub const MAX_UPGRADED_CAPACITY: f64 = 1490.;
 fn zero(n: &u64) -> bool { *n == 0 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -78,8 +79,8 @@ fn plan_activation_with_soul(spec: Option<&AmuletSpec>, state: &AmuletState, led
     use AdmissionError::*;
     if !(0. ..=crate::soul_stone::CAPACITY).contains(&soul_energy) { return Err(InvalidState); }
     let spec = *spec.ok_or(MissingSpec)?;
-    if !matches!(spec.capacity, 10. | BASE_ENERGY) || !spec.activation_cost.is_finite() || spec.activation_cost < 0.0 { return Err(InvalidSpec); }
-    if !state.energy.is_finite() || state.energy < 0.0 || state.energy > BASE_ENERGY
+    if !(10. ..=MAX_UPGRADED_CAPACITY).contains(&spec.capacity) || spec.capacity%10.!=0. || !spec.activation_cost.is_finite() || spec.activation_cost < 0.0 { return Err(InvalidSpec); }
+    if !state.energy.is_finite() || state.energy < 0.0 || state.energy > MAX_UPGRADED_CAPACITY
         || !player_energy.is_finite() || player_energy < 0.0 || !valid_ledger(ledger,normal_tick) { return Err(InvalidState); }
     let cost = (spec.activation_cost - if blessings.appropriate {10.0} else {0.0}).max(0.0);
     let mut after = *state;
@@ -115,25 +116,32 @@ pub fn commit_activation(plan:&ActivationPlan,spec:Option<&AmuletSpec>,state:&mu
     if plan_activation(spec,state,ledger,*player_energy,normal_tick,blessings)? != *plan {return Err(AdmissionError::StalePlan);}
     *state=plan.after;*ledger=plan.ledger_after;*player_energy=plan.player_after;Ok(())
 }
-fn new_state(item:&Item, revision:f64)->Result<AmuletState,AdmissionError>{
+fn new_state(item:&Item, revision:f64, modern:bool)->Result<AmuletState,AdmissionError>{
     if item.kind!="amulet" || !item.id.is_finite() || item.id<0.0 || item.id.fract()!=0.0 || item.id>9007199254740991.0 {
         return Err(AdmissionError::InvalidState);
     }
-    Ok(AmuletState {instance_id:item.id as u64,energy:crate::revision52_reserves::capacity(revision),ready_at_half_tick:0})
+    Ok(AmuletState {instance_id:item.id as u64,energy:crate::revision52_amulet_tiers::reserve_capacity(item,revision,modern),ready_at_half_tick:0})
 }
 /// One-time acquisition/materialization, never an equip, rest or level refill.
 pub fn initialize_item(item:&mut Item)->Result<(),AdmissionError>{
     initialize_item_for_revision(item,50.)
 }
 pub fn initialize_item_for_revision(item:&mut Item,revision:f64)->Result<(),AdmissionError>{
+    initialize_item_with_policy(item,revision,false)
+}
+pub(crate) fn initialize_item_with_policy(item:&mut Item,revision:f64,modern:bool)->Result<(),AdmissionError>{
     if !item.amulet_state.is_missing(){return Err(AdmissionError::AlreadyInitialized);}
-    item.amulet_state=new_state(item,revision)?.into();Ok(())
+    item.amulet_state=new_state(item,revision,modern)?.into();Ok(())
 }
 pub fn valid_item_state(item:&Item,revision:f64)->bool{
+    valid_item_state_with_policy(item,revision,false)
+}
+pub(crate) fn valid_item_state_with_policy(item:&Item,revision:f64,modern:bool)->bool{
+    let capacity=crate::revision52_amulet_tiers::reserve_capacity(item,revision,modern).max(BASE_ENERGY);
     match &item.amulet_state {
         Field::Missing=>true,Field::Null=>false,
-        Field::Value(s)=> revision>=50.0 && new_state(item,revision).is_ok_and(|base|base.instance_id==s.instance_id)
-            && s.energy.is_finite() && s.energy>=0.0 && s.energy<=BASE_ENERGY,
+        Field::Value(s)=> revision>=50.0 && new_state(item,revision,modern).is_ok_and(|base|base.instance_id==s.instance_id)
+            && s.energy.is_finite() && s.energy>=0.0 && s.energy<=capacity,
     }
 }
 fn normal_tick(r:&Run)->Result<u64,AdmissionError>{
@@ -151,10 +159,11 @@ pub fn plan_item_activation(r:&Run,id:f64,spec:Option<&AmuletSpec>)->Result<Acti
     let item=r.inventory.iter().find(|i|i.id==id).ok_or(AdmissionError::MissingItem)?;
     if item.kind!="amulet" {return Err(AdmissionError::NotAmulet);}
     let revision=r.simulation_revision.value_or(29.);
-    if !valid_item_state(item,revision) || !crate::revision52_amulet_tiers::valid_item_with_limit(item,revision,crate::revision52_amulet_tiers::limit(r)){return Err(AdmissionError::InvalidState);}
-    let state=item.amulet_state.as_ref().copied().unwrap_or(new_state(item,revision)?);
-    if spec.is_some_and(|s| !matches!(s.capacity, 10. | BASE_ENERGY)) {return Err(AdmissionError::InvalidSpec);}
-    let spec=spec.copied().map(|mut s| {s.capacity=crate::revision52_reserves::capacity(revision);s});
+    let modern=crate::revision52_amulet_tiers::alternating(r);
+    if !valid_item_state_with_policy(item,revision,modern) || !crate::revision52_amulet_tiers::valid_item_with_limit(item,revision,crate::revision52_amulet_tiers::limit(r)){return Err(AdmissionError::InvalidState);}
+    let state=item.amulet_state.as_ref().copied().unwrap_or(new_state(item,revision,modern)?);
+    if spec.is_some_and(|s| !(10. ..=MAX_UPGRADED_CAPACITY).contains(&s.capacity) || s.capacity%10.!=0.) {return Err(AdmissionError::InvalidSpec);}
+    let spec=spec.copied().map(|mut s| {s.capacity=crate::revision52_amulet_tiers::reserve_capacity(item,revision,modern);s});
     let mut plan=plan_activation_with_soul(spec.as_ref(),&state,&r.player.amulet_ledger.as_ref().copied().unwrap_or_default(),
         r.player.energy,normal_tick(r)?,blessings(r),crate::soul_stone::energy(r,&r.player))?;
     plan.missing_state=item.amulet_state.is_missing();Ok(plan)
@@ -180,12 +189,13 @@ pub fn commit_item_activation(r:&mut Run,id:f64,plan:&ActivationPlan,spec:Option
 pub fn validate_run(r:&Run)->Result<(),String>{
     crate::revision52_amulet_tiers::validate_run(r)?;
     let revision=r.simulation_revision.value_or(29.0);
-    let valid_actor=|a:&crate::Actor| a.copied_inventory.as_ref().is_none_or(|items|items.iter().all(|i|valid_item_state(i,revision)))
+    let modern=crate::revision52_amulet_tiers::alternating(r);
+    let valid_actor=|a:&crate::Actor| a.copied_inventory.as_ref().is_none_or(|items|items.iter().all(|i|valid_item_state_with_policy(i,revision,modern)))
         && match &a.amulet_ledger {Field::Missing=>true,Field::Null=>false,Field::Value(l)=>revision>=50.0 && normal_tick(r).is_ok_and(|t|valid_ledger(l,t))}
         && match &a.reaping_ledger {Field::Missing=>true,Field::Null=>false,Field::Value(l)=>revision>=50.0 && valid_reaping_ledger(l)};
-    if !r.inventory.iter().all(|i|valid_item_state(i,revision)) || !valid_actor(&r.player)
+    if !r.inventory.iter().all(|i|valid_item_state_with_policy(i,revision,modern)) || !valid_actor(&r.player)
         || !r.actors.values().all(|actors|actors.iter().all(valid_actor))
-        || !r.ground.values().all(|items|items.iter().all(|g|valid_item_state(&g.item,revision))) {
+        || !r.ground.values().all(|items|items.iter().all(|g|valid_item_state_with_policy(&g.item,revision,modern))) {
         return Err("Invalid Revision 50 amulet energy state, activation ledger or Reaping ledger".into());
     }
     Ok(())
@@ -224,10 +234,12 @@ pub fn reap_direct_hit(r:&mut Run,attacker:&crate::Actor,target:&crate::Actor,ac
     ledger.damage_carry=remainder%20.0;
     r.player.reaping_ledger=ledger.into();
     if award<=0.0 {return;}
-    let capacity=crate::revision52_reserves::capacity(r.simulation_revision.value_or(29.));
+    let revision=r.simulation_revision.value_or(29.);
+    let modern=crate::revision52_amulet_tiers::alternating(r);
     let mut increased=Vec::new();
     for item in &mut r.inventory {
-        if !crate::revision50_amulet_effects::is_amulet(item) || !valid_item_state(item,50.0) {continue;}
+        if !crate::revision50_amulet_effects::is_amulet(item) || !valid_item_state_with_policy(item,if modern {revision}else{50.},modern) {continue;}
+        let capacity=crate::revision52_amulet_tiers::reserve_capacity(item,revision,modern);
         // Missing state already means the revision-specific full reserve.
         if let Some(state)=item.amulet_state.as_mut() {
             let before=state.energy;

@@ -138,14 +138,24 @@ fn beckoning_plan(r:&Run,x:f64,y:f64,range:f64)->Option<(f64,Vec<Point>)> {
 }
 /// Uses Cogworks' authored exact grid orientation: cardinal or exact diagonal.
 /// No arbitrary-slope rounding rule is invented; the three-cell footprint must fit.
-fn obstruction_cells(r:&Run,x:f64,y:f64)->Option<Vec<usize>> {
+#[cfg(test)]
+fn obstruction_cells(r:&Run,x:f64,y:f64)->Option<Vec<usize>> {wall_cells(r,x,y,1)}
+fn wall_cells(r:&Run,x:f64,y:f64,tier:u8)->Option<Vec<usize>> {
     let f=crate::dreamwalking::floor_for(r,&r.player)?;
     crate::portals::cell(f,x,y)?;
     let (dx,dy)=(x-r.player.x,y-r.player.y);
     if dx==0.&&dy==0. || dx!=0.&&dy!=0.&&dx.abs()!=dy.abs() {return None}
     let sign=|v:f64|if v==0. {0.}else{v.signum()};
-    let (px,py)=(-sign(dy),sign(dx));
-    (-1..=1).map(|k|crate::portals::cell(f,x+px*k as f64,y+py*k as f64)).collect()
+    let (nx,ny)=(sign(dx),sign(dy));
+    let (px,py)=(-ny,nx);
+    let (length,width)=tiers::wall_dimensions(r,tier);
+    // Even lengths add a tile on the rotated side. Even widths add a row
+    // away from the caster so the first width upgrade never moves toward you.
+    let lo=-(length-1)/2;
+    let back=-(width-1)/2;
+    let cells=(back..back+width).flat_map(|q|(lo..lo+length).map(move |k|(q,k)))
+        .map(|(q,k)|crate::portals::cell(f,x+px*k as f64+nx*q as f64,y+py*k as f64+ny*q as f64));
+    if tiers::alternating(r) {Some(cells.flatten().collect())} else {cells.collect()}
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
@@ -319,7 +329,7 @@ pub fn target_valid_with_profile(r:&Run,kind:ControlEffect,x:f64,y:f64,p:Profile
         ControlEffect::Beckoning=>beckoning_plan(r,x,y,p.range.unwrap_or(f64::INFINITY)).is_some(),
         ControlEffect::Discord=>visible_target(r,x,y,p.range.unwrap_or(f64::INFINITY)).is_some(),
         ControlEffect::Roots=>visible_target(r,x,y,p.range.unwrap_or(f64::INFINITY)).is_some_and(|a|!engine::flying_in(r,a)),
-        ControlEffect::Obstruction=>obstruction_cells(r,x,y).is_some_and(|cells| {
+        ControlEffect::Obstruction=>wall_cells(r,x,y,p.tier).is_some_and(|cells| {
             let f=crate::dreamwalking::floor_for(r,&r.player).unwrap();
             crate::vision::visible(r,x as usize,y as usize) && cells.into_iter().all(|at|can_replace_terrain(r,at)
                 && crate::portals::occupied_at(r,&r.player,(at%f.width())as f64,(at/f.width())as f64,None).is_none())
@@ -383,7 +393,7 @@ pub fn execute_with_profile(r:&mut Run,kind:ControlEffect,x:f64,y:f64,p:Profile)
             if legacy_tier {a.conditions.insert(tiers::ROOTS_DAMAGE.into(),p.periodic_damage);} else {a.conditions.shift_remove(tiers::ROOTS_DAMAGE);}
             let a=engine::actor(r,id).unwrap();crate::events::cue(r,a,"A10","root",crate::events::Stage::Special,&[a.into()]);
         },
-        ControlEffect::Obstruction=>{let cells=obstruction_cells(r,x,y).unwrap();add_temporary_terrain(r,&cells,"wall",p.duration.unwrap());crate::events::at(r,"A09","slab",crate::events::Stage::Special,&crate::animation_amulets::cell_points(r,&cells));},
+        ControlEffect::Obstruction=>{let cells=wall_cells(r,x,y,p.tier).unwrap();add_temporary_terrain(r,&cells,"wall",p.duration.unwrap());crate::events::at(r,"A09","slab",crate::events::Stage::Special,&crate::animation_amulets::cell_points(r,&cells));},
         ControlEffect::Teleportation|ControlEffect::Floods=>crate::revision50_wave_teleport::execute_with_profile(r,kind==ControlEffect::Teleportation,x,y,p.range.unwrap_or(f64::INFINITY),p.direct_damage)?,
     }Ok(())
 }
@@ -495,13 +505,16 @@ pub fn target_blocker_ui(r:&Run,item:&Item,x:f64,y:f64)->Option<&'static str> {
         if kind==ControlEffect::Roots&&engine::flying_in(r,a) {return Some("Roots require a grounded creature.")}
         return None
     }
-    let Some(cells)=obstruction_cells(r,x,y) else{return Some("Choose a cardinal or diagonal direction with room for all three wall tiles.")};
+    let Some(cells)=wall_cells(r,x,y,p.tier) else{return Some(if tiers::alternating(r) {"Choose a cardinal or diagonal direction with room for the whole wall."} else {"Choose a cardinal or diagonal direction with room for all three wall tiles."})};
     let Some(o)=crate::vision::observe_terrain(r) else{return Some("No floor is visible.")};
     let center=crate::dreamwalking::floor_for(r,&r.player).and_then(|f|crate::portals::cell(f,x,y)).unwrap();
     if !o.cells[center].current {return Some("Choose a currently visible target tile.")}
     if cells.iter().any(|&at|o.cells.get(at).is_some_and(|c|c.current&&!matches!(c.tile.as_deref(),Some("floor"|"grass"|"shallow-water"|"snow"|"sand")))) {return Some("Choose a valid target for this amulet.")}
     let f=crate::dreamwalking::floor_for(r,&r.player).unwrap();
-    if cells.iter().any(|&at|std::iter::once(&r.player).chain(r.actors_at(r.depth)).any(|a|a.hp>0.&&!a.dead.value_or(false)&&crate::dreamwalking::same_plane(r,&r.player,a)&&crate::vision::visible_actor(r,a)&&crate::portals::same_position(r,a,(at%f.width())as f64,(at/f.width())as f64))) {return Some("The wall cannot replace a visible creature.")}
+    if std::iter::once(&r.player).chain(r.actors_at(r.depth)).any(|a|a.hp>0.&&!a.dead.value_or(false)
+        &&crate::dreamwalking::same_plane(r,&r.player,a)
+        &&cells.iter().any(|&at|crate::portals::same_position(r,a,(at%f.width())as f64,(at/f.width())as f64))
+        &&crate::vision::visible_actor(r,a)) {return Some("The wall cannot replace a visible creature.")}
     None
 }
 pub fn preview(r:&Run,item:&Item,x:f64,y:f64)->Vec<(usize,usize)> {
@@ -512,7 +525,7 @@ pub fn preview(r:&Run,item:&Item,x:f64,y:f64)->Vec<(usize,usize)> {
     if target_blocker_ui(r,item,x,y).is_some() {return vec![]}
     if kind==ControlEffect::Obstruction {
         let f=crate::dreamwalking::floor_for(r,&r.player).unwrap();let Some(o)=crate::vision::observe_terrain(r) else{return vec![]};
-        return obstruction_cells(r,x,y).unwrap().into_iter().filter(|&at|o.cells[at].current).map(|at|(at%f.width(),at/f.width())).collect()
+        return wall_cells(r,x,y,p.tier).unwrap().into_iter().filter(|&at|o.cells[at].current).map(|at|(at%f.width(),at/f.width())).collect()
     }
     vec![(x as usize,y as usize)]
 }

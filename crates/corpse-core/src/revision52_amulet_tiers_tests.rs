@@ -463,12 +463,100 @@ fn linear_amulet_damage_run_policy_roundtrips_and_preserves_legacy_replays() {
     let restored = crate::storage::deserialize(&crate::storage::serialize(&r).unwrap()).unwrap();
     assert_eq!(restored.linear_amulet_damage_birth, Field::Value(true));
     let mut record = crate::replay::ReplayRecord::from_run(&r);
+    let item = amulet("firebolt", 9, 901.);
+    let modern = crate::replay::ReplaySession::create(record.clone(), false).unwrap().engine.run;
+    assert_eq!(profile(&modern, &item).unwrap().direct_damage, 152.);
+    record.unlimited_control_amulets_from = Field::Missing;
     let replayed = crate::replay::ReplaySession::create(record.clone(), false).unwrap().engine.run;
     assert_eq!(replayed.linear_amulet_damage_birth, Field::Value(true));
+    assert_eq!(profile(&replayed, &item).unwrap().direct_damage, 128.);
     record.linear_amulet_damage_birth = Field::Missing;
     let legacy = crate::replay::ReplaySession::create(record, false).unwrap().engine.run;
     assert!(legacy.linear_amulet_damage_birth.is_missing());
-    let item = amulet("firebolt", 9, 901.);
-    assert_eq!(profile(&replayed, &item).unwrap().direct_damage, 128.);
     assert_eq!(profile(&legacy, &item).unwrap().direct_damage, DAMAGE[8][1]);
+}
+
+#[test]
+fn alternating_magick_all_upgrade_deltas_and_unchanged_roots() {
+    let mut r=room();magick_mode(&mut r);
+    r.linear_amulet_damage_birth=true.into();
+    r.unlimited_control_amulets_from=0usize.into();
+    let old=|r:&Run|{let mut old=r.clone();old.unlimited_control_amulets_from=Field::Missing;old};
+    for key in ["firebolt","lightning","iceblast","poison","blinking","discord","obstruction","beckoning","teleportation","roots"] {
+        r.inventory=vec![amulet(key,1,901.)];
+        for rank in 0..UPGRADE_MAX_TIER {
+            let i=&r.inventory[0];
+            let p=profile(&r,i).unwrap();
+            let units=f64::from(rank+rank/2);
+            let cap=effects::item_spec_for_run(&r,i).unwrap().capacity;
+            assert_eq!(cap,10.+match key {"beckoning"=>10.*f64::from(rank),"teleportation"=>10.*units,_=>0.});
+            assert_eq!(i.amulet_state.as_ref().unwrap().energy,10.);
+            match key {
+                "firebolt"=>assert_eq!(p.direct_damage,80.+6.*units),
+                "lightning"=>assert_eq!(p.direct_damage,50.+4.*units),
+                "iceblast"=>assert_eq!(p.direct_damage,30.+3.*units),
+                "poison"=>assert_eq!(p.periodic_damage,6.+units),
+                "blinking"=>assert_eq!(p.range,Some(10.+units)),
+                "discord"=>assert_eq!(p.duration,Some(6.+units)),
+                "obstruction"=>{assert_eq!(p.duration,Some(8.+f64::from(rank)));assert_eq!(wall_dimensions(&r,p.tier),(3+i32::from(rank/2),1+i32::from(rank/4)));},
+                "beckoning"=>assert_eq!(p.duration,Some(1.+f64::from(rank/2))),
+                "teleportation"=>assert_eq!(p.range,None),
+                "roots"=>assert_eq!(p.duration,profile(&old(&r),i).unwrap().duration),
+                _=>unreachable!(),
+            }
+            if rank<UPGRADE_MAX_TIER-1 {assert_eq!(upgrade(&mut r,901.).unwrap(),Some(rank+2));}
+        }
+    }
+}
+#[test]
+fn alternating_magick_casts_wall_and_spends_an_expanded_reserve_without_main_energy() {
+    let mut r=room();magick_mode(&mut r);r.unlimited_control_amulets_from=0usize.into();
+    let wall=amulet("obstruction",5,901.);r.inventory=vec![wall];
+    let p=effects::aim_preview(&r,&r.inventory[0],18.,10.);
+    assert_eq!(p.area.len(),10);
+    assert!(p.area.iter().all(|&(x,y)| (18..=19).contains(&x)&&(8..=12).contains(&y)));
+    cast(&mut r,901.,18.,10.);
+    let edits=r.floor().unwrap().revision50_temporary_terrain.as_ref().unwrap();
+    assert_eq!(edits.len(),10);
+    assert!(edits.iter().all(|e|e.expires_at==r.tick+12.));
+    let mut v=room();magick_mode(&mut v);v.unlimited_control_amulets_from=0usize.into();
+    // The convenience room supports combat-only tests, but the wire reader
+    // requires canonical physical geometry and floor indexing.
+    v.depth=1.;
+    v.floors.clear();v.actors.clear();v.ground.clear();
+    let mut floor=crate::Floor{depth:1.,domain:"Dungeon".into(),width:79.0.into(),height:29.0.into(),
+        tiles:vec!["floor".into();79*29],lights:vec![100.;79*29],seen:vec![true;79*29],..Default::default()};
+    floor.tiles[10*79+4]="up".into();
+    floor.tiles[10*79+76]="down".into();
+    v.floors.push(std::sync::Arc::new(floor));
+    v.actors_at_mut(1.);v.ground_at_mut(1.);
+    let mut vanish=amulet("teleportation",5,902.);vanish.amulet_state.as_mut().unwrap().energy=70.;
+    v.inventory=vec![vanish];
+    // An upgraded reserve survives normalization and pays Vanish without touching the avatar.
+    crate::revision52_reserves::normalize_run(&mut v).unwrap();
+    assert_eq!(v.inventory[0].amulet_state.as_ref().unwrap().energy,70.);
+    let snapshot=crate::temporal::Snapshot::capture(&v);
+    let from_snapshot=crate::temporal::Snapshot::from_value(snapshot.value().unwrap()).unwrap();
+    assert_eq!(from_snapshot.state.inventory[0].amulet_state.as_ref().unwrap().energy,70.);
+    let anchor=crate::future_anchor::FutureAnchor::capture41(&v).unwrap();
+    let from_wire=crate::storage::deserialize(anchor.wire_text().unwrap()).unwrap();
+    assert_eq!(from_wire.inventory[0].amulet_state.as_ref().unwrap().energy,70.);
+    enemy(&mut v,100.,25.,10.);
+    let before=v.player.energy;
+    cast(&mut v,902.,25.,10.);
+    assert_eq!(v.player.energy,before);
+    assert_eq!(v.inventory[0].amulet_state.as_ref().unwrap().energy,20.);
+    assert_ne!(engine::actor(&v,100.).map(|a|(a.x,a.y)),Some((25.,10.)));
+}
+#[test]
+fn alternating_magick_poison_keeps_captured_old_rates_after_adoption() {
+    let mut r=room();magick_mode(&mut r);r.linear_amulet_damage_birth=true.into();
+    r.inventory=vec![amulet("poison",3,901.)];enemy(&mut r,100.,14.,10.);
+    cast(&mut r,901.,14.,10.);
+    assert_eq!(engine::condition(engine::actor(&r,100.).unwrap(),effects::POISON_DAMAGE),8.);
+    r.unlimited_control_amulets_from=0usize.into();
+    assert!(effects::validate_statuses(&r).is_ok());
+    assert_eq!(engine::condition(engine::actor(&r,100.).unwrap(),effects::POISON_DAMAGE),8.);
+    cast(&mut r,901.,14.,10.);
+    assert_eq!(engine::condition(engine::actor(&r,100.).unwrap(),effects::POISON_DAMAGE),9.);
 }

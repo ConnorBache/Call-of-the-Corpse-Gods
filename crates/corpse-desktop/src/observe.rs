@@ -806,6 +806,25 @@ fn observe_palette(run: &Run, profile: &crate::appearance_profile::Profile, fles
         // Linked topology does not leave a second player image at the departure
         // endpoint. Actor/item aliases and ordinary portal presentation are unchanged.
         cells.push(cell);
+        // Raise the trail only for already admitted map glyphs. In particular,
+        // a hidden item/actor must not change the placement of a visible arrow.
+        let (terrain, foreground) = cells.split_at_mut(terrain_count);
+        if terrain.iter().any(|cell| cell.timeweave.is_some()) {
+            let occupied: std::collections::HashSet<_> = foreground.iter()
+                .filter(|cell| cell.corpse || !cell.glyph.is_empty())
+                .map(|cell| (cell.x, cell.y)).collect();
+            for cell in terrain.iter_mut().filter(|cell| cell.timeweave.is_some()) {
+                let o = &observation.cells[cell.y * width + cell.x];
+                cell.timeweave_superscript = occupied.contains(&(cell.x, cell.y))
+                    || cell.italic || cell.non_euclidean || cell.waterfall != 0
+                    || !cell.arrow.is_empty() || !cell.subscript.is_empty()
+                    || o.door_open.is_some() || o.grate
+                    || matches!(o.tile.as_deref(), Some("up" | "down" | "mouth" | "teeth" | "brush"))
+                    || o.hazards.as_ref().is_some_and(|h| h.feature.as_ref().is_some()
+                        || h.vent.as_ref().is_some() || h.bulwark.as_ref().is_some()
+                        || h.light_source.as_ref().is_some());
+            }
+        }
         for cell in &mut cells {
             let i = cell.y * width + cell.x;
             if active.contains(&i) || (item_cells.contains(&i) && cell.label != "Fire") {

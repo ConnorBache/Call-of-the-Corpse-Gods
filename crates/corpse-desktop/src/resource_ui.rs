@@ -130,7 +130,11 @@ pub fn bar_fractions(value:f64,maximum:f64,upcoming:f64)->(f64,f64) {
 
 /// Read the same physical amulet pool/capacity used by its existing description.
 pub fn amulet_reserve(item:&corpse_core::Item,revision:f64)->Option<(f64,f64)> {
+    amulet_reserve_with_policy(item,revision,false)
+}
+pub fn amulet_reserve_with_policy(item:&corpse_core::Item,revision:f64,modern:bool)->Option<(f64,f64)> {
     if revision<50. {return None;}
-    let spec=corpse_core::revision50_amulet_effects::item_spec_for_revision(item,revision)?;
-    Some((item.amulet_state.as_ref().map_or(spec.capacity,|s|s.energy.min(spec.capacity)).max(0.),spec.capacity))
+    corpse_core::revision50_amulet_effects::item_spec_for_revision(item,revision)?;
+    let cap=corpse_core::revision52_amulet_tiers::reserve_capacity(item,revision,modern);
+    Some((item.amulet_state.as_ref().map_or(cap,|s|s.energy.min(cap)).max(0.),cap))
 }

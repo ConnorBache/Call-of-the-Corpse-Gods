@@ -87,16 +87,19 @@ pub fn acquire_item(actor: &mut Actor, item: &mut crate::Item) -> Result<(), Str
     acquire_item_for_revision(actor, item, 50.)
 }
 pub fn acquire_item_for_revision(actor: &mut Actor, item: &mut crate::Item, revision: f64) -> Result<(), String> {
+    acquire_item_with_policy(actor,item,revision,false)
+}
+pub(crate) fn acquire_item_with_policy(actor:&mut Actor,item:&mut crate::Item,revision:f64,modern:bool)->Result<(),String>{
     let ids: Vec<String> = crate::tinker::grants(item).cloned().collect();
     validate_reserves(actor).map_err(|e| format!("Invalid blessing reserve: {e:?}"))?;
     if !valid_acquisition_ids(&ids) { return Err("Unknown Revision 50 blessing grant".into()); }
-    if !crate::revision50_amulets::valid_item_state(item, revision) {
+    if !crate::revision50_amulets::valid_item_state_with_policy(item, revision,modern) {
         return Err("Invalid amulet energy state".into());
     }
     if item.kind == "amulet" && item.amulet_state.is_missing() {
-        crate::revision50_amulets::initialize_item_for_revision(item, revision).map_err(|e| format!("Invalid amulet acquisition: {e:?}"))?;
+        crate::revision50_amulets::initialize_item_with_policy(item,revision,modern).map_err(|e| format!("Invalid amulet acquisition: {e:?}"))?;
     }
-    crate::revision52_reserves::normalize_item(item, revision);
+    crate::revision52_reserves::normalize_item_with_policy(item,revision,modern);
     acquire_for_revision(actor, &ids, revision).map_err(|e| format!("Invalid blessing acquisition: {e:?}"))
 }
 /// Expected O(L) lookup/copy for ability ID bytes L; O(B*L) hash-collision worst

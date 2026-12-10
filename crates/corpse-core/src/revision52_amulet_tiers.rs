@@ -82,11 +82,30 @@ fn damage_at_tier(tier:u8) -> [f64;7] {
 const LINEAR_POISON_STEP: f64 = 1.;
 const LINEAR_STEPS: [(usize, f64); 4] = [(0, 4.), (1, 6.), (3, 3.), (5, LINEAR_POISON_STEP)];
 
+/// Keep the released tier curve on older seed worlds and checkpoints.
+pub fn alternating(r:&Run) -> bool {
+    crate::amulet_rules::unlimited_control(r)
+}
+pub(crate) fn upgraded_steps(rank:u8)->f64 {f64::from(rank + rank/2)}
+pub fn reserve_capacity(item:&Item,revision:f64,modern:bool)->f64 {
+    let base=crate::revision52_reserves::capacity(revision);
+    let n=(item.amulet_tier.value_or(1.) as u8).clamp(1,UPGRADE_MAX_TIER)-1;
+    if revision!=52. || !modern || item.kind!="amulet" {return base;}
+    base+match item.effect.as_ref().map(String::as_str) {
+        Some("beckoning")=>10.*f64::from(n),
+        Some("teleportation")=>10.*upgraded_steps(n),
+        _=>0.,
+    }
+}
+pub(crate) fn wall_dimensions(r:&Run,tier:u8)->(i32,i32) {
+    let n=if alternating(r) {i32::from(tier.saturating_sub(1))}else{0};
+    (3+n/2,1+n/4)
+}
 fn damage_for_run(r: &Run, tier: u8) -> [f64; 7] {
     let mut damage = damage_at_tier(tier);
-    if r.linear_amulet_damage_birth.value_or(false) {
+    if alternating(r) || r.linear_amulet_damage_birth.value_or(false) {
         for (column, step) in LINEAR_STEPS {
-            damage[column] = DAMAGE[0][column] + step * f64::from(tier - 1);
+            damage[column] = DAMAGE[0][column] + step * if alternating(r) {upgraded_steps(tier-1)} else {f64::from(tier-1)};
         }
     }
     damage
@@ -103,7 +122,14 @@ pub fn can_upgrade(r:&Run,item:&Item) -> bool {
 pub fn upgrade(r:&mut Run,amulet_id:f64) -> Result<Option<u8>,String> {
     let Some(at)=r.inventory.iter().position(|i| i.id==amulet_id) else { return Ok(None); };
     if !can_upgrade(r,&r.inventory[at]) { return Ok(None); }
+    let modern=alternating(r);
     let item=&mut r.inventory[at];
+    // A larger bar retains the charge it already held.
+    if modern && item.amulet_state.is_missing()
+        && matches!(item.effect.as_ref().map(String::as_str),Some("beckoning"|"teleportation")) {
+        crate::revision50_amulets::initialize_item_with_policy(item,52.,true)
+            .map_err(|e|format!("Cannot preserve upgrade reserve charge: {e:?}"))?;
+    }
     let tier=item.amulet_tier.value_or(1.) as u8 + 1;
     assign_birth(item,tier);
     Ok(Some(tier))
@@ -139,6 +165,12 @@ pub fn profile(r: &Run, item: &Item) -> Option<Profile> {
             _ => {},
         }
     }
+    if alternating(r) {match item.effect.as_ref()?.as_str() {
+        "blinking"=>p.range=Some(10.+upgraded_steps(tier-1)),
+        "discord"=>p.duration=Some(6.+upgraded_steps(tier-1)),
+        "beckoning"=>p.duration=Some(1.+f64::from((tier-1)/2)),
+        _=>{},
+    }}
     if crate::amulet_rules::unlimited_control(r) && matches!(item.effect.as_ref()?.as_str(),"roots"|"teleportation") {p.range=None;}
     Some(p)
 }
@@ -159,6 +191,7 @@ pub fn description(r:&Run,item:&Item)->Option<String> {
         "acid"=>format!("Fires a projectile that deals {} damage and reduces the target’s DR by 10 for 6 turns.",p.direct_damage),
         "blinking"=>format!("Blink along a {} tile line.",p.range?),
         "discord"=>format!("Makes a creature and all other creatures hostile to each other for {} turns.",p.duration?),
+        "obstruction" if alternating(r)=>{let (length,width)=wall_dimensions(r,p.tier);format!("Creates a {length}×{width} wall perpendicular to your aim for {} turns.",p.duration?)},
         "obstruction"=>format!("Creates a three-tile wall perpendicular to your aim for {} turns.",p.duration?),
         "beckoning" if crate::loot_redesign::current(r) => {
             let n=p.duration?;
@@ -184,13 +217,13 @@ pub fn details(r:&Run,item:&Item)->Option<String> {
     })
 }
 pub fn valid_condition(key:&str,value:f64,revision:f64)->bool {
-    valid_condition_with_limit(key,value,revision,UPGRADE_MAX_TIER,false)
+    valid_condition_with_limit(key,value,revision,UPGRADE_MAX_TIER,false,false)
 }
 pub(crate) fn valid_condition_for_run(r: &Run, key: &str, value: f64) -> bool {
     valid_condition_with_limit(key, value, r.simulation_revision.value_or(29.), limit(r),
-        r.linear_amulet_damage_birth.value_or(false))
+        r.linear_amulet_damage_birth.value_or(false), alternating(r))
 }
-pub(crate) fn valid_condition_with_limit(key:&str,value:f64,revision:f64,limit:u8,linear_damage:bool)->bool {
+pub(crate) fn valid_condition_with_limit(key:&str,value:f64,revision:f64,limit:u8,linear_damage:bool,modern:bool)->bool {
     let valid_packet = |c:usize| {
         if DAMAGE.iter().any(|d|d[c]==value) { return true; }
         let extra=(value-DAMAGE[8][c])/extrapolated_step(c);
@@ -198,24 +231,28 @@ pub(crate) fn valid_condition_with_limit(key:&str,value:f64,revision:f64,limit:u
     };
     if key==ROOTS_DAMAGE {return revision==52.&&valid_packet(6);}
     if key==crate::beckoning_skip::REMAINING {return revision==52.&&limit>MAX_TIER&&value.fract()==0.&&(2. ..=f64::from(limit)).contains(&value);}
-    if revision==52. && key==crate::revision50_control_amulets::DISCORD {return value.fract()==0.&&(0. ..=5.+f64::from(limit)).contains(&value);}
+    if revision==52. && key==crate::revision50_control_amulets::DISCORD {return value.fract()==0.&&(0. ..=6.+if modern {upgraded_steps(limit-1)} else {f64::from(limit-1)}).contains(&value);}
     if key==crate::revision50_amulet_effects::POISON_DAMAGE {
-        return if revision != 52. { value == 6. } else if linear_damage {
+        return if revision != 52. { value == 6. } else if modern {
+            let n=value-DAMAGE[0][5];
+            (n.fract()==0. && n>=0. && n<=upgraded_steps(limit-1) && n%3.!=2.)
+                || if linear_damage {(0. ..f64::from(limit)).contains(&n) && n.fract()==0.} else {valid_packet(5)}
+        } else if linear_damage {
             let rank = (value - DAMAGE[0][5]) / LINEAR_POISON_STEP;
             rank.fract() == 0. && (0. ..f64::from(limit)).contains(&rank)
         } else { valid_packet(5) };
     }
     true
 }
-fn actor_valid(a:&Actor,revision:f64,limit:u8,linear_damage:bool)->bool {
+fn actor_valid(a:&Actor,revision:f64,limit:u8,linear_damage:bool,modern:bool)->bool {
     let item=|i:&Item|valid_item_with_limit(i,revision,limit);
     a.copied_inventory.as_ref().is_none_or(|v|v.iter().all(item))
-        && a.conditions.iter().all(|(k,&v)|valid_condition_with_limit(k,v,revision,limit,linear_damage))
+        && a.conditions.iter().all(|(k,&v)|valid_condition_with_limit(k,v,revision,limit,linear_damage,modern))
         && a.conditions.get(ROOTS_DAMAGE).is_none_or(|_|crate::engine::condition(a,crate::revision50_control_amulets::ROOTS)>0.)
         && a.conditions.get(crate::beckoning_skip::REMAINING).is_none_or(|_|a.conditions.get(crate::beckoning_skip::TAG)==Some(&a.id))
         && a.monster_state.as_ref().is_none_or(|m|
             m.carried_items.as_ref().is_none_or(|v|v.iter().all(item))
-            && m.pilot.as_ref().is_none_or(|p|actor_valid(p,revision,limit,linear_damage)))
+            && m.pilot.as_ref().is_none_or(|p|actor_valid(p,revision,limit,linear_damage,modern)))
 }
 /// O(I+A+C+G+M+J) admission, O(pilot nesting) stack. Visit persisted item homes
 /// and raw captured rates, not current floor or source-item identity. Cold save
@@ -224,10 +261,11 @@ pub fn validate_run(r:&Run)->Result<(),String> {
     let rev=r.simulation_revision.value_or(29.);
     let limit=limit(r);
     let linear_damage=r.linear_amulet_damage_birth.value_or(false);
+    let modern=alternating(r);
     let item=|i:&Item|valid_item_with_limit(i,rev,limit);
-    if !r.inventory.iter().all(item) || !actor_valid(&r.player,rev,limit,linear_damage)
-        || !r.initial_player.as_ref().is_none_or(|a|actor_valid(a,rev,limit,linear_damage))
-        || !r.actors.values().all(|v|v.iter().all(|a|actor_valid(a,rev,limit,linear_damage)))
+    if !r.inventory.iter().all(item) || !actor_valid(&r.player,rev,limit,linear_damage,modern)
+        || !r.initial_player.as_ref().is_none_or(|a|actor_valid(a,rev,limit,linear_damage,modern))
+        || !r.actors.values().all(|v|v.iter().all(|a|actor_valid(a,rev,limit,linear_damage,modern)))
         || !r.ground.values().all(|v|v.iter().all(|g|item(&g.item)))
         || !r.remembered_items.as_ref().is_none_or(|m|m.values().all(|v|v.iter().all(|g|item(&g.item))))
         || !r.detected_items.as_ref().is_none_or(|m|m.values().all(|v|v.iter().all(|g|item(&g.item))))
