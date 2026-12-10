@@ -1,0 +1,134 @@
+diff --git a/crates/corpse-core/src/rooms_first.rs b/crates/corpse-core/src/rooms_first.rs
+index 634c2a44141d70fbb6e340328222a151d20431b1..8bb91c3a9cf2119f80c306549bb7dd56143b7826 100644
+--- a/crates/corpse-core/src/rooms_first.rs
++++ b/crates/corpse-core/src/rooms_first.rs
+@@ -581,6 +581,9 @@ fn puddle_eel_reaches_the_native_run_as_a_submerged_actor() {
+ fn outpost_reaches_native_run_with_exact_guards_and_unique_crystal() {
+     for i in 0..32 {
+         let Ok(mut r)=crate::startup::create_avatar_run_rooms_first_native(&format!("outpost-start-{i}")) else {continue};
++        assert!(!r.actors_at(r.depth).iter().any(|a|crate::outpost::guards(&r,a)));
++        if ensure_floors(&mut r,4).is_err(){continue;}
++        r.depth=4.;
+         let guards:Vec<_>=r.actors_at(r.depth).iter().filter(|a|crate::outpost::guards(&r,a)).collect();
+         if guards.is_empty(){continue;}
+         let mut counts=std::collections::BTreeMap::<i64,(usize,usize)>::new();
+@@ -589,11 +592,16 @@ fn outpost_reaches_native_run_with_exact_guards_and_unique_crystal() {
+             let entry=counts.entry(site).or_default();
+             match a.creature_kind.as_ref().map(String::as_str) {
+                 Some("hemogoblin")=>{assert!(a.heartless.value_or(false));entry.0+=1;},
+-                Some("hemogoblin-bloodmancer")=>{assert!(!a.heartless.value_or(false));entry.1+=1;},
++                Some("hemogoblin-bloodmancer")=>{entry.1+=1;},
+                 other=>panic!("Unexpected outpost guard {other:?}"),
+             }
+         }
+-        assert!(counts.values().all(|&n|n==(4,1)));
++        assert!(counts.values().all(|&n|n==(16,4)));
++        for &id in counts.keys(){
++            assert_eq!(r.actors_at(r.depth).iter().filter(|a|
++                crate::engine::condition(a,crate::outpost::ROOM) as i64==id
++                && !a.heartless.value_or(false)).count(),3);
++        }
+         let crystals=r.ground.get(&r.depth.to_string()).unwrap().iter().filter(|g|
+             g.item.effect.as_ref().is_some_and(|e|e==crate::outpost::CRYSTAL));
+         let crystals=crystals.cloned().collect::<Vec<_>>();
+@@ -605,18 +613,20 @@ fn outpost_reaches_native_run_with_exact_guards_and_unique_crystal() {
+         // Deliberately merge the pickup into an existing stack.
+         r.inventory.push(crate::outpost::crystal(999_001.));
+         assert!(crate::inventory::collect_underfoot(&mut r,20.).unwrap()>0);
+-        assert_eq!(r.actors_at(r.depth).iter().filter(|a|crate::outpost::guards(&r,a)).count(),before-5);
++        assert_eq!(r.actors_at(r.depth).iter().filter(|a|crate::outpost::guards(&r,a)).count(),before-20);
+         assert!(r.inventory.iter().any(|i|i.id==999_001. && crate::inventory::quantity(i)==2.));
+         assert!(crate::replay::ReplayRecord::from_run(&r).rooms_first_outposts_birth.value_or(false));
+         return;
+     }
+-    panic!("No outpost among 32 fresh native seeds");
++    panic!("No Hemogoblin outpost on floor four among 32 native seeds");
+ }
+ 
+ #[test]
+ fn pale_outpost_real_pickup_and_heart_rules(){
+     for seed in 0..48{
+         let Ok(mut r)=crate::startup::create_avatar_run_rooms_first_native(&format!("pale-outpost-start-{seed}"))else{continue};
++        if ensure_floors(&mut r,10).is_err(){continue;}
++        r.depth=10.;
+         let Some(a)=r.actors_at(r.depth).iter().find(|a|crate::outpost::guards(&r,a)
+             && a.creature_kind.as_ref().is_some_and(|s|s.starts_with("pale:")))else{continue};
+         let site=crate::engine::condition(a,crate::outpost::ROOM);
+@@ -639,5 +649,5 @@ fn pale_outpost_real_pickup_and_heart_rules(){
+         assert!(!r.actors_at(r.depth).iter().any(|a|crate::engine::condition(a,crate::outpost::ROOM)==site&&crate::outpost::guards(&r,a)));
+         return;
+     }
+-    panic!("No Pale outpost in native floor-one samples");
++    panic!("No Pale outpost in native depth-ten samples");
+ }
+diff --git a/crates/corpse-core/src/rooms_first/native/features.rs b/crates/corpse-core/src/rooms_first/native/features.rs
+index cd91b2c0eb8072e40af5a316805b4269d14ba25a..ab6db39c66899368ce4188f2fcbd4a4c6e44b2c8 100644
+--- a/crates/corpse-core/src/rooms_first/native/features.rs
++++ b/crates/corpse-core/src/rooms_first/native/features.rs
+@@ -427,6 +427,15 @@ impl Features<'_>{
+                 Some(Feature{actor,..new(patch.into_iter().map(|q|(q,"shallow water")).collect(),p)})
+             },
+             OUTPOST|CORN_OUTPOST|PALE_OUTPOST=>{
++                let depth=self.f.depth;
++                let corn=if kind==CORN_OUTPOST{Some(super::hordes::corn_guard_pair(depth)?)}else{None};
++                let pale=(kind==PALE_OUTPOST).then(||super::hordes::pale_outpost_roster(depth));
++                if self.pale_outposts && corn.is_none(){
++                    let allowed=|species|super::hordes::outpost_member_allowed(depth,species);
++                    let all_allowed=if let Some(roster)=pale{roster.into_iter().all(allowed)}
++                        else{allowed(crate::outpost::HEMOMANCER)&&allowed("hemogoblin")};
++                    if !all_allowed{return None;}
++                }
+                 let shore=self.shore.as_ref()?;
+                 let walk:Cells=room.tiles.iter().copied().filter(|p| {
+                     self.paint.get(p).or_else(||shore.tiles.get(p)).is_some_and(|&tile|
+@@ -436,8 +445,6 @@ impl Features<'_>{
+                 let distances=geometry::distances(&walk,inside);
+                 let mut dry:Vec<_>=free.into_iter().filter(|p|distances[pos(*p)]>=0
+                     && shore.tiles.get(p).is_some_and(|&tile|safe(tile))).collect();
+-                let corn=if kind==CORN_OUTPOST{Some(super::hordes::corn_guard_pair(self.f.depth)?)}else{None};
+-                let pale=(kind==PALE_OUTPOST).then(||super::hordes::pale_outpost_roster(self.f.depth));
+                 let count=if corn.is_some(){4}else if let Some(roster)=pale{roster.len()}else{5*self.f.depth as usize};
+                 // Never reduce the garrison or put guards outside the room.
+                 if dry.len()<=count {return None;}
+@@ -1075,4 +1082,11 @@ fn pale_outpost_habitats_and_shared_flesh_biomes(){
+         let expected=if matches!(d,23..=27|29|30){crate::outpost::GREATER_PALES}else{crate::outpost::PALES};
+         assert_eq!(super::hordes::pale_outpost_roster(d),expected,"floor {d}");
+     }
++    let allowed=super::hordes::outpost_member_allowed;
++    for d in 1..=3{assert!(!allowed(d,crate::outpost::HEMOMANCER));}
++    assert!(allowed(4,crate::outpost::HEMOMANCER)&&allowed(4,"hemogoblin"));
++    for d in 1..=9{assert!(crate::outpost::PALES.iter().any(|m|!allowed(d,m)));}
++    assert!(crate::outpost::PALES.iter().all(|m|allowed(10,m)));
++    assert!(!crate::outpost::GREATER_PALES.iter().all(|m|allowed(25,m)));
++    assert!(crate::outpost::GREATER_PALES.iter().all(|m|allowed(26,m)));
+ }
+diff --git a/crates/corpse-core/src/rooms_first/native/hordes.rs b/crates/corpse-core/src/rooms_first/native/hordes.rs
+index 447c81c552783ce2d088c0b98d8652d76a0898fa..96811c3cdb200f27c931dd0cbf4f6c075ca4e6c4 100644
+--- a/crates/corpse-core/src/rooms_first/native/hordes.rs
++++ b/crates/corpse-core/src/rooms_first/native/hordes.rs
+@@ -291,6 +291,15 @@ pub(super) fn pale_outpost_roster(depth:u32)->[&'static str;6]{
+     if has_greater {crate::outpost::GREATER_PALES}else{crate::outpost::PALES}
+ }
+ 
++/// The scripted outposts keep their authored habitats, but no individual
++/// guard may exceed the ordinary maximum solo threat for this depth.
++pub(super) fn outpost_member_allowed(depth:u32,species:&str)->bool{
++    let b=budget(depth);
++    let maximum=Tier::Heavy.band(true).2*average_slot_budget(b,slot_count(depth));
++    deck().packs.iter().any(|p|p.id.strip_prefix("solo:")==Some(species)
++        && p.points<=maximum+EPS && p.points<=b.hi+EPS && p.blessings as usize<=b.bless_hi)
++}
++
+ fn tiers(depth:u32,rng:&mut Random) -> Vec<Tier> {
+     let n = slot_count(depth);
+     let high = n/5 + usize::from(rng.below(5) < n%5);
+diff --git a/docs/complexity-ledger.md b/docs/complexity-ledger.md
+index ddd2e5a466dd2d5bbbd8b962b11ae8012ba05d8a..332f787a9b256e8138f8510e19df0ecc8334ac1e 100644
+--- a/docs/complexity-ledger.md
++++ b/docs/complexity-ledger.md
+@@ -3079,4 +3079,4 @@ Select the highest even solo Corn in the floor’s authored Medium threat band,
+ 
+ ### Pale Outposts and expanded Flesh habitats
+ 
+-Pale Outposts reuse the existing room-footprint, reward pickup, and guard movement code; six guards plus one crystal require seven free connected cells. At feature evaluation, the generator scans the cached horde deck for an eligible Greater solo in the authored Medium band (O(P), P packs; the compared species list is fixed at six entries). No ordinary species habitat assignments change. Early Flesh and Belly of the Beast join the other eligible Hemogoblin habitats under the new birth policy. No change to per-turn asymptotic costs.
++Pale Outposts reuse the existing room-footprint, reward pickup, and guard movement code; six guards plus one crystal require seven free connected cells. At feature evaluation, the generator scans the cached horde deck for an eligible Greater solo in the authored Medium band (O(P), P packs; the compared species list is fixed at six entries). Before building a Pale or Hemogoblin site, each distinct species must fit the floor’s authored High solo threat ceiling and overall point and blessing ceilings. An ineligible member rejects the encounter, not just that guard. No ordinary species habitat assignments change. Early Flesh and Belly of the Beast join the other eligible Hemogoblin habitats under the new birth policy. No change to per-turn asymptotic costs.
