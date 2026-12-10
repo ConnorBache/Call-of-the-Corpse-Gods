@@ -1,0 +1,32 @@
+name: Verify real max-HP HUD footer
+on:
+  push:
+    branches: [qa/r52-real-max-hp-20261210]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    env:
+      RUST_MIN_STACK: "33554432"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: "1e85434ecc45a4687a59cf10b38533a9482068be"
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: review
+          persist-credentials: false
+      - name: Apply exact scoped HUD patch
+        working-directory: source
+        run: |
+          git apply --index ../review/verification/max-hp-footer.patch
+          git diff --cached --check
+          test "$(git write-tree)" = "d0c0ff0b6015ab878a2e57764c59d3cab11d763c"
+      - run: sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev
+      - run: cargo test --locked -p corpse-desktop --bin corpse-desktop footer_max_hp_matches_the_health_bar
+        working-directory: source
