@@ -1,0 +1,36 @@
+name: Verify lakes, waterfalls, amulets and diagnostic capture together
+on:
+  push:
+    branches: [qa/r52-lake-waterfalls-amulets]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SDL_VIDEODRIVER: dummy
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      RUST_MIN_STACK: '16777216'
+      CORPSE_WATERFALL_CAPTURE: 'waterfall-capture'
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        persist-credentials: false
+    - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libsdl2-dev
+    - name: Check native terrain and historical wire
+      run: |
+        cargo test --locked -p corpse-core --lib waterfall -- --nocapture
+        cargo test --locked -p corpse-core --lib lakes_first
+        cargo test --locked -p corpse-core --lib matches_shipped_wire_fields
+    - name: Check desktop renderer, actual inspector, and Chronicle
+      run: |
+        cargo test --locked -p corpse-desktop --bin corpse-desktop waterfall -- --nocapture
+        cargo test --locked -p corpse-desktop --bin corpse-desktop revision52_amulet_ui_tests
+        cargo test --locked -p corpse-desktop --bin corpse-desktop turn_bad::
+        cargo test --locked -p corpse-desktop --bin corpse-desktop inspection_ui:: -- --skip live_monster_hover_roster_and_damage_follow_through --skip source_creature_flavor_scene_resources_conditions_and_forecasts
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      if: always()
+      with:
+        name: waterfall-integrated
+        path: waterfall-capture
