@@ -54,10 +54,13 @@ fn flight_ignores_acid_and_ground_fire_but_not_airborne_caustic_gas() {
     let player_id=r.player.id;
     refresh_burning_from_fire(&mut r,player_id).unwrap();
     assert_eq!(cond(&r.player,"burning"),0.);
-    add_gas(r.floor_mut().unwrap(),at,"caustic",100.,-1.).unwrap();
-    tick_environment(&mut r).unwrap();
-    assert!(r.player.hp<100.);
-    assert_eq!(cond(&r.player,"burning"),0.);
+    // Test gas without an existing flame: gas-fire reactions are airborne too.
+    let mut gas_only = flight_room();
+    gas_only.player.conditions.insert("flying".into(), 5.);
+    add_gas(gas_only.floor_mut().unwrap(), at, "caustic", 100., -1.).unwrap();
+    tick_environment(&mut gas_only).unwrap();
+    assert!(gas_only.player.hp < 100.);
+    assert_eq!(cond(&gas_only.player,"burning"), 0.);
 }
 
 #[test]
