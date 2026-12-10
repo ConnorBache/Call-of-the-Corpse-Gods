@@ -1,0 +1,22 @@
+name: Verify waterfall-slot Borge layout retry
+on:
+  push:
+    branches: [qa/r52-waterfall-borge]
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      RUST_MIN_STACK: '16777216'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        persist-credentials: false
+    - name: Reproduce the original rejection then generate all 40 floors
+      run: |
+        cargo test --locked -p corpse-core --lib waterfall_borge_seed -- --nocapture
+        cargo test --locked -p corpse-core --lib matches_shipped_wire_fields
+        cargo test --locked -p corpse-core --lib waterfall_takes_the_regular_feature_slot
