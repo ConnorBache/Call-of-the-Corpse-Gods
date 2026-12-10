@@ -1,0 +1,645 @@
+diff --git a/crates/corpse-core/src/engine.rs b/crates/corpse-core/src/engine.rs
+index 41997b0..b5aa37a 100644
+--- a/crates/corpse-core/src/engine.rs
++++ b/crates/corpse-core/src/engine.rs
+@@ -1487,6 +1487,7 @@ fn move_actor_step(
+             other.y = a.y;
+             crate::travel::enemy_moved(r, oid).map_err(EngineError)?;
+             if !crate::terrain_runtime::rooms_arrival(r,oid,swapped_from)? {
++                crate::ground_arms::arrival(r,oid,swapped_from);
+                 crate::impact_traps::actor_arrival(r,oid,swapped_from)?;
+             }
+             if actor(r, oid).is_some_and(crate::half_here::is_clone) {
+@@ -1557,6 +1558,7 @@ pub(crate) fn finish_actor_arrival(
+     if crate::terrain_runtime::rooms_arrival(r,id,old)? { return Ok(()); }
+     if r.rooms_first_shifting_pits_birth.value_or(false) {
+         let depth=r.depth;
++        crate::ground_arms::arrival(r,id,old);
+         crate::impact_traps::actor_arrival(r,id,old)?;
+         if r.depth!=depth || r.status!="playing"
+             || actor(r,id).is_none_or(|a|a.dead.value_or(false) || a.hp<=0.) {return Ok(());}
+@@ -4420,7 +4422,8 @@ fn movement_hold(r: &mut Run, id: f64) -> Option<MovementHold> {
+         .as_ref()
+         .and_then(|v| v.get(i))
+         .is_some_and(|v| *v > 0.0);
+-    let sticky = muddy
++    let arms=crate::ground_arms::grips(r,&a,i);
++    let sticky = arms || muddy
+         || rooted
+         || (slimed
+             && !a
+@@ -4444,7 +4447,9 @@ fn movement_hold(r: &mut Run, id: f64) -> Option<MovementHold> {
+         .unwrap()
+         .conditions
+         .insert("stuck".into(), 1.0);
+-    if id == r.player.id || vision::visible_actor(r, &a) {
++    if arms && id == r.player.id {
++        log(r,crate::ground_arms::HELD,"player");
++    } else if id == r.player.id || vision::visible_actor(r, &a) {
+         log(
+             r,
+             format!(
+@@ -4454,7 +4459,9 @@ fn movement_hold(r: &mut Run, id: f64) -> Option<MovementHold> {
+                 } else {
+                     format!("{} struggles", crate::actor_presentation::name(r, &a))
+                 },
+-                if rooted {
++                if arms {
++                    "ground arms"
++                } else if rooted {
+                     "roots"
+                 } else if muddy {
+                     "mud"
+diff --git a/crates/corpse-core/src/ground_arms.rs b/crates/corpse-core/src/ground_arms.rs
+new file mode 100644
+index 0000000..4756e96
+--- /dev/null
++++ b/crates/corpse-core/src/ground_arms.rs
+@@ -0,0 +1,84 @@
++//! Rooms First Ground Arms use the existing sticky-terrain attempt state.
++use crate::{Actor, Floor, Run};
++
++pub const TERRAIN:&str="ground arms";
++pub const GRAB:&str="The ground arms grab you!";
++pub const HELD:&str="The ground arms prevent you from moving!";
++
++pub fn at(f:&Floor,at:usize)->bool {
++    f.tiles.get(at).is_some_and(|t|t=="floor")
++        && f.rooms_first_terrain.as_ref().and_then(|v|v.get(at)).is_some_and(|t|t==TERRAIN)
++}
++
++pub(crate) fn grips(r:&Run,a:&Actor,at_index:usize)->bool {
++    r.rooms_first_shifting_pits_birth.value_or(false) && !crate::dreamwalking::context_dream(r)
++        && crate::dreamwalking::contact_plane(r,a) && !crate::travel::flying(r,a)
++        && r.floor().is_some_and(|f|at(f,at_index))
++}
++
++pub(crate) fn arrival(r:&mut Run,id:f64,old:usize) {
++    let Some(a)=crate::engine::actor(r,id) else{return;};
++    let Some(i)=r.floor().and_then(|f|crate::portals::cell(f,a.x,a.y)) else{return;};
++    if i==old || a.hp<=0. || a.dead.value_or(false) || crate::revision50_nightmares::is_decoy(a)
++        || !grips(r,a,i) {return;}
++    if id==r.player.id {
++        crate::engine::log(r,GRAB,"player");
++    } else if crate::vision::visible_actor(r,a) {
++        let name=crate::actor_presentation::name(r,a);
++        crate::engine::log(r,format!("The ground arms grab {name}!"),"player");
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::{Command,Field,engine::{condition,dispatch}};
++
++    fn scene()->Run {
++        let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
++        r.simulation_revision=52.0.into();
++        r.rooms_first_shifting_pits_birth=true.into();
++        r.actors.clear();r.ground.clear();r.inventory.clear();r.offers.clear();
++        r.player.x=10.;r.player.y=10.;r.player.conditions.clear();r.player.abilities.clear();r.player.active.clear();
++        let f=r.floor_mut().unwrap();let w=f.width();
++        f.tiles.fill("floor".into());
++        f.rooms_first_terrain=vec!["stomach lining".into();f.tiles.len()].into();
++        let terrain=f.rooms_first_terrain.as_mut().unwrap();
++        terrain[10*w+11]=TERRAIN.into();terrain[10*w+12]=TERRAIN.into();
++        f.environment=Field::Missing;f.doors=Field::Missing;f.vents=Field::Missing;f.ichor=Field::Missing;
++        f.hellfire=Field::Missing;f.permanent_fire=Field::Missing;f.roots=Field::Missing;f.slime=Field::Missing;f.mud=Field::Missing;
++        r
++    }
++
++    #[test]
++    fn ground_arms_grab_on_entry_and_hold_one_departure_per_tile() {
++        let mut r=scene();
++        let step=Command::Move{dx:1.,dy:0.};
++        for (x, held) in [(11.,false),(11.,true),(12.,false),(12.,true),(13.,false)] {
++            let tick=r.tick;
++            let out=dispatch(&mut r,&step).unwrap();
++            assert!(out.took_turn);
++            assert!(r.tick>tick);
++            assert_eq!(r.player.x,x);
++            assert_eq!(out.terrain_delayed_move,held);
++            assert_eq!(condition(&r.player,"stuck")>0.,held);
++        }
++        assert_eq!(r.log.iter().filter(|s|s.as_str()==GRAB).count(),2);
++        assert_eq!(r.log.iter().filter(|s|s.as_str()==HELD).count(),2);
++    }
++
++    #[test]
++    fn ground_arms_do_not_grab_airborne_or_legacy_actors() {
++        for current in [false,true] {
++            let mut r=scene();
++            if current {r.player.conditions.insert("flying".into(),6.);}
++            else {r.rooms_first_shifting_pits_birth=Field::Missing;}
++            let step=Command::Move{dx:1.,dy:0.};
++            for x in [11.,12.,13.] {
++                assert!(!dispatch(&mut r,&step).unwrap().terrain_delayed_move);
++                assert_eq!(r.player.x,x);
++            }
++            assert!(!r.log.iter().any(|s|s==GRAB||s==HELD));
++        }
++    }
++}
+diff --git a/crates/corpse-core/src/lib.rs b/crates/corpse-core/src/lib.rs
+index b34efc3..9da20ab 100644
+--- a/crates/corpse-core/src/lib.rs
++++ b/crates/corpse-core/src/lib.rs
+@@ -93,6 +93,7 @@ pub mod fast_mode;
+ 
+ pub mod projectiles;
+ pub mod impact_traps;
++pub mod ground_arms;
+ 
+ pub mod travel;
+ 
+diff --git a/crates/corpse-core/src/rooms_first.rs b/crates/corpse-core/src/rooms_first.rs
+index 96803d3..55baead 100644
+--- a/crates/corpse-core/src/rooms_first.rs
++++ b/crates/corpse-core/src/rooms_first.rs
+@@ -173,7 +173,7 @@ fn base_tile(tile: &str) -> Result<&str, String> {
+         "deep water" => "water",
+         "shallow water" => "shallow-water",
+         "acid river" => "acid",
+-        "incineration trap"|"everdark trap"|"death gas trap"|
++        "incineration trap"|"everdark trap"|"death gas trap"|"ground arms"|
+         "wall vent"|"ground vent"|"portal"|"hellfire"|"hellfire river"|
+         "chiseled stone"|"rocky earth"|"flesh"|"sand"|"uneven stone"|"honeycomb"|"Extradimensional Space"|
+         "snow"|"ice"|"contorted flesh"|"stomach lining"|"tongue"|"otherworldly stone"|"honey" => "floor",
+diff --git a/crates/corpse-core/src/rooms_first/native/features.rs b/crates/corpse-core/src/rooms_first/native/features.rs
+index 68a7508..28efafb 100644
+--- a/crates/corpse-core/src/rooms_first/native/features.rs
++++ b/crates/corpse-core/src/rooms_first/native/features.rs
+@@ -49,6 +49,27 @@ fn traps_for(biome:usize,modern:bool)->&'static [&'static str] {
+     }
+ }
+ 
++pub(super) const GROUND_ARMS:&str="ground arms";
++
++fn ground_arms_eligible(biome:usize,current:bool)->bool{
++    current && matches!(biome,10|11)
++}
++
++// One scan of F room cells (four ordered-set lookups per cell), O(F log F)
++// time and O(F) scratch. The size roll is uniform when both sizes fit.
++fn ground_arms_patch(free:&Cells,rng:&mut Random)->Option<(Point,Cells)>{
++    fn square(p:Point)->[Point;4]{ [p,add(p,(1,0)),add(p,(0,1)),add(p,(1,1))] }
++    if free.is_empty(){return None;}
++    let anchors:Vec<_>=free.iter().copied()
++        .filter(|&p|square(p).iter().all(|q|free.contains(q))).collect();
++    if !anchors.is_empty() && rng.below(2)==1{
++        let p=anchors[rng.below(anchors.len())];
++        return Some((p,Cells::from(square(p))));
++    }
++    let p=*free.iter().nth(rng.below(free.len())).expect("nonempty");
++    Some((p,Cells::from([p])))
++}
++
+ fn hazardous(t:&str)->bool {matches!(t,"chasm"|"mouth"|"hellfire river"|"acid river"|"acid")}
+ fn safe(t:&str)->bool {
+     matches!(t,"chiseled stone"|"rocky earth"|"flesh"|"grass"|"sand"|"uneven stone"|
+@@ -260,6 +281,7 @@ impl Features<'_>{
+         if self.plant_groves && matches!(biome,3|4){list.push(PLANT_GROVE);}
+         if self.shifting_pits && matches!(biome,10|12|13) {list.push("shifting pit");}
+         list.extend(traps_for(biome,self.shifting_pits));
++        if ground_arms_eligible(biome,self.shifting_pits){list.push(GROUND_ARMS);}
+         if self.blizzards && matches!(biome,6|9) {list.push("blizzard");}
+         list
+     }
+@@ -340,6 +362,10 @@ impl Features<'_>{
+         let pick=|xs:&Cells,r:&mut Random|xs.iter().nth(r.below(xs.len())).copied().unwrap();
+         let gas_roll=|r:&mut Random|{ let gas=["caustic","paralysis","flammable"][r.below(3)];r.below(12);gas };
+         match kind {
++            GROUND_ARMS=>{
++                let (p,patch)=ground_arms_patch(&free,rng)?;
++                Some(new(paint(&patch,kind),p))
++            },
+             kind if is_trap(kind) => {
+                 let p=pick(&free,rng);
+                 Some(new(BTreeMap::from([(p,kind)]),p))
+@@ -894,3 +920,49 @@ fn thrown_landing_traps_generate_intact_after_lakes_and_before_stairs(){
+         assert_eq!(observed,traps_for(biome,true).iter().copied().collect(),"biome {biome}");
+     }
+ }
++
++#[test]
++fn ground_arms_generation_limits_biomes_and_uses_complete_square_footprints(){
++    for biome in 0..14{
++        assert!(!ground_arms_eligible(biome,false));
++        assert_eq!(ground_arms_eligible(biome,true),matches!(biome,10|11));
++    }
++    let free=Cells::from([(1,1),(2,1),(1,2),(2,2),(7,6)]);
++    let mut rng=Random::from_str("ground arms square size");
++    let mut sizes=BTreeSet::new();
++    for _ in 0..64{
++        let (anchor,patch)=ground_arms_patch(&free,&mut rng).unwrap();
++        sizes.insert(patch.len());
++        assert!(patch.is_subset(&free));
++        if patch.len()==4 {
++            assert_eq!(anchor,(1,1));
++            assert_eq!(patch,Cells::from([(1,1),(2,1),(1,2),(2,2)]));
++        }
++    }
++    assert_eq!(sizes,BTreeSet::from([1,4]));
++    let free=Cells::from([(1,1),(1,2),(1,3)]);
++    assert_eq!(ground_arms_patch(&free,&mut rng).unwrap().1.len(),1);
++    assert!(ground_arms_patch(&Cells::new(),&mut rng).is_none());
++    assert!(!super::lakes::blocked(GROUND_ARMS));
++}
++
++#[test]
++fn ground_arms_generation_respects_real_post_lake_placement(){
++    for b in [10,11]{
++        let mut found=false;
++        for seed in 260..284{
++            let Some(f)=biomes::build(seed,26,Some(vec![b;3]))else{continue;};
++            let Some(base)=bare(f).and_then(|t|super::lakes::install_before_doors(t,true,true))else{continue;};
++            let Some(z)=super::lakes::finish_features_with_shifting(base,true,true,true,true,true)else{continue;};
++            for arms in z.terrain.features.iter().filter(|f|f.kind==GROUND_ARMS){
++                found=true;
++                assert!(matches!(arms.tiles.len(),1|4));
++                assert!(arms.tiles.keys().all(|&p|z.tile_at(p)==GROUND_ARMS
++                    &&z.terrain.floor.rooms[arms.rooms[0]].tiles.contains(&p)
++                    &&!z.overlay.contains_key(&p)&&!z.doors.contains(&p)));
++            }
++            if found{break;}
++        }
++        assert!(found,"biome {b} should generate at least one patch");
++    }
++}
+diff --git a/crates/corpse-core/src/rooms_first/native/wire.rs b/crates/corpse-core/src/rooms_first/native/wire.rs
+index f7e097d..6d01328 100644
+--- a/crates/corpse-core/src/rooms_first/native/wire.rs
++++ b/crates/corpse-core/src/rooms_first/native/wire.rs
+@@ -189,6 +189,8 @@ pub(super) fn prepare_with_shifting(seed:&str,terrain_seed:&str,depth:u32,anchor
+     protected.extend(stairs.terrain().actors.keys().copied());
+     protected.extend(stairs.terrain().features.iter()
+         .filter(|f|super::features::is_trap(f.kind)).map(|f|f.anchor));
++    protected.extend(stairs.terrain().features.iter()
++        .filter(|f|f.kind==super::features::GROUND_ARMS).flat_map(|f|f.tiles.keys().copied()));
+     protected.extend(waterfalls.iter().map(|&(p,_)|p));
+     let mut pit_sites=Vec::new();
+     for f in stairs.terrain().features.iter().filter(|f|f.kind=="shifting pit") {
+diff --git a/crates/corpse-core/src/spawn_heatmap.rs b/crates/corpse-core/src/spawn_heatmap.rs
+index 1079d43..f5ce162 100644
+--- a/crates/corpse-core/src/spawn_heatmap.rs
++++ b/crates/corpse-core/src/spawn_heatmap.rs
+@@ -38,7 +38,7 @@ pub fn fixture_cells(f: &Floor) -> Vec<usize> {
+         .collect();
+     if let Some(terrain)=f.rooms_first_terrain.as_ref() {
+         v.extend(terrain.iter().enumerate().filter_map(|(at,t)|
+-            crate::impact_traps::Trap::from_terrain(t).map(|_|at)));
++            (crate::impact_traps::Trap::from_terrain(t).is_some()||t==crate::ground_arms::TERRAIN).then_some(at)));
+     }
+     if let Some(d) = f.doors.as_ref() {
+         v.extend(d.keys().filter_map(|k| k.parse::<usize>().ok()));
+diff --git a/crates/corpse-desktop/src/ground_arms_render_tests.rs b/crates/corpse-desktop/src/ground_arms_render_tests.rs
+new file mode 100644
+index 0000000..5896a28
+--- /dev/null
++++ b/crates/corpse-desktop/src/ground_arms_render_tests.rs
+@@ -0,0 +1,109 @@
++//! Opt-in native captures and regression coverage for the wiggling floor glyph.
++use super::*;
++use corpse_core::{Field, Run};
++use std::path::Path;
++
++const ARMS: [(usize,usize);5]=[(13,14),(16,16),(17,16),(16,17),(17,17)];
++
++fn review_scene()->Run {
++    let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
++    let depth=r.depth;
++    r.player.x=12.;r.player.y=14.;
++    r.player.conditions.clear();
++    r.player.conditions.insert("allSeeingReveal".into(),1.);
++    r.player.conditions.insert("allSeeingDepth".into(),depth);
++    r.actors_at_mut(depth).clear();
++    r.ground_at_mut(depth).clear();
++    let f=r.floor_mut().unwrap();
++    f.environment=Field::Missing;f.doors=Field::Missing;f.vents=Field::Missing;
++    let width=f.width();
++    let mut authored=vec![String::new();f.tiles.len()];
++    for (x,y) in ARMS {
++        let at=y*width+x;
++        assert_eq!(f.tiles[at],"floor");
++        authored[at]="ground arms".into();
++    }
++    f.rooms_first_terrain=authored.into();
++    r
++}
++
++#[test]
++fn ground_arms_nines_wiggle_in_place_and_match_retained_rendering() {
++    let run=review_scene();
++    let view=crate::observe::observe(&run);
++    for (x,y) in ARMS {
++        let cell=view.cells.iter().take(view.terrain_count).find(|c| c.x==x&&c.y==y).unwrap();
++        assert!(cell.current&&cell.direct);
++        assert_eq!(cell.glyph,"9");
++        assert!(cell.animations.contains(&Animation::GroundArms));
++        let report=crate::inspection_ui::observe_tile(&run,x,y);
++        assert_eq!(report.title,"Ground arms");
++        assert_eq!(report.scene,"Ground arms reach from the floor.");
++    }
++    let mut known=(*view.terrain_snapshot.as_ref().unwrap()).as_ref().clone();
++    let (x,y)=ARMS[0];
++    let width=known.width;
++    let o=&mut known.cells[y*width+x];
++    o.current=false;o.direct=false;o.remembered=true;
++    assert!(crate::observe::observed_floor_fixture(o).is_none());
++
++    let (mut full,mut rect,mut tiled)=(Painter::new(),Painter::new(),Painter::new());
++    let mut retained=RetainedGame::default();
++    let mut plan=tile_damage::TilePlanner::default();
++    plan.replace_view(None,&view,&tiled);
++    let (cw,ch,ox,oy)=full.map_layout(view.width,view.height);
++    let tile=full.logical_damage_rect(ox+13*cw,oy+14*ch,cw,ch).unwrap();
++    let mut captured=Vec::new();
++    for (i,now) in [0.,300.,600.,900.,1200.].into_iter().enumerate() {
++        full.game_at(&view,"",false,now);
++        retained.update(&mut rect,&view,"",now,i==0,i==0).unwrap();
++        assert!(rect.pixels==full.pixels,"rectangle repaint at {now} ms");
++        plan.mark_animation(&view,&tiled,now,false);
++        plan.finish_damage(&mut tiled);
++        plan.paint_base(&mut tiled,&view,"",now);
++        tiled.tile_clip_enabled=false;plan.clear_frame();
++        assert!(tiled.pixels==full.pixels,"tile repaint at {now} ms");
++        captured.push((tile.y..tile.bottom()).flat_map(|y| {
++            full.pixels[(y*full.width+tile.x)*4..(y*full.width+tile.right())*4].iter().copied()
++        }).collect::<Vec<u8>>());
++    }
++    assert_ne!(captured[0],captured[1]);
++    assert_ne!(captured[1],captured[3]);
++    assert_eq!(captured[0],captured[4]);
++
++    // Direct primitive native footprint: no paint outside an occupied cell.
++    full.clear([0,0,0]);full.ground_arm_nine(100,100,12,19,[216,127,150],375.,0.4);
++    let bounds=full.logical_damage_rect(100,100,12,19).unwrap();
++    assert!(full.pixels.chunks_exact(4).enumerate().any(|(i,p)|
++        bounds.contains(i%full.width,i/full.width) && p[..3]!=[0,0,0]));
++    assert!(full.pixels.chunks_exact(4).enumerate().all(|(i,p)|
++        bounds.contains(i%full.width,i/full.width) || p[..3]==[0,0,0]));
++}
++
++#[test]
++#[ignore = "explicit native Ground Arms animation capture; set COTCG_GROUND_ARMS_EXPORT_DIR"]
++fn export_ground_arms_native_preview() {
++    let dir=std::env::var("COTCG_GROUND_ARMS_EXPORT_DIR").expect("output directory");
++    let dir=Path::new(&dir);
++    std::fs::create_dir_all(dir).unwrap();
++    let r=review_scene();
++    let mut p=Painter::new();
++    p.resize(1920,1080);p.set_responsive_canvas(true);
++    let v=crate::observe::observe_with_profile(&r,&p.profile);
++    let (cw,ch,ox,oy)=p.map_layout(v.width,v.height);
++    let crop=p.logical_damage_rect(ox+11*cw,oy+12*ch,9*cw,7*ch).unwrap();
++    for i in 0..24 {
++        p.game_at(&v,"Ground Arms: 1×1 and 2×2 controlled review",false,(i*50) as f64);
++        let file=std::fs::File::create(dir.join(format!("ground-arms-{i:03}.png"))).unwrap();
++        let mut enc=png::Encoder::new(file,p.width as u32,p.height as u32);
++        enc.set_color(png::ColorType::Rgba);enc.set_depth(png::BitDepth::Eight);
++        enc.write_header().unwrap().write_image_data(&p.pixels).unwrap();
++    }
++    let receipt=serde_json::json!({
++        "source":"Controlled authored-room fixture, production observation and 1920x1080 Painter",
++        "period_ms":1200,"frame_duration_ms":50,"frame_count":24,
++        "frame_pattern":"ground-arms-%03d.png","crop":[crop.x,crop.y,crop.w,crop.h],
++        "single":[13,14],"patch":[[16,16],[17,16],[16,17],[17,17]]
++    });
++    std::fs::write(dir.join("receipt.json"),serde_json::to_vec_pretty(&receipt).unwrap()).unwrap();
++}
+diff --git a/crates/corpse-desktop/src/inspection_ui.rs b/crates/corpse-desktop/src/inspection_ui.rs
+index da6410e..b429c47 100644
+--- a/crates/corpse-desktop/src/inspection_ui.rs
++++ b/crates/corpse-desktop/src/inspection_ui.rs
+@@ -321,7 +321,7 @@ const FLESH_ENTRANCE_SCENE: &str = "The Flesh Entrance leads to the surface.";
+ impl TerrainCopy {
+     fn lone_is_enduring(&self) -> bool {
+         matches!(self.name.as_str(),"Ice"|"Puddle"|"Hellfire"|"Bottomless pit"|crate::observe::FLESH_ENTRANCE)
+-            || matches!(self.name.as_str(), "Incineration trap" | "Everdark trap" | "Death gas trap")
++            || matches!(self.name.as_str(), "Incineration trap" | "Everdark trap" | "Death gas trap" | "Ground arms")
+     }
+     fn caption(&self, occupied: Option<&str>) -> String {
+         let lone = if occupied.is_none() || self.lone_is_enduring() {Some(self.lone.as_str())}else{None};
+@@ -450,8 +450,8 @@ fn terrain_copy_parts(f: &Floor, o: &vision::ObservedCell) -> TerrainCopy {
+         else if enduring_feature { key }
+         else if o.hellfire { "hellfire" } else if o.ice { "ice" } else if o.puddles { "puddle" } else { key };
+     let tile_finish = if o.door_open.is_none() && !o.grate && !bridge && !o.ice && !o.puddles && !o.hellfire { rooms_surface(o) } else { None };
+-    let trap = crate::observe::observed_trap(o);
+-    let (name, scene, memory) = if let Some((name, words, _)) = trap { (name, words, "") }
++    let fixture = crate::observe::observed_floor_fixture(o);
++    let (name, scene, memory) = if let Some((_, name, words, _)) = fixture { (name, words, "") }
+     else if let Some((name, words)) = tile_finish { (name, words, words) } else { match key {
+         "ice" => ("Ice", "Ice covers the ground.", "ice"),
+         "puddle" => ("Puddle", "a puddle sits on the ground.", "a puddle"),
+@@ -555,7 +555,7 @@ fn terrain_copy_parts(f: &Floor, o: &vision::ObservedCell) -> TerrainCopy {
+         _ => ("Unclear memory", "", ""),
+     }};
+     let scene = if o.current {
+-        if tile_finish.is_some() && trap.is_none() { format!("{}.", upper_first(scene)) } else { scene.to_string() }
++        if tile_finish.is_some() && fixture.is_none() { format!("{}.", upper_first(scene)) } else { scene.to_string() }
+     } else if memory.is_empty() {
+         "You have been here before, but cannot recall the ground.".into()
+     } else {
+diff --git a/crates/corpse-desktop/src/observe.rs b/crates/corpse-desktop/src/observe.rs
+index 8951c61..42742c5 100644
+--- a/crates/corpse-desktop/src/observe.rs
++++ b/crates/corpse-desktop/src/observe.rs
+@@ -12,22 +12,28 @@ mod ground_compiled;
+ use corpse_core::model::Run;
+ pub(crate) const FLESH_ENTRANCE: &str = "Flesh Entrance";
+ pub(crate) const TRAP_GLYPH: &str = "▪";
++pub(crate) const GROUND_ARMS_GLYPH: &str = "9";
+ 
+ /// Live Rooms First fixtures are not part of fog memory. Shape and inspector
+ /// use the same directly observed marker and never consult a hidden floor.
+-pub(crate) fn observed_trap(o: &corpse_core::vision::ObservedCell)
+-    -> Option<(&'static str, &'static str, Rgb)>
++pub(crate) fn observed_floor_fixture(o: &corpse_core::vision::ObservedCell)
++    -> Option<(&'static str, &'static str, &'static str, Rgb)>
+ {
+     if !o.current || !o.direct || o.dream_plane || o.tile.as_deref() != Some("floor")
+         || o.door_open.is_some() || o.grate || o.bridge || o.entrance {
+         return None;
+     }
++    let terrain = o.rooms_first_terrain.as_deref()?;
++    if terrain == "ground arms" {
++        return Some((GROUND_ARMS_GLYPH, "Ground arms", "Ground arms reach from the floor.", [216, 127, 150]));
++    }
+     use corpse_core::impact_traps::Trap;
+-    Some(match Trap::from_terrain(o.rooms_first_terrain.as_deref()?)? {
++    let (name, copy, color) = match Trap::from_terrain(terrain)? {
+         Trap::Incineration => ("Incineration trap", "An incineration trap is here.", [254, 132, 70]),
+         Trap::Everdark => ("Everdark trap", "An everdark trap is here.", [160, 120, 238]),
+         Trap::DeathGas => ("Death gas trap", "A death gas trap is here.", [148, 216, 143]),
+-    })
++    };
++    Some((TRAP_GLYPH, name, copy, color))
+ }
+ fn hex(s: &str) -> Rgb {
+     corpse_core::timing::count(corpse_core::timing::Count::HexParse,1);
+@@ -835,7 +841,7 @@ fn observe_palette(run: &Run, profile: &crate::appearance_profile::Profile, fles
+                 let o = &observation.cells[cell.y * width + cell.x];
+                 cell.timeweave_superscript = occupied.contains(&(cell.x, cell.y))
+                     || cell.italic || cell.non_euclidean || cell.waterfall != 0
+-                    || cell.glyph == TRAP_GLYPH
++                    || cell.glyph == TRAP_GLYPH || cell.label == "Ground arms"
+                     || !cell.arrow.is_empty() || !cell.subscript.is_empty()
+                     || o.door_open.is_some() || o.grate
+                     || matches!(o.tile.as_deref(), Some("up" | "down" | "mouth" | "teeth" | "brush"))
+@@ -1676,7 +1682,7 @@ fn terrain_frame_palette(
+         let ground=prepared[o.index].as_ref().expect("known cell prepared");
+         let (mut glyph,fg,mut bg,fixture,stone)=(ground.glyph.clone(),ground.fg,ground.bg,ground.fixture,ground.stone);
+         drop(ground_span);
+-        let trap = observed_trap(o);
++        let floor_fixture = observed_floor_fixture(o);
+         let mut important = matches!(tile, "up" | "down" | "pit" | "chasm" | "lava" | "acid") || fixture;
+         let ctx = crate::color::Context {
+             knowledge,
+@@ -1848,6 +1854,9 @@ fn terrain_frame_palette(
+             });
+         }
+         if o.direct && o.rooms_waterfall!=0 {animations.push(crate::render::Animation::Waterfall);}
++        if floor_fixture.is_some_and(|(glyph,_,_,_)| glyph == GROUND_ARMS_GLYPH) {
++            animations.push(crate::render::Animation::GroundArms);
++        }
+         if o.direct && o.rooms_blizzard {
+             animations.push(crate::render::Animation::Blizzard {
+                 phase: crate::color::cosmetic_hash(x as i32, y as i32, seed),
+@@ -2231,8 +2240,8 @@ fn terrain_frame_palette(
+                     profile.number("fog.rememberedOpacity")
+                 },
+         );
+-        if let Some((_, _, color)) = trap {
+-            glyph = TRAP_GLYPH.into();
++        if let Some((marker, _, _, color)) = floor_fixture {
++            glyph = marker.into();
+             fg = crate::world_features::tone(profile, color, source_material_background, bg,
+                 ctx, o.chance, observation.all_seeing, None, false, true, false);
+         }
+@@ -2252,7 +2261,7 @@ fn terrain_frame_palette(
+             bottom_aligned: tile == "grass" && glyph == "\"" && !fixture && !o.snow
+                 && !o.ice && !o.puddles && !o.hellfire && !o.flowers,
+             glyph,
+-            label: if let Some((name, _, _)) = trap { name.into() } else if o.hellfire { "Hellfire".into() } else if o.ice { "Ice".into() } else if o.puddles { "Puddle".into() } else if tile == "wall" && o.hazards.as_ref().is_some_and(|h|h.bloody_wall.value_or(false)) { "Bloody wall".into() } else { o.rooms_first_terrain.as_ref().filter(|_|finish.is_some()).or(o.tile.as_ref()).cloned().unwrap_or_default() },
++            label: if let Some((_, name, _, _)) = floor_fixture { name.into() } else if o.hellfire { "Hellfire".into() } else if o.ice { "Ice".into() } else if o.puddles { "Puddle".into() } else if tile == "wall" && o.hazards.as_ref().is_some_and(|h|h.bloody_wall.value_or(false)) { "Bloody wall".into() } else { o.rooms_first_terrain.as_ref().filter(|_|finish.is_some()).or(o.tile.as_ref()).cloned().unwrap_or_default() },
+             emphasis: glyph_emphasis,
+             underlays,
+             material_background: Some(source_material_background),
+diff --git a/crates/corpse-desktop/src/render.rs b/crates/corpse-desktop/src/render.rs
+index e627e02..de7bbc8 100644
+--- a/crates/corpse-desktop/src/render.rs
++++ b/crates/corpse-desktop/src/render.rs
+@@ -106,6 +106,7 @@ pub enum Animation {
+     WardPulse { speed: f64 },
+     Torch,
+     Waterfall,
++    GroundArms,
+ }
+ #[derive(Clone, Copy, PartialEq)]
+ #[cfg_attr(test, derive(Debug))]
+@@ -898,6 +899,43 @@ impl Painter {
+         self.map_identity_alpha_shifted(glyph,x+padx,y+pady,(w-2*padx).max(1),
+             (h-2*pady).max(1),ink,1.,None,shift);
+     }
++    /// A little 9 with a gently swaying loop and a fixed tail at its root.
++    /// All antialiased strokes share one bounded per-tile pass, no allocation.
++    fn ground_arm_nine(&mut self, x:i32, y:i32, cw:i32, ch:i32, ink:Rgb, now:f64, phase:f64) {
++        let k=f64::from(cw.min(ch));
++        let cx=f64::from(x)+f64::from(cw)*0.5;
++        let cy=f64::from(y)+f64::from(ch)*0.5;
++        let sway=(now*std::f64::consts::TAU/1200.+phase).sin()*k*0.09;
++        let bowl=(cx+sway,cy-k*0.12);
++        let (rx,ry)=(k*0.135,k*0.15);
++        let neck=(bowl.0+rx,bowl.1+ry*0.17);
++        let middle=(cx+sway*0.53+k*0.13,cy+k*0.12);
++        let root=(cx-k*0.09,cy+k*0.29);
++        let scale=self.scale.max(0.001);
++        let sample=|v:f64| v/scale;
++        let stroke=(k*0.049).max(0.46);
++        let near=|px:f64,py:f64,a:(f64,f64),b:(f64,f64)| {
++            let (dx,dy)=(b.0-a.0,b.1-a.1);
++            let t=(((px-a.0)*dx+(py-a.1)*dy)/(dx*dx+dy*dy).max(0.001)).clamp(0.,1.);
++            (px-a.0-t*dx).hypot(py-a.1-t*dy)
++        };
++        let (nx,ny)=(self.native_x(cx),self.native_y(cy));
++        let radius=(k*scale*0.39+1.).ceil() as i32;
++        let x0=self.native_x(x as f64).max(nx-radius);
++        let x1=self.native_x((x+cw) as f64).min(nx+radius+1);
++        let y0=self.native_y(y as f64).max(ny-radius);
++        let y1=self.native_y((y+ch) as f64).min(ny+radius+1);
++        for py in y0..y1 {
++            for px in x0..x1 {
++                let gx=cx+sample(f64::from(px-nx)+0.5);
++                let gy=cy+sample(f64::from(py-ny)+0.5);
++                let rim=(((gx-bowl.0)/rx).hypot((gy-bowl.1)/ry)-1.).abs()*rx.min(ry);
++                let d=rim.min(near(gx,gy,neck,middle)).min(near(gx,gy,middle,root));
++                let alpha=((stroke-d)*scale+0.5).clamp(0.,1.);
++                if alpha>0. {self.native_pixel(px,py,ink,(alpha*255.).round() as u8);}
++            }
++        }
++    }
+     #[cfg(test)]
+     fn water_wave(&mut self,x:i32,y:i32,w:i32,h:i32,ink:Rgb,phase:f64) {
+         self.water_glyph("~",x,y,w,h,ink,phase);
+@@ -2912,6 +2950,11 @@ impl Painter {
+                 let side = (cw.min(ch) / 3).max(1);
+                 self.rect(x + (cw - side) / 2, y + (ch - side) / 2, side, side, ink);
+                 None
++            } else if cell.glyph == crate::observe::GROUND_ARMS_GLYPH && cell.label == "Ground arms" {
++                let moves=cell.animations.iter().any(|a| matches!(a,Animation::GroundArms));
++                let phase=cell.x as f64*0.43+cell.y as f64*0.63;
++                self.ground_arm_nine(x,y,cw,ch,ink,if moves {now} else {0.},phase);
++                None
+             } else if cell.non_euclidean && cell.bottom_aligned && cell.glyph.parse::<usize>().is_ok() {
+                 // A small ground marker, not an actor-sized identity. Keep its baseline
+                 // at the same lower tile padding as grass, including multi-digit links.
+@@ -2933,7 +2976,7 @@ impl Painter {
+             if now > 0. {
+                 for animation in &cell.animations {
+                     match *animation {
+-                        Animation::Water { .. } | Animation::TerrainFinish { .. } | Animation::Razorleaves { .. } | Animation::Blizzard { .. } | Animation::WardPulse { .. } | Animation::Waterfall => {}
++                        Animation::Water { .. } | Animation::TerrainFinish { .. } | Animation::Razorleaves { .. } | Animation::Blizzard { .. } | Animation::WardPulse { .. } | Animation::Waterfall | Animation::GroundArms => {}
+                         Animation::Gas { phase, color } => {
+                             let pulse = 0.5 + 0.5 * (now / 1900. + phase).sin();
+                             self.blend_rect(x,y,cw,ch,color,((0.012+pulse*0.018)*255.) as u8);
+@@ -4208,6 +4251,10 @@ mod linked_space_repaint_tests {
+ #[path="glyph_mask_tests.rs"]
+ mod glyph_mask_tests;
+ 
++#[cfg(test)]
++#[path="ground_arms_render_tests.rs"]
++mod ground_arms_render_tests;
++
+ #[cfg(test)]
+ mod zero_health_render_tests {
+     use super::*;
+diff --git a/crates/corpse-desktop/src/tile_damage.rs b/crates/corpse-desktop/src/tile_damage.rs
+index f34ceb5..125b5e5 100644
+--- a/crates/corpse-desktop/src/tile_damage.rs
++++ b/crates/corpse-desktop/src/tile_damage.rs
+@@ -79,7 +79,7 @@ impl Index{
+  }
+ }
+ fn bits(a:f64,b:f64)->bool{a.to_bits()==b.to_bits()}
+-fn animation_eq(a:&Animation,b:&Animation)->bool{match(a,b){(Animation::Fire{phase:a,speed:as_,colors:ac},Animation::Fire{phase:b,speed:bs,colors:bc})=>bits(*a,*b)&&bits(*as_,*bs)&&ac==bc,(Animation::Water{phase:a,speed:as_},Animation::Water{phase:b,speed:bs})=>bits(*a,*b)&&bits(*as_,*bs),(Animation::Gas{phase:a,color:ac},Animation::Gas{phase:b,color:bc})|(Animation::Reflection{phase:a,color:ac},Animation::Reflection{phase:b,color:bc})|(Animation::Blizzard{phase:a,color:ac},Animation::Blizzard{phase:b,color:bc})=>bits(*a,*b)&&ac==bc,(Animation::Razorleaves{phase:a,speed:as_,color:ac,opacity:ao},Animation::Razorleaves{phase:b,speed:bs,color:bc,opacity:bo})=>bits(*a,*b)&&bits(*as_,*bs)&&ac==bc&&bits(*ao,*bo),(Animation::WardPulse{speed:a},Animation::WardPulse{speed:b})=>bits(*a,*b),(Animation::TerrainFinish{phase:a,palette:ac,animate_ink:af},Animation::TerrainFinish{phase:b,palette:bc,animate_ink:bf})=>bits(*a,*b)&&ac==bc&&af==bf,(Animation::Torch,Animation::Torch)|(Animation::Waterfall,Animation::Waterfall)=>true,_=>false}}
++fn animation_eq(a:&Animation,b:&Animation)->bool{match(a,b){(Animation::Fire{phase:a,speed:as_,colors:ac},Animation::Fire{phase:b,speed:bs,colors:bc})=>bits(*a,*b)&&bits(*as_,*bs)&&ac==bc,(Animation::Water{phase:a,speed:as_},Animation::Water{phase:b,speed:bs})=>bits(*a,*b)&&bits(*as_,*bs),(Animation::Gas{phase:a,color:ac},Animation::Gas{phase:b,color:bc})|(Animation::Reflection{phase:a,color:ac},Animation::Reflection{phase:b,color:bc})|(Animation::Blizzard{phase:a,color:ac},Animation::Blizzard{phase:b,color:bc})=>bits(*a,*b)&&ac==bc,(Animation::Razorleaves{phase:a,speed:as_,color:ac,opacity:ao},Animation::Razorleaves{phase:b,speed:bs,color:bc,opacity:bo})=>bits(*a,*b)&&bits(*as_,*bs)&&ac==bc&&bits(*ao,*bo),(Animation::WardPulse{speed:a},Animation::WardPulse{speed:b})=>bits(*a,*b),(Animation::TerrainFinish{phase:a,palette:ac,animate_ink:af},Animation::TerrainFinish{phase:b,palette:bc,animate_ink:bf})=>bits(*a,*b)&&ac==bc&&af==bf,(Animation::Torch,Animation::Torch)|(Animation::Waterfall,Animation::Waterfall)|(Animation::GroundArms,Animation::GroundArms)=>true,_=>false}}
+ /// Exact already-observed paint values. No hashes, live state or float normalization.
+ fn paint_eq(a:&Cell,b:&Cell)->bool{
+  if a.cogworks!=b.cogworks || a.bottom_aligned!=b.bottom_aligned || a.waterfall!=b.waterfall
+diff --git a/docs/complexity-ledger.md b/docs/complexity-ledger.md
+index 82e2716..aa56732 100644
+--- a/docs/complexity-ledger.md
++++ b/docs/complexity-ledger.md
+@@ -3033,3 +3033,12 @@ its first write). Arrival and projectile impact perform one lookup at their
+ resolved destination, not along the traced path. AI uses its existing hazard
+ mask and route weighting. Triggering uses the existing potion-area or gas
+ spread costs; no additional map passes occur at trigger time.
++
++## Ground Arms
++
++One or four contiguous ordinary room tiles receive a Ground Arms marker, using
++the Rooms First cool-feature placement and no new runtime randomness. A moved
++actor checks one tile in O(1) and uses the existing sticky-ground departure
++receipt; flight and forced departure follow existing movement exemptions.
++Each visible marker contributes one bounded tile-local sprite and dirties its
++existing retained bounds as it wiggles. No animation data enters saves.

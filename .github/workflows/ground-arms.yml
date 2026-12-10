@@ -1,0 +1,80 @@
+name: Verify Ground Arms and capture the animated native glyphs
+on:
+  push:
+    branches: [qa/r52-ground-arms-native-preview-20261210]
+permissions:
+  contents: read
+env:
+  RUST_MIN_STACK: "33554432"
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+jobs:
+  core:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: "e095ad89d6f44484fa9ce4fb888496496a75b617"
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: review
+          persist-credentials: false
+      - name: Verify exact Ground Arms change
+        working-directory: source
+        run: |
+          git apply --index ../review/verification/ground-arms.patch
+          git diff --cached --check
+          test "$(git write-tree)" = "067e9fe1b98bc732308744d7dc0243b711def2cc"
+      - name: Native layout and first-departure behavior
+        working-directory: source
+        run: cargo test --locked -p corpse-core --lib ground_arms
+  desktop:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: "e095ad89d6f44484fa9ce4fb888496496a75b617"
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: review
+          persist-credentials: false
+      - name: Verify exact Ground Arms change
+        working-directory: source
+        run: |
+          git apply --index ../review/verification/ground-arms.patch
+          git diff --cached --check
+          test "$(git write-tree)" = "067e9fe1b98bc732308744d7dc0243b711def2cc"
+      - run: sudo apt-get install -y libsdl2-dev ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev ffmpeg)
+      - name: Capture both native Ground Arms patch sizes
+        working-directory: source
+        run: |
+          COTCG_GROUND_ARMS_EXPORT_DIR="$PWD/ground-arms-review" cargo test --locked -p corpse-desktop --bin corpse-desktop export_ground_arms_native_preview -- --ignored --nocapture
+          cd ground-arms-review
+          mkdir ../delivery
+          python3 - <<'PY'
+          import json, pathlib, subprocess as sp
+          m=json.load(open("receipt.json"))
+          x,y,w,h=m["crop"]
+          frames=sorted(pathlib.Path(".").glob("ground-arms-*.png"))
+          assert len(frames)==24
+          crop=f"crop={w}:{h}:{x}:{y},scale=iw*5:ih*5:flags=neighbor"
+          sp.run(["ffmpeg","-v","error","-framerate","20","-i","ground-arms-%03d.png",
+                  "-vf",crop+",split[a][b];[a]palettegen=max_colors=112[p];[b][p]paletteuse=dither=none",
+                  "-loop","0","../delivery/Ground-Arms.gif"],check=True)
+          sp.run(["ffprobe","-v","error","-show_entries","stream=width,height,nb_frames","../delivery/Ground-Arms.gif"],check=True)
+          PY
+          cp receipt.json ../delivery/receipt.json
+          cp ground-arms-000.png ../delivery/Ground-Arms-native.png
+          (cd ../delivery && sha256sum Ground-Arms.gif Ground-Arms-native.png receipt.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-ground-arms-preview
+          path: source/delivery
+          if-no-files-found: error
+      - name: Native wiggle pixels and retained rendering
+        working-directory: source
+        run: cargo test --locked -p corpse-desktop --bin corpse-desktop ground_arms_nines_wiggle_in_place_and_match_retained_rendering
