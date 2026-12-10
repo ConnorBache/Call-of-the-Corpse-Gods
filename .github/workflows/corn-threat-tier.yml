@@ -1,0 +1,34 @@
+name: Verify Corn outpost threat bands
+on:
+  push:
+    branches: [qa/r52-corn-threat-tiers-20261210]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    env:
+      RUST_MIN_STACK: "33554432"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c3521b0d871f9fbc43d6871847166cd4d50624c2
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: review
+          persist-credentials: false
+      - name: Verify exact source tree
+        working-directory: source
+        run: |
+          git apply --index ../review/verification/corn-threat-tier.patch
+          git diff --cached --check
+          test "$(git write-tree)" = "e8b2e0d053d5eb113cd9e5006f9cde223cce95f0"
+      - name: Test per-floor Corn selections and actual native outpost generation
+        working-directory: source
+        run: |
+          cargo test --locked -p corpse-core --lib outpost -- --nocapture
+          cargo test --locked -p corpse-core --lib rooms_first::native::hordes:: -- --nocapture

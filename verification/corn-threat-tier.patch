@@ -1,0 +1,86 @@
+diff --git a/crates/corpse-core/src/rooms_first/native/hordes.rs b/crates/corpse-core/src/rooms_first/native/hordes.rs
+index a44bd099e4ad96ec132f4ae077058dcc12354fb3..8ab27aafb55d1aa50cc3966d186002a294fcf148 100644
+--- a/crates/corpse-core/src/rooms_first/native/hordes.rs
++++ b/crates/corpse-core/src/rooms_first/native/hordes.rs
+@@ -255,18 +255,31 @@ impl Tier {
+     }
+ }
+ 
+-/// Reuse the ordinary solver's biome/point/blessing eligibility, without
+-/// requiring this particular floor to actually roll the solo or its pack.
++fn slot_count(depth:u32)->usize{6+depth as usize/5}
++
++fn average_slot_budget(b:Budget, slots:usize)->f64{(b.lo+b.hi)/(2.*slots as f64)}
++
++/// Rate each even corn as a solo threat; adding bodies to a pack can't make
++/// an otherwise weak individual eligible. Use the authored bands, not the
++/// solver's last-resort relaxed bands, whose Medium ceiling is unbounded.
+ pub(super) fn corn_guard_pair(depth:u32)->Option<[&'static str;2]>{
+     let b=budget(depth);
++    let average=average_slot_budget(b,slot_count(depth));
+     let mask=biome_bit("corn-dimension");
+-    [["horn-6","horn-7"],["horn-4","horn-5"],["horn-2","horn-3"]].into_iter().find(|[even,_]|
+-        deck().packs.iter().any(|p|p.biomes&mask!=0 && p.points<=b.hi+EPS &&
+-            p.blessings as usize<=b.bless_hi && p.members.iter().any(|(species,_)|species.as_str()==*even)))
++    let pairs=[["horn-6","horn-7"],["horn-4","horn-5"],["horn-2","horn-3"]];
++    for tier in [Tier::Average,Tier::Heavy]{
++        let (low,_,high)=tier.band(true);
++        if let Some(pair)=pairs.into_iter().find(|[even,_]|
++            deck().packs.iter().any(|p|p.id.strip_prefix("solo:")==Some(*even) &&
++                p.biomes&mask!=0 && p.points<=b.hi+EPS && p.blessings as usize<=b.bless_hi &&
++                p.points+EPS>=low*average && p.points<=high*average+EPS))
++        {return Some(pair);}
++    }
++    None
+ }
+ 
+ fn tiers(depth:u32,rng:&mut Random) -> Vec<Tier> {
+-    let n = 6 + depth as usize / 5;
++    let n = slot_count(depth);
+     let high = n/5 + usize::from(rng.below(5) < n%5);
+     let low = n/5 + usize::from(rng.below(5) < n%5);
+     (0..n).map(|i| if i < high { Tier::Heavy } else if i < n-low { Tier::Average }
+@@ -562,7 +575,7 @@ struct SolveInput<'a> {
+ 
+ fn solve(s:SolveInput<'_>,rng:&mut Random)->Solved {
+     let d=deck();
+-    let average=(s.budget.lo+s.budget.hi)/(2.*s.slots.len() as f64);
++    let average=average_slot_budget(s.budget,s.slots.len());
+     let end=if s.expand {d.packs.len()} else {d.authored};
+     let local:Vec<Vec<usize>>=s.pools.iter().enumerate().map(|(i,room)| {
+         let mask=biome_bit(&s.board.input.rooms[i].biome);
+diff --git a/crates/corpse-core/src/rooms_first/native/mod.rs b/crates/corpse-core/src/rooms_first/native/mod.rs
+index 3408e60ae36e1fd2ca06d27fd0016f5c8dbeb8bf..f821fd6e3312b4598bd3c15de86237242d79832b 100644
+--- a/crates/corpse-core/src/rooms_first/native/mod.rs
++++ b/crates/corpse-core/src/rooms_first/native/mod.rs
+@@ -170,11 +170,16 @@ fn waterfall_borge_rejected_population_advances_the_layout_attempt()->Result<(),
+ 
+ #[test]
+ fn corn_outpost_uses_highest_eligible_even_corn_and_next_odd_corn(){
+-    for depth in [25,28,32,39] {
+-        let pair=hordes::corn_guard_pair(depth).expect("an eligible corn");
+-        assert!(matches!(pair,["horn-2","horn-3"]|["horn-4","horn-5"]|["horn-6","horn-7"]));
++    for depth in 25..=40{
++        let expected=match depth{
++            25=>Some(["horn-2","horn-3"]),
++            30|32|33=>Some(["horn-4","horn-5"]),
++            34=>Some(["horn-6","horn-7"]),
++            _=>None,
++        };
++        assert_eq!(hordes::corn_guard_pair(depth),expected,"floor {depth}");
+     }
+-    let depth=29;
++    let depth=32; // Quadricorn is Medium and Hexacorn is High; Medium wins.
+     let [even,odd]=hordes::corn_guard_pair(depth).unwrap();
+     for i in 0..48{
+         let seed=format!("corn-outpost-{i}");
+diff --git a/docs/complexity-ledger.md b/docs/complexity-ledger.md
+index 1ab82906d34cab833bcecfafee1bcc311edf2a72..4b0ad65cf5fb0fa4b1c01cd853620c7c1266d2af 100644
+--- a/docs/complexity-ledger.md
++++ b/docs/complexity-ledger.md
+@@ -3075,4 +3075,4 @@ Outposts compete as one ordinary room feature. The post-lake dry connected-space
+ 
+ ### Corn Dimension outpost
+ 
+-Select the highest even Corn from three fixed species using the ordinary horde deck’s Corn biome and depth budget admission. This is O(PM) per distinct depth check, where P is the existing cached deck size and M is the bounded number of distinct species in a pack; no new candidates or runtime encounters are synthesized. Outpost placement reuses the post-lake room scan and requires five free cells. Timer admission and player HP floor checks add O(1) per damage packet, and the existing saved world clock governs the 20-world-turn deadline without a separate tick loop.
++Select the highest even solo Corn in the floor’s authored Medium threat band, falling back to High. The three fixed candidates also use the ordinary deck’s Corn biome and depth-budget admission. If no solo qualifies, this feature is ineligible. This is O(PM) per distinct depth check, where P is the existing cached deck size and M is the bounded number of distinct species in a pack; no new candidates or runtime encounters are synthesized. Outpost placement reuses the post-lake room scan and requires five free cells. Timer admission and player HP floor checks add O(1) per damage packet, and the existing saved world clock governs the 20-world-turn deadline without a separate tick loop.
