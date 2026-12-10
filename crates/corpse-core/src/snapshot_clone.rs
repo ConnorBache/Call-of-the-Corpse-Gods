@@ -151,6 +151,7 @@ fn clone_snapshot_state(run:&Run)->Run {
             steam_rules_from: Default::default(),
             screamer_schedule: run.screamer_schedule.clone(),
             future_floor_rules_from: Default::default(),
+            future_floor_retains_policy_from: Default::default(),
             future_floor: run.future_floor.clone(),
             metrics: run.metrics.clone(),
             dev: run.dev.clone(),
