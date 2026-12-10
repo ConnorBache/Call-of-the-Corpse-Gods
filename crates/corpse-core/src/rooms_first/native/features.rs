@@ -489,12 +489,28 @@ fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>
             let mut ids:Vec<_>=(0..f.rooms.len()).filter(|&i|s.part(i)==g&&s.can_mark(&[i])).collect();
             rng.shuffle(&mut ids);
             let mut found=None;
-            'room:for &i in &ids{
-                let mut options=s.options(i,everdark);
-                rng.shuffle(&mut options);
-                for kind in options {
-                    found=s.fixture(i,kind,teeth_disks,|a,b|s.count[s.part(b)]<s.goal[s.part(b)]&&s.can_mark(&[a,b]),&mut rng);
-                    if found.is_some(){break 'room;}
+            let may_pair=|a,b|s.count[s.part(b)]<s.goal[s.part(b)]&&s.can_mark(&[a,b]);
+            if waterfall_slots && f.biomes[g]==6 {
+                // Roll for feature type before checking rooms. Otherwise fungus
+                // wins every dry room even if a waterfall fits elsewhere.
+                if let Some(&first)=ids.first(){
+                    let mut options=s.options(first,everdark);
+                    rng.shuffle(&mut options);
+                    'kind:for kind in options {
+                        for &i in &ids {
+                            found=s.fixture(i,kind,teeth_disks,may_pair,&mut rng);
+                            if found.is_some(){break 'kind;}
+                        }
+                    }
+                }
+            } else {
+                'room:for &i in &ids{
+                    let mut options=s.options(i,everdark);
+                    rng.shuffle(&mut options);
+                    for kind in options {
+                        found=s.fixture(i,kind,teeth_disks,may_pair,&mut rng);
+                        if found.is_some(){break 'room;}
+                    }
                 }
             }
             if let Some(feature)=found{
