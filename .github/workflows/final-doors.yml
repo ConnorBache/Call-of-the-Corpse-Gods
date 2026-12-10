@@ -1,4 +1,4 @@
-name: Verify final doors and movement
+name: Verify real desktop terrain travel
 on:
   push:
     branches: [qa/r52-final-door-layout-20261210]
@@ -18,14 +18,14 @@ jobs:
       - name: Verify exact source tree
         run: |
           git rm --cached .github/workflows/final-doors.yml
-          test "$(git write-tree)" = "8122a807b6a6e10a192003d7d0efa2c58a3558e0"
+          test "$(git write-tree)" = "3a5992ff70128b266e060065dd63136991cc2e79"
+      - run: sudo apt-get install -y libsdl2-dev || (sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev)
+      - name: Native desktop travel regressions
+        run: |
+          cargo test --locked -p corpse-desktop --bin corpse-desktop travel_ui::
       - name: Native current and door regressions
         run: |
           cargo test --locked -p corpse-core --lib aquatic_shore_current
           cargo test --locked -p corpse-core --lib final_door
           cargo test --locked -p corpse-core --lib matches_shipped_stair_lighting_objectives_and_sphinx
           cargo test --locked -p corpse-core --lib water_rivers_have_wall_to_wall_currents
-      - run: sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev
-      - name: Native desktop travel regressions
-        run: |
-          cargo test --locked -p corpse-desktop --bin corpse-desktop travel_ui::
