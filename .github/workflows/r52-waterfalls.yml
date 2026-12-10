@@ -1,0 +1,28 @@
+name: Verify native waterfall geometry and renderer
+on:
+  push:
+    branches: [qa/r52-waterfalls]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 13
+    env:
+      SDL_VIDEODRIVER: dummy
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      RUST_MIN_STACK: '16777216'
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        persist-credentials: false
+    - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libsdl2-dev
+    - name: Check generated waterfalls and historical wire layouts
+      run: |
+        cargo test --locked -p corpse-core --lib waterfall -- --nocapture
+        cargo test --locked -p corpse-core --lib matches_shipped_wire_fields
+    - name: Check renderer and inspector
+      run: |
+        cargo test --locked -p corpse-desktop --bin corpse-desktop waterfall -- --nocapture
+        cargo test --locked -p corpse-desktop --bin corpse-desktop inspection_ui::
