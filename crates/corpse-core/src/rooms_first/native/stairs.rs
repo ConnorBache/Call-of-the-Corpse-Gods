@@ -221,7 +221,45 @@ fn candidates(z:&Lakes)->Vec<Niche>{
     out
 }
 
-fn place_stairs(lighting:Lighting,anchor:Option<Point>,reserved:&Cells)->Option<Stairs>{
+// First resolve the entrance geometry on the completed terrain. A door should
+// read as a framed opening with dry, ordinary approaches, not span a lake,
+// feature, stair niche, intersection, or a wall that was carved away.
+fn framed_door(p:Point,inside:Point,tile:impl Fn(Point)->&'static str,excluded:&Cells)->bool{
+    let (x,y)=p;
+    let (dx,dy)=(inside.0-x,inside.1-y);
+    if dx.abs()+dy.abs()!=1{return false;}
+    let outside=(x-dx,y-dy);
+    let dry=|p|!excluded.contains(&p)&&matches!(tile(p),
+        "floor"|"chiseled stone"|"rocky earth"|"flesh"|"grass"|"sand"|"uneven stone"|
+        "honeycomb"|"Extradimensional Space"|"snow"|"ice"|"contorted flesh"|"stomach lining"|
+        "tongue"|"otherworldly stone");
+    dry(p)&&dry(inside)&&dry(outside)
+        &&tile((x-dy,y+dx))=="wall"&&tile((x+dy,y-dx))=="wall"
+}
+
+/// One pass over D reserved geometry mouths, plus existing terrain and fixture
+/// lookups. No new placement rolls, walls, or walkable cells are generated.
+fn final_doors(stairs:&Stairs,candidates:Cells)->Cells{
+    let z=&stairs.lighting.lakes;
+    let m=&z.terrain;
+    let mut excluded:Cells=stairs.reserved.iter().copied().chain(z.overlay.keys().copied())
+        .chain(m.actors.keys().copied()).chain(m.waterfalls.iter().flat_map(|(_,trace)|trace.iter().copied()))
+        .chain([stairs.up.approach]).chain(stairs.down.iter().map(|d|d.approach)).collect();
+    for f in &m.features {
+        if f.kind=="shifting pit"{excluded.extend(std::iter::once(f.anchor).chain(neighbors(f.anchor)));}
+    }
+    let mut doors=Cells::new();
+    for p in candidates {
+        if neighbors(p).into_iter().any(|q|doors.contains(&q)){continue;}
+        if m.floor.mouths.get(&p)
+            .is_some_and(|&inside|framed_door(p,inside,|q|stairs.tile_at(q),&excluded)) {
+            doors.insert(p);
+        }
+    }
+    doors
+}
+
+fn place_stairs(lighting:Lighting,anchor:Option<Point>,reserved:&Cells,door_candidates:Option<Cells>)->Option<Stairs>{
     let z=&lighting.lakes;
     let f=&z.terrain.floor;
     let anchor=anchor.unwrap_or(f.rooms[0].center);
@@ -253,6 +291,11 @@ fn place_stairs(lighting:Lighting,anchor:Option<Point>,reserved:&Cells)->Option<
     }
     let doors=z.doors.clone();
     let mut out=Stairs{lighting,up,down,anchor,tiles,doors,fixtures,light:[0.;N],lava_light:[0.;N],reserved:reserved.clone()};
+    if let Some(candidates)=door_candidates{
+        // Loot, guarding Sphinxes and horde visibility all consume this final
+        // set; nothing in terrain generation has treated these as closed doors.
+        out.doors=final_doors(&out,candidates);
+    }
     let mut light=[0.;N];
     out.lava_light=lava_glow(&out,&mut light);
     for fixture in &out.fixtures{add_light(&out,fixture,&mut light);}
@@ -286,13 +329,15 @@ pub(super) fn generate_with_shifting(
         let draft=biomes::build(seed,depth,None).and_then(|f|if everdark {
             // All new native starts use the new terrain pipeline; historical
             // seeds keep their exact room-feature-before-lake layout.
-            features::bare(f).and_then(|t|lakes::install_current(t,true))
+            features::bare(f).and_then(|t|lakes::install_before_doors(t,true,shifting_pits))
                 .and_then(|z|lakes::finish_features_with_shifting(z,teeth_disks,waterfall_slots,plant_groves,blizzards,shifting_pits))
         } else {
             features::decorate_with_everdark(f,teeth_disks,false).and_then(|t|lakes::install_current(t,false))
         });
-        let Some(m)=draft else{continue;};
-        if let Some(mut stairs)=place_stairs(lighting(m),anchor,reserved){
+        let Some(mut m)=draft else{continue;};
+        // Older saved seeds intentionally retain the legacy door timing.
+        let door_candidates=shifting_pits.then(||std::mem::take(&mut m.doors));
+        if let Some(mut stairs)=place_stairs(lighting(m),anchor,reserved,door_candidates){
             if admit(&mut stairs){return Some((stairs,attempt));}
         }
     }
@@ -339,4 +384,61 @@ fn matches_shipped_stair_lighting_objectives_and_sphinx(){
             s.tiles.iter().collect::<Vec<_>>(),&s.doors,fixtures,live,lava,objective,sphinx,history)),
             expected,"stairs for {seed} at depth {depth}");
     }
+}
+
+#[test]
+fn final_door_requires_dry_opposed_approaches_and_two_stone_frames(){
+    let door=(20,10);
+    let room=(19,10);
+    let hall=(21,10);
+    let sides=[(20,9),(20,11)];
+    let ordinary=BTreeMap::from([(door,"chiseled stone"),(room,"chiseled stone"),(hall,"rocky earth")]);
+    let query=|p|ordinary.get(&p).copied().unwrap_or("wall");
+    assert!(framed_door(door,room,query,&Cells::new()));
+    assert!(framed_door(door,hall,query,&Cells::new()));
+    for (p,tile) in [
+        (door,"speed-up"),
+        (room,"up"),
+        (hall,"shallow water"),
+        (hall,"wall"),
+        (hall,"portal"),
+        (sides[0],"chiseled stone"),
+        (sides[1],"tree"),
+    ] {
+        assert!(!framed_door(door,room,|q|if q==p{tile}else{query(q)},&Cells::new()),
+            "{tile} at {p:?} must veto the door");
+    }
+    assert!(!framed_door(door,room,query,&Cells::from([hall])));
+}
+
+#[test]
+fn final_door_native_stairs_admits_only_surviving_finished_mouths(){
+    let mut admitted=0;
+    for (seed,depth) in [("4",1),("62",20),("62",30),("90",39)] {
+        let (s,_)=generate_with_shifting(seed,depth,None,&Cells::new(),true,true,true,true,true,true,|_|true)
+            .expect("generate current floor through stairs");
+        let f=&s.terrain().floor;
+        // Neither lighting's preparation nor the stair candidate scan used
+        // installed doors. The downstream consumers see only final doors.
+        assert!(s.lighting.lakes.doors.is_empty());
+        for &(x,y) in &s.doors{
+            admitted+=1;
+            let p=(x,y);
+            assert!(f.doors.contains(&p),"legacy no-door biome mask remains authoritative");
+            assert!(!s.terrain().removed_doors.contains(&p),"speed-up removes the doorway");
+            let room=f.mouths[&p];
+            let (dx,dy)=(room.0-x,room.1-y);
+            let outside=(x-dx,y-dy);
+            let approach=[p,room,outside];
+            assert!(approach.into_iter().all(|q|inside(q)&&!s.lighting.lakes.overlay.contains_key(&q)
+                &&!s.terrain().actors.contains_key(&q)
+                &&!s.terrain().waterfalls.iter().any(|(_,trace)|trace.contains(&q))));
+            assert!(approach.into_iter().all(|q|q!=s.up.approach&&q!=s.up.middle
+                &&s.down.as_ref().is_none_or(|d|q!=d.approach&&q!=d.middle)));
+            assert!(framed_door(p,room,|q|s.tile_at(q),&Cells::new()));
+            assert!(s.opaque(p));
+            assert!(neighbors(p).into_iter().all(|q|!s.doors.contains(&q)));
+        }
+    }
+    assert!(admitted>0,"sample must exercise actual doors");
 }

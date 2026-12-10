@@ -1510,6 +1510,7 @@ impl Engine {
                         changed: true,
                         took_turn: false,
                         used_item: false,
+                        terrain_delayed_move: false,
                     });
                 }
                 if self
@@ -1536,6 +1537,7 @@ impl Engine {
                         changed: true,
                         took_turn: false,
                         used_item: false,
+                        terrain_delayed_move: false,
                     });
                 }
                 let signature = |r: &Run| {
@@ -1621,6 +1623,7 @@ impl Engine {
                     changed: true,
                     took_turn: false,
                     used_item: false,
+                    terrain_delayed_move: false,
                 });
             }
         }

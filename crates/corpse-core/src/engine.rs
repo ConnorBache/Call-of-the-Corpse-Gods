@@ -22,6 +22,9 @@ pub struct DispatchOutcome {
     /// A committed use, throw, or shot, even when no normal turn advanced.
     /// Presentation-only result; never recorded in saves or replays.
     pub used_item: bool,
+    /// The player's attempted move was delayed by sticky terrain or ice.
+    /// Command-local feedback, never part of a saved run or replay.
+    pub terrain_delayed_move: bool,
     pub changed: bool,
     pub events: Vec<crate::events::PresentationEvent>,
     pub pending_snapshot: Option<crate::temporal::Snapshot>,
@@ -801,9 +804,11 @@ fn dispatch_inner(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineErr
         if let Command::Move{dx,dy}=c {
             if dx.abs()<=1.0 && dy.abs()<=1.0 && (*dx!=0.0 || *dy!=0.0) {
                 let before=r.clone();
-                if move_player_command(r,*dx,*dy,true)?.0 {
+                let (took, trace) = move_player_command(r,*dx,*dy,true)?;
+                if took {
                     r.player.conditions.shift_remove("r50PursuitCredit");
                     let mut out=finish_action(r,false)?;
+                    out.terrain_delayed_move = trace.terrain_delayed;
                     if crate::temporal::retains_revert_history(r) {out.pending_snapshot=Some(crate::temporal::Snapshot::capture(&before));}
                     return Ok(out);
                 }
@@ -856,19 +861,22 @@ fn dispatch_inner(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineErr
                 && !crate::godbeast_interactions::lever_pending(r, r.player.x + dx, r.player.y + dy)
                 && ai::is_hasted_in(r, &r.player)
                 && condition(&r.player, "paralyzed") == 0.0
-                && move_player_command(r, *dx, *dy, true)?.0
             {
-                let cap = crate::inventory::carrying_capacity(r)?;
-                crate::inventory::collect_underfoot(r, cap)?;
-                advance_haste(r)?;
-                r.phase = Field::Value("normal".into());
-                let mut out = finish_action(r, false)?;
-                if crate::temporal::retains_revert_history(r) {
-                    let mut snapshot = crate::temporal::Snapshot::capture(&phase_before);
-                    snapshot.cursor = phase_cursor;
-                    out.pending_snapshot = Some(snapshot);
+                let (took, trace) = move_player_command(r, *dx, *dy, true)?;
+                if took {
+                    let cap = crate::inventory::carrying_capacity(r)?;
+                    crate::inventory::collect_underfoot(r, cap)?;
+                    advance_haste(r)?;
+                    r.phase = Field::Value("normal".into());
+                    let mut out = finish_action(r, false)?;
+                    out.terrain_delayed_move = trace.terrain_delayed;
+                    if crate::temporal::retains_revert_history(r) {
+                        let mut snapshot = crate::temporal::Snapshot::capture(&phase_before);
+                        snapshot.cursor = phase_cursor;
+                        out.pending_snapshot = Some(snapshot);
+                    }
+                    return Ok(out);
                 }
-                return Ok(out);
             }
         }
         advance_haste(r)?;
@@ -879,6 +887,7 @@ fn dispatch_inner(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineErr
     crate::events::begin_player_action(r);
     let mut player_move_was_attack=false;
     let mut player_moved=false;
+    let mut terrain_delayed_move=false;
     let took = crate::dreamwalking::with_actor(r,r.player.id,|r| -> Result<bool,EngineError> {Ok(match c {
         Command::Interact { x, y } => {
             if crate::portals::point_chebyshev(r,&r.player,*x,*y) <= 1.0 {
@@ -891,9 +900,10 @@ fn dispatch_inner(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineErr
         }
         Command::Move { dx, dy } => {
             if dx.abs() <= 1.0 && dy.abs() <= 1.0 && (*dx != 0.0 || *dy != 0.0) {
-                let (took,moved,attacked)=move_player_command(r,*dx,*dy,false)?;
-                player_moved=moved;
-                player_move_was_attack=attacked;
+                let (took, trace)=move_player_command(r,*dx,*dy,false)?;
+                player_moved=trace.voluntary_move;
+                player_move_was_attack=trace.attacked;
+                terrain_delayed_move=trace.terrain_delayed;
                 took
             } else {false}
         }
@@ -964,6 +974,7 @@ fn dispatch_inner(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineErr
             crate::inventory::collect_underfoot(r,cap)?;
             let mut out=finish_action(r,false)?;
             out.used_item=used_item;
+            out.terrain_delayed_move=terrain_delayed_move;
             return Ok(out);
         }
     }
@@ -990,6 +1001,7 @@ fn dispatch_inner(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineErr
             crate::animation_player::local(r,&r.player,"P08","speed",crate::events::Stage::Travel);
             r.phase = Field::Value("normal".into());
             let mut out = finish_action(r, false)?;
+            out.terrain_delayed_move = terrain_delayed_move;
             if crate::temporal::retains_revert_history(r) {
                 let mut snapshot = crate::temporal::Snapshot::capture(&phase_before);
                 snapshot.cursor = phase_cursor;
@@ -1042,6 +1054,7 @@ fn dispatch_inner(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineErr
     }
     let mut out=finish(r,took)?;
     out.used_item=used_item;
+    out.terrain_delayed_move=terrain_delayed_move;
     Ok(out)
 }
 fn finish(r: &mut Run, took: bool) -> Result<DispatchOutcome, EngineError> {
@@ -1095,6 +1108,7 @@ fn finish_inner(r: &mut Run, took: bool, completed_action: bool) -> Result<Dispa
         pending_snapshot: None,
         took_turn: took,
         used_item: false,
+        terrain_delayed_move: false,
         changed: true,
     })
 }
@@ -1166,9 +1180,12 @@ fn stomp(r: &mut Run, announce: bool) {
     }
 }
 pub fn move_actor(r:&mut Run,id:f64,dx:f64,dy:f64,movement_only:bool)->Result<bool,EngineError> {
+    move_actor_observed(r,id,dx,dy,movement_only,None)
+}
+fn move_actor_observed(r:&mut Run,id:f64,dx:f64,dy:f64,movement_only:bool,trace:Option<&mut CommandMoveTrace>)->Result<bool,EngineError> {
     let _chronicle=crate::ally_chronicle::action(r,id,false);
     let before=actor(r,id).map(|a|(a.x,a.y,condition(a,"forcedMove")));
-    let result=crate::dreamwalking::with_actor(r,id,|r|move_actor_inner(r,id,dx,dy,movement_only,None));
+    let result=crate::dreamwalking::with_actor(r,id,|r|move_actor_inner(r,id,dx,dy,movement_only,trace));
     if r.simulation_revision.value_or(29.)>=52. && before.is_some_and(|(x,y,forced)|forced==0.
         && actor(r,id).is_some_and(|a|a.x!=x || a.y!=y)) {crate::revision52_speed::record_move(id);}
     result
@@ -1209,7 +1226,7 @@ fn move_actor_inner(
                 .filter(|d| {
                     let (x, y) = (a.x + d.x as f64, a.y + d.y as f64);
                     actor_passable(r, &a, x, y)
-                        && crate::ichor::movement_allowed(r, &a, x, y)
+                        && crate::ichor::voluntary_movement_allowed(r, &a, x, y)
                         && !bulwark_blocks(r, &a, x, y)
                         && movement::diagonal_step_allowed(
                             &f.tiles,
@@ -1267,9 +1284,10 @@ fn move_actor_step(
         return Ok(false);
     }
     let (mut x,mut y)=options[0];
-    let voluntary_chasm = trace.is_some() && condition(&a,"forcedMove")==0.0
+    let records_move = trace.as_ref().is_some_and(|t| !t.delay_only);
+    let voluntary_chasm = records_move && condition(&a,"forcedMove")==0.0
         && options.len()==1 && (x,y)==(entry_x,entry_y);
-    let ordinary_edge=if trace.is_some()&&options.len()==1&&(x,y)==(entry_x,entry_y){ordinary_timeweave_edge(r,&a,x,y)}else{None};
+    let ordinary_edge=if records_move&&options.len()==1&&(x,y)==(entry_x,entry_y){ordinary_timeweave_edge(r,&a,x,y)}else{None};
     // Probe refuses transitions before their side effects; normal movement unchanged.
     if trace.as_ref().is_some_and(|t|t.probe_only)&&ordinary_edge.is_none(){return Ok(false);}
 
@@ -1277,7 +1295,7 @@ fn move_actor_step(
     // not discarded from the lottery, and failed movement cannot reroll it.
     if options.len()>1 && options.iter().any(|&(ox,oy)| {
         !in_bounds(r,ox,oy) || !actor_passable(r,&a,ox,oy)
-            || bulwark_blocks(r,&a,ox,oy) || !crate::ichor::movement_allowed(r,&a,ox,oy)
+            || bulwark_blocks(r,&a,ox,oy) || !crate::ichor::voluntary_movement_allowed(r,&a,ox,oy)
             || r.floor().is_some_and(|f| {
                 let at=oy as usize*f.width()+ox as usize;
                 (id!=r.player.id&&f.tiles[at]=="chasm"&&!flying_in(r,&a))
@@ -1329,7 +1347,7 @@ fn move_actor_step(
         && crate::revision50_terrain::attack_wall(r,&a,x,y)? {return Ok(true);}
     if !actor_passable(r, &a, entry_x, entry_y) || !actor_passable(r, &a, x, y)
         || bulwark_blocks(r, &a, x, y)
-        || !crate::ichor::movement_allowed(r, &a, x, y)
+        || !crate::ichor::voluntary_movement_allowed(r, &a, x, y)
     {
         return Ok(false);
     }
@@ -1368,7 +1386,7 @@ fn move_actor_step(
                 }
                 return Ok(true);
             }
-            if !can_traverse(r, other, a.x, a.y) {
+            if !can_traverse_with_habitat(r, other, a.x, a.y, crate::ichor::movement_allowed) {
                 return Ok(false);
             }
         } else {
@@ -1411,7 +1429,13 @@ fn move_actor_step(
             return Ok(true);
         }
     }
-    if movement_held(r, id) || crate::revision50_grappler::locked(r,&a) {
+    if let Some(hold) = movement_hold(r, id) {
+        if let Some(trace) = trace.as_deref_mut() {
+            trace.terrain_delayed = hold == MovementHold::StickyTerrain;
+        }
+        return Ok(true);
+    }
+    if crate::revision50_grappler::locked(r,&a) {
         return Ok(true);
     }
     if condition(&a, "forcedMove") == 0.0
@@ -1419,7 +1443,10 @@ fn move_actor_step(
     {
         return Ok(true);
     }
-    if (dx != 0. || dy != 0.) && crate::terrain_runtime::slip(r, id) { return Ok(true); }
+    if (dx != 0. || dy != 0.) && crate::terrain_runtime::slip(r, id) {
+        if let Some(trace) = trace.as_deref_mut() { trace.terrain_delayed = true; }
+        return Ok(true);
+    }
     if options.len()>1 {(x,y)=crate::portals::commit_step(r,&a,entry_x,entry_y);}
     let f = r.floor().unwrap();
     let cell = y as usize * f.width() + x as usize;
@@ -1607,7 +1634,7 @@ fn path_step_cached(r: &mut Run, id: f64, target: Point, cache: &mut PathCache) 
             !crate::revision50_terrain::clay_blocks_run(r,&a,(i%f.width())as f64,(i/f.width())as f64)
                 && !crate::revision50_control_amulets::obstruction_blocks(r,&a,(i%f.width())as f64,(i/f.width())as f64)
                 && !crate::revision51_stairs::blocked_cell(r,&a,f,i)
-                && crate::ichor::habitat_path_allowed(f, &a, i)
+                && crate::ichor::voluntary_habitat_path_allowed(r, f, &a, i)
                 && (phase || !f.grates.as_ref().is_some_and(|g| g.contains(&(i as f64))))
                 && !bulwark_blocks(r, &a, (i % f.width()) as f64, (i / f.width()) as f64)
         })
@@ -4128,10 +4155,16 @@ pub fn settle_equipment_death(r: &mut Run) -> Result<(), EngineError> {
     Ok(())
 }
 pub fn can_traverse(r: &Run, a: &Actor, x: f64, y: f64) -> bool {
-    if r.simulation_revision.value_or(29.)>=36. && crate::portals::step_options(r,a,x,y).iter().any(|&(ox,oy)|!actor_passable(r,a,ox,oy)||bulwark_blocks(r,a,ox,oy)||!crate::ichor::movement_allowed(r,a,ox,oy)||r.floor().is_some_and(|f|f.tiles[oy as usize*f.width()+ox as usize]=="chasm"&&!flying_in(r,a))){return false}
+    can_traverse_with_habitat(r, a, x, y, crate::ichor::voluntary_movement_allowed)
+}
+
+fn can_traverse_with_habitat(r: &Run, a: &Actor, x: f64, y: f64,
+    habitat: fn(&Run, &Actor, f64, f64) -> bool) -> bool {
+
+    if r.simulation_revision.value_or(29.)>=36. && crate::portals::step_options(r,a,x,y).iter().any(|&(ox,oy)|!actor_passable(r,a,ox,oy)||bulwark_blocks(r,a,ox,oy)||!habitat(r,a,ox,oy)||r.floor().is_some_and(|f|f.tiles[oy as usize*f.width()+ox as usize]=="chasm"&&!flying_in(r,a))){return false}
     if !actor_passable(r, a, x, y)
         || bulwark_blocks(r, a, x, y)
-        || !crate::ichor::movement_allowed(r, a, x, y)
+        || !habitat(r, a, x, y)
     {
         return false;
     }
@@ -4343,14 +4376,24 @@ fn slow_rest(r: &Run, a: &Actor) -> bool {
     r.tick % 2.0 == 0.0 && ai::effective_slow(r,a)
 }
 
+#[derive(PartialEq, Eq)]
+enum MovementHold {
+    StickyTerrain,
+    Restrained,
+}
+
 pub fn movement_held(r: &mut Run, id: f64) -> bool {
+    movement_hold(r, id).is_some()
+}
+
+fn movement_hold(r: &mut Run, id: f64) -> Option<MovementHold> {
     let a = actor(r, id).unwrap().clone();
     if condition(&a, "forcedMove") != 0.0 {
-        return false;
+        return None;
     }
-    if crate::man_eating_plant::is(&a) || crate::revision50_control_amulets::rooted(r,&a) {return true;}
+    if crate::man_eating_plant::is(&a) || crate::revision50_control_amulets::rooted(r,&a) {return Some(MovementHold::Restrained);}
     if crate::monster_grab::movement_held(r, id) {
-        return true;
+        return Some(MovementHold::Restrained);
     }
     let f = r.floor().unwrap();
     let i = a.y as usize * f.width() + a.x as usize;
@@ -4387,7 +4430,7 @@ pub fn movement_held(r: &mut Run, id: f64) -> bool {
             r.floor_mut().unwrap().dirty = true;
         }
         actor_mut_trusted(r, id).unwrap().conditions.shift_remove("stuck");
-        return false;
+        return None;
     }
     actor_mut_trusted(r, id)
         .unwrap()
@@ -4414,7 +4457,7 @@ pub fn movement_held(r: &mut Run, id: f64) -> bool {
             "player",
         );
     }
-    true
+    Some(MovementHold::StickyTerrain)
 }
 
 pub fn monster_floor_entered(r: &mut Run) {
@@ -4451,7 +4494,7 @@ fn straight_charge_edge(r:&Run,a:&Actor,x:f64,y:f64)->bool {
     let Some(i)=crate::portals::cell(f,x,y) else{return false};
     if (x,y)==(a.x,a.y) || (a.x-x).abs().max((a.y-y).abs())!=1.
         || !actor_passable(r,a,x,y) || bulwark_blocks(r,a,x,y)
-        || !crate::ichor::movement_allowed(r,a,x,y)
+        || !crate::ichor::voluntary_movement_allowed(r,a,x,y)
         || crate::portals::step_options(r,a,x,y).as_slice()!=[(x,y)]
         || !movement::diagonal_step_allowed(&f.tiles,f.width(),point(a),
             Point{x:x as i32,y:y as i32},a.active.iter().any(|s|s=="etill-phase-through")) {return false}
@@ -4489,7 +4532,7 @@ fn choose_commitment(r: &mut Run, id: f64) -> Result<(), EngineError> {
             .map(|i| {
                 !f.grates.as_ref().is_some_and(|g| g.contains(&(i as f64)))
                     && !crate::revision51_stairs::blocked_cell(r,&a,f,i)
-                && crate::ichor::habitat_path_allowed(f, &a, i)
+                && crate::ichor::voluntary_habitat_path_allowed(r, f, &a, i)
                     && !bulwark_blocks(r, &a, (i % f.width()) as f64, (i / f.width()) as f64)
             })
             .collect();
@@ -5144,6 +5187,8 @@ struct CommandMoveTrace {
     edge:Option<(crate::timeweave::Cell,crate::timeweave::Cell)>,
     voluntary_move:bool,
     attacked:bool,
+    terrain_delayed:bool,
+    delay_only:bool,
     probe_only:bool,
 }
 /// O(player ability count), revision/passive admission; no clocks or RNG.
@@ -5208,8 +5253,12 @@ fn player_move_attempt(r:&mut Run,dx:f64,dy:f64,movement_only:bool,probe_only:bo
 }
 /// Normal movement transitive cost plus expected O(1+k) entry-prefix removal,
 /// or O(L) middle/source replacement; shared trail first-write detaches O(H+L).
-fn move_player_command(r:&mut Run,dx:f64,dy:f64,movement_only:bool)->Result<(bool,bool,bool),EngineError>{
-    if r.simulation_revision.value_or(29.)<43. && !timeweave_enabled(r){return move_actor(r,r.player.id,dx,dy,movement_only).map(|took|(took,false,false));}
+fn move_player_command(r:&mut Run,dx:f64,dy:f64,movement_only:bool)->Result<(bool,CommandMoveTrace),EngineError>{
+    if r.simulation_revision.value_or(29.)<43. && !timeweave_enabled(r) {
+        let mut trace = CommandMoveTrace { delay_only: true, ..Default::default() };
+        let took = move_actor_observed(r,r.player.id,dx,dy,movement_only,Some(&mut trace))?;
+        return Ok((took, CommandMoveTrace { terrain_delayed: trace.terrain_delayed, ..Default::default() }));
+    }
     let (took,trace)=player_move_attempt(r,dx,dy,movement_only,false)?;
     let edge=trace.edge.filter(|(_,to)|!trace.attacked&&timeweave_player_cell(r)==Some(*to));
     if let Some((from,to))=edge.filter(|_|timeweave_enabled(r)) {
@@ -5226,7 +5275,7 @@ fn move_player_command(r:&mut Run,dx:f64,dy:f64,movement_only:bool)->Result<(boo
             trail.append(crate::timeweave::Segment{cell:from,from,to});
         }
     }
-    Ok((took,trace.voluntary_move,trace.attacked))
+    Ok((took,trace))
 }
 /// R52 arrival rule: a correct reverse entry consumes only that segment;
 /// a wrong-angle entry consumes it and every older segment. Expected O(1+k)

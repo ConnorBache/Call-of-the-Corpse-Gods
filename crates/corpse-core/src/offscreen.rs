@@ -1040,7 +1040,7 @@ fn precise_actor_phase(head: &mut Run, pending: &mut Vec<Transfer>) -> Result<()
                     !crate::revision50_terrain::clay_blocks_run(head,&a,(i%width)as f64,(i/width)as f64)
                         && !crate::revision50_control_amulets::obstruction_blocks(head,&a,(i%width)as f64,(i/width)as f64)
                         && !crate::revision51_stairs::blocked_cell(head,&a,f,i)
-                        && crate::ichor::habitat_path_allowed(f, &a, i)
+                        && crate::ichor::voluntary_habitat_path_allowed(head, f, &a, i)
                         && (phase || !f.grates.as_ref().is_some_and(|v| v.contains(&(i as f64))))
                         && !crate::engine::bulwark_blocks(
                             head,
@@ -1121,7 +1121,7 @@ fn precise_actor_phase(head: &mut Run, pending: &mut Vec<Transfer>) -> Result<()
                     let y = a.y + d.y as f64;
                     let to = y as usize * width + x as usize;
                     if !occupied.contains(&to)
-                        && crate::ichor::movement_allowed(head, &a, x, y)
+                        && crate::ichor::voluntary_movement_allowed(head, &a, x, y)
                         && crate::travel::can_traverse(head, &a, x, y)
                     {
                         if !crate::engine::movement_held(head, id) {

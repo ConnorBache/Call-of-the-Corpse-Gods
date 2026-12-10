@@ -370,6 +370,9 @@ pub(crate) fn install_classified(r: &mut Run, f: &mut Floor, payload: &Value) ->
     }
     install_godbeast(r,f,&mut actors,&mut ground,&mut blocked)?;
     install_nest(r,f,&rooms,&partitions,&mut actors,&mut ground,&blocked)?;
+    if r.rooms_first_shifting_pits_birth.value_or(false) {
+        reconcile_landmark_doors(f);
+    }
     let seed = r.seed.clone();
     crate::phantasmii_generation::populate_revision(&seed,f,&mut actors,&mut ground,&mut r.next_id,revision)?;
     if crate::phantasmii_blessing_rules::current(r) {
@@ -398,6 +401,26 @@ pub(crate) fn install_classified(r: &mut Run, f: &mut Floor, payload: &Value) ->
     r.actors.insert(depth.clone(), Arc::new(actors));
     r.ground.insert(depth, Arc::new(ground));
     Ok(())
+}
+
+/// Landmark placement is the final topology writer in the native population
+/// pipeline. A Borge body, Epidite or Verdania can overwrite a planned dry
+/// approach; discard those doors without adding, moving or painting anything.
+fn reconcile_landmark_doors(f:&mut Floor){
+    let (w,h)=(f.width(),f.height());
+    let tiles=&f.tiles;
+    let valid=|at:usize|{
+        if w<3 || h<3 || at>=tiles.len() || at%w==0 || at%w+1==w || at/w==0 || at/w+1>=h{return false;}
+        let dry=|p:usize|matches!(tiles[p].as_str(),"floor"|"grass");
+        let wall=|p:usize|tiles[p]=="wall";
+        dry(at) && (
+            (dry(at-1)&&dry(at+1)&&wall(at-w)&&wall(at+w))
+            ||(dry(at-w)&&dry(at+w)&&wall(at-1)&&wall(at+1))
+        )
+    };
+    if let Some(doors)=f.doors.as_mut(){
+        doors.retain(|key,_|key.parse().ok().is_some_and(valid));
+    }
 }
 
 /// Provisions not replaced by the new loot deck. The same sidecar lottery puts
@@ -576,6 +599,50 @@ mod tests {
     use super::*;
     use serde_json::json;
     use crate::Field;
+
+    #[test]
+    fn final_door_reconciliation_culls_only_landmark_broken_geometry(){
+        const W:usize=9;
+        let mut f=Floor{width:(W as f64).into(),height:(W as f64).into(),tiles:vec!["wall".into();W*W],
+            ..Default::default()};
+        let ruined=2*W+4;
+        let surviving=6*W+4;
+        let mut doors=indexmap::IndexMap::new();
+        for at in [ruined,surviving]{
+            for p in [at-1,at,at+1]{f.tiles[p]="floor".into();}
+            doors.insert(at.to_string(),crate::FloorDoorsEntry::default());
+        }
+        f.doors=doors.into();
+        reconcile_landmark_doors(&mut f);
+        assert_eq!(f.doors.as_ref().unwrap().len(),2);
+        for obstacle in ["wall","tree"]{
+            let mut edited=f.clone();
+            edited.tiles[ruined-1]=obstacle.into();
+            let tiles=edited.tiles.clone();
+            reconcile_landmark_doors(&mut edited);
+            let doors=edited.doors.as_ref().unwrap();
+            assert_eq!(doors.len(),1);
+            assert!(doors.contains_key(&surviving.to_string()));
+            assert_eq!(edited.tiles,tiles);
+        }
+    }
+
+    #[test]
+    fn final_door_native_run_outputs_survive_landmark_installation()->Result<(),String>{
+        let mut r=crate::startup::create_avatar_run_rooms_first_native("terrain-census-r52-0077")?;
+        crate::rooms_first::ensure_floors(&mut r,5)?;
+        let mut seen=0;
+        for f in &r.floors{
+            let Some(doors)=f.doors.as_ref()else{continue;};
+            seen+=doors.len();
+            let mut checked=f.as_ref().clone();
+            reconcile_landmark_doors(&mut checked);
+            assert_eq!(checked.doors.as_ref(),Some(doors));
+        }
+        assert!(seen>0);
+        assert_eq!(r.floors[4].godbeast_event.as_ref().map(|e|e.kind.as_str()),Some("Borge"));
+        Ok(())
+    }
 
     fn run() -> Run {
         Run { seed:"rooms-receipts-test".into(), next_id:100., simulation_revision:52.0.into(),

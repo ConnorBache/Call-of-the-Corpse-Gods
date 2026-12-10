@@ -105,7 +105,7 @@ fn adjacent_source(f: &Floor, at: usize) -> Option<(usize,f64)> {
 fn safe_cell(r: &Run, a: &Actor, i: usize) -> bool {
     let f=r.floor().unwrap(); let p=point(f,i);
     engine::actor_passable(r,a,p.x as f64,p.y as f64)
-        && crate::ichor::habitat_path_allowed(f,a,i)
+        && crate::ichor::voluntary_habitat_path_allowed(r, f, a, i)
         && !engine::bulwark_blocks(r,a,p.x as f64,p.y as f64)
         && (f.tiles[i] != "chasm" || crate::environment::is_flying_in(r,a))
         && !crate::environment::creature_hazard_at(r,a,i)
