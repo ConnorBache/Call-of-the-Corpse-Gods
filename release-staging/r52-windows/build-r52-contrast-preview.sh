@@ -3,8 +3,8 @@ set -euo pipefail
 publisher=$(cd "$(dirname "$0")" && pwd)
 
 mode=${1:?build or publish}
-commit=1acadb49d5f186c4ab9c83f720316066b39510e2
-tree=40c85e8cd6b2d777c1a435d158d448c269c7aaa5
+commit=94d205d2fd01791bc23d4266bd19016e5d4988c6
+tree=191634803b0c5a1bd2f627a34e8ad82356d726cf
 tag=r52-contrast-preview
 asset=Call-of-the-Corpse-Gods-R52-Contrast-Preview-Windows-x64.zip
 sdk="${RUNNER_TEMP:?}/corpse-r52-sdk"
