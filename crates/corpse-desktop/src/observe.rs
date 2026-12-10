@@ -1417,21 +1417,26 @@ mod tests {
         (run, observation)
     }
     #[test]
-    fn ichor_surface_dimming_preserves_hue_and_leaves_other_materials_unchanged() {
+    fn ichor_surface_is_dark_gold_and_preserves_custom_colors() {
         let p=crate::appearance_profile::Profile::defaults();
-        for key in ["feature:ichor", "feature:fire", "feature:slime", "feature:mud", "feature:razorleaves"] {
-            let (raw_fg,raw_bg)=crate::appearance_material::feature_colors(p,key,3,4,17,None);
-            let (fg,bg)=crate::world_features::feature_surface(p,key,3,4,17);
-            if key=="feature:ichor" {
-                for (raw,dim) in [(raw_fg,fg),(raw_bg,bg)] {
-                    for (raw,dim) in raw.into_iter().zip(dim) {
-                        let ratio=crate::color::to_linear(dim as f64)/crate::color::to_linear(raw as f64);
-                        assert!((0.80..=0.84).contains(&ratio),"{ratio}");
-                    }
-                }
-            } else {
-                assert_eq!((fg,bg),(raw_fg,raw_bg),"{key}");
-            }
+        let (old_fg,old_bg)=crate::appearance_material::feature_colors(p,"feature:ichor",3,4,17,None);
+        let luma=|c:Rgb| c.into_iter().zip([0.2126,0.7152,0.0722])
+            .map(|(v,k)|k*crate::color::to_linear(v as f64)).sum::<f64>();
+        let (fg,bg)=crate::world_features::feature_surface(p,"feature:ichor",3,4,17);
+        for c in [fg,bg] { assert!(c[0]>c[1] && c[1]>c[2]*2,"{c:?}"); }
+        assert!(luma(fg)<0.65*luma(old_fg) && luma(bg)<0.4*luma(old_bg));
+        let chosen=p.set("terrain.feature:ichor.color",serde_json::json!("#6931d2")).unwrap();
+        let (raw_fg,raw_bg)=crate::appearance_material::feature_colors(&chosen,"feature:ichor",3,4,17,None);
+        let linear_dim=|c:Rgb| c.map(|v|crate::color::from_linear(0.82*crate::color::to_linear(v as f64)).round() as u8);
+        assert_eq!(crate::world_features::feature_surface(&chosen,"feature:ichor",3,4,17),
+            (linear_dim(raw_fg),linear_dim(raw_bg)));
+        let chosen=chosen.set("terrain.feature:ichor.background",serde_json::json!("#184769")).unwrap();
+        let (raw_fg,raw_bg)=crate::appearance_material::feature_colors(&chosen,"feature:ichor",3,4,17,None);
+        assert_eq!(crate::world_features::feature_surface(&chosen,"feature:ichor",3,4,17),
+            (linear_dim(raw_fg),linear_dim(raw_bg)));
+        for key in ["feature:fire", "feature:slime", "feature:mud", "feature:razorleaves"] {
+            assert_eq!(crate::world_features::feature_surface(p,key,3,4,17),
+                crate::appearance_material::feature_colors(p,key,3,4,17,None),"{key}");
         }
     }
 
@@ -1451,7 +1456,10 @@ mod tests {
         assert_eq!(river.label,"water"); assert_eq!(river.glyph,"~");
         assert!(river.bg[0] > river.bg[1] && river.bg[0] > river.bg[2],"{:?}",river.bg);
         assert!(river.fg[0] > river.fg[1] && river.fg[0] > river.fg[2],"{:?}",river.fg);
-        assert!(ichor.bg[1] > ichor.bg[0] && ichor.fg[1] > ichor.fg[0],"{:?} {:?}",ichor.bg,ichor.fg);
+        for c in [ichor.bg,ichor.fg] {
+            assert!(c[0] > c[1] && c[1] > c[2],"{c:?}");
+        }
+        assert!(ichor.bg[1] > river.bg[1],"gold remains distinct from red water: {ichor:?}");
         // Floor blood background equality is checked against the same dry cell
         // in blood_dot_sequence_tests, not a differently textured neighbor.
         assert_eq!(before,serde_json::to_string(&run).unwrap());
@@ -1505,7 +1513,7 @@ mod tests {
                 view.provenance="Visual QA: actual generated floor with All-Seeing reveal for palette inspection.".into();
             }
             if label=="flesh-materials" {
-                view.provenance="Visual QA: detached synthetic material sheet; crimson WATER, green-gold Ichor, cosmetic blood stains.".into();
+                view.provenance="Visual QA: detached synthetic material sheet; crimson WATER, dark-gold Ichor, cosmetic blood stains.".into();
                 view.cells=terrain_frame(&observation,profile,17,0.).0;
                 view.terrain_count=view.cells.len();
                 view.terrain_snapshot=Some(std::sync::Arc::new(observation.clone()));

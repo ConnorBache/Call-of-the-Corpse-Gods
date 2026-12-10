@@ -77,12 +77,22 @@ pub fn object(
         response: None,
     }
 }
-/// Mud, slime, fire, etc. use their authored colors unchanged. Liquid ichor
-/// reflects 82% of its previous linear-light intensity without shifting hue.
+/// The native default is dark, warm gold. Retain explicitly chosen profile
+/// colors and their existing color-to-background inheritance. The canonical
+/// profile defaults remain frozen for import and appearance parity.
 pub fn feature_surface(p: &Profile, key: &str, x: usize, y: usize, seed: u32) -> (Rgb, Rgb) {
-    let (fg, bg) = crate::appearance_material::feature_colors(p, key, x, y, seed, None);
-    if key != "feature:ichor" { return (fg,bg); }
-    // The material color is independent of actual light sources and sight.
+    use crate::appearance_profile::MaterialParent;
+    if key != "feature:ichor" {
+        return crate::appearance_material::feature_colors(p, key, x, y, seed, None);
+    }
+    let palette = p.resolved_material(key, MaterialParent::None).map(|m| {
+        let fg = if m.color_default { [204,148,45] } else { m.raw_color.unwrap_or([255;3]) };
+        let bg = if !m.background_default { m.raw_background.unwrap_or([0;3]) }
+            else if m.color_default { [145,93,26] } else { fg };
+        (fg,bg)
+    });
+    let (fg,bg) = crate::appearance_material::feature_colors(p, key, x, y, seed, palette);
+    // Surface paint only: leave the actual light sources and sight unchanged.
     static DIM: std::sync::LazyLock<[u8; 256]> = std::sync::LazyLock::new(|| {
         std::array::from_fn(|i| crate::color::from_linear(0.82 * crate::color::to_linear(i as f64)).round() as u8)
     });
