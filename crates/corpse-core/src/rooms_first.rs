@@ -99,7 +99,7 @@ struct Plan {
 
 fn planner(r: &Run, depth: u32, history: Option<&History>) -> Result<Value, String> {
     if r.rooms_first_native_birth.value_or(false) {
-        return native::generate_with_population_check_and_shifting(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false), r.rooms_first_waterfall_slots_birth.value_or(false), r.rooms_first_plant_groves_birth.value_or(false), r.rooms_first_blizzard_birth.value_or(false),r.rooms_first_shifting_pits_birth.value_or(false),|_|Ok(true));
+        return native::generate_with_population_check_and_puddles(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false), r.rooms_first_waterfall_slots_birth.value_or(false), r.rooms_first_plant_groves_birth.value_or(false), r.rooms_first_blizzard_birth.value_or(false),r.rooms_first_shifting_pits_birth.value_or(false),r.rooms_first_puddles_birth.value_or(false),|_|Ok(true));
     }
 
     let location = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -376,10 +376,10 @@ fn floor_from_payload(r:&Run,depth:u32,payload:&Value)->Result<Floor,String>{
 /// transactional, so a rejected layout cannot spend actor/item IDs.
 fn populate_borge(draft:&Run,depth:u32)->Result<(Run,Floor),String>{
     let mut accepted=None;
-    native::generate_with_population_check_and_shifting(&draft.seed,depth,
+    native::generate_with_population_check_and_puddles(&draft.seed,depth,
         draft.floors.last().and_then(|f|f.rooms_first_history.as_ref()),&crate::rooms_population::extras(draft,depth),
         crate::finale::landing_and_teeth_current(draft),draft.rooms_first_everdark_birth.value_or(false),
-        true,draft.rooms_first_plant_groves_birth.value_or(false),draft.rooms_first_blizzard_birth.value_or(false),draft.rooms_first_shifting_pits_birth.value_or(false),|payload|{
+        true,draft.rooms_first_plant_groves_birth.value_or(false),draft.rooms_first_blizzard_birth.value_or(false),draft.rooms_first_shifting_pits_birth.value_or(false),draft.rooms_first_puddles_birth.value_or(false),|payload|{
             let mut floor=floor_from_payload(draft,depth,payload)?;
             let mut trial=draft.clone();
             match crate::rooms_population::install_classified(&mut trial,&mut floor,payload) {
@@ -547,3 +547,32 @@ pub(crate) fn source_active(f: &Floor, source: &FloorLightSourcesEntry) -> bool 
 /// Saved waterfall overlay bits; the low nibble contains the four cardinal edges.
 pub const WATERFALL_SOURCE:u8=64;
 pub const WATERFALL_DROP:u8=128;
+
+#[test]
+fn puddle_eel_reaches_the_native_run_as_a_submerged_actor() {
+    use crate::Field;
+    for seed in ["puddle-campaign-07","puddle-campaign-31","puddle-campaign-46"] {
+        let Ok(mut r)=crate::startup::create_avatar_run_rooms_first_native(seed) else {continue};
+        if ensure_floors(&mut r,2).is_err(){continue;}
+        for depth in 3..=12 {
+            let Ok(payload)=planner(&r,depth,r.floors.last().and_then(|f|f.rooms_first_history.as_ref())) else {break};
+            let eel=payload["mobs"].as_array().unwrap().iter().find(|a|a["species"]=="eel" && a["scripted"]==true);
+            if let Some(eel)=eel {
+                let [x,y]=serde_json::from_value::<[usize;2]>(eel["at"].clone()).unwrap();
+                ensure_floors(&mut r,depth).unwrap();
+                let f=r.floors.last().unwrap();
+                let at=y*f.width()+x;
+                assert_eq!(f.tiles[at],"shallow-water");
+                assert_eq!(r.actors_at(depth as f64).iter().filter(|a|a.x==x as f64&&a.y==y as f64).count(),1);
+                let eel=r.actors_at(depth as f64).iter().find(|a|a.x==x as f64&&a.y==y as f64).unwrap();
+                assert_eq!(eel.glyph,"e");
+                assert_eq!(crate::engine::condition(eel,"underwater"),1.);
+                assert!(crate::travel::habitat_valid(f,eel,eel.x,eel.y));
+                assert_eq!(crate::replay::ReplayRecord::from_run(&r).rooms_first_puddles_birth,Field::Value(true));
+                return;
+            }
+            if ensure_floors(&mut r,depth).is_err(){break;}
+        }
+    }
+    panic!("native campaign seeds did not yield a scripted puddle eel");
+}

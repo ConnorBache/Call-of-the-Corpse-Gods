@@ -43,13 +43,17 @@ pub(super) fn generate_with_population_check_and_blizzard(seed:&str,depth:u32,hi
     generate_with_population_check_and_shifting(seed,depth,history,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,false,accept)
 }
 pub(super) fn generate_with_population_check_and_shifting(seed:&str,depth:u32,history:Option<&History>,extras:&[Value],
-    teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,mut accept:impl FnMut(&Value)->Result<bool,String>)->Result<Value,String>{
+    teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,accept:impl FnMut(&Value)->Result<bool,String>)->Result<Value,String>{
+    generate_with_population_check_and_puddles(seed,depth,history,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,accept)
+}
+pub(super) fn generate_with_population_check_and_puddles(seed:&str,depth:u32,history:Option<&History>,extras:&[Value],
+    teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,mut accept:impl FnMut(&Value)->Result<bool,String>)->Result<Value,String>{
     let anchor=history.and_then(|h|h.next_up_anchor).map(|[x,y]|(x as i16,y as i16));
     let first=history.and_then(|h|h.sphinx_first_depth);
     let mut failures=Vec::new();
     for attempt in 0..16 {
         let terrain_seed=if attempt==0{seed.into()}else{format!("{seed}:horde-layout-retry:{attempt}")};
-        let Some(pre)=wire::prepare_with_shifting(seed,&terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits)else{
+        let Some(pre)=wire::prepare_with_puddles(seed,&terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles)else{
             failures.push("no compatible layout, objective or loot placement".to_owned());
             continue;
         };
