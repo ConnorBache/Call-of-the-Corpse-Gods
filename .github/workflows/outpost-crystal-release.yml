@@ -1,0 +1,34 @@
+name: Verify outpost heart cap and crystal pickup
+on:
+  push:
+    branches: [qa/r52-outpost-crystal-release-20261210]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    env:
+      RUST_MIN_STACK: "33554432"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 32a1003ba46ffad43ff2d8f1d42eeb5405b0f0aa
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: review
+          persist-credentials: false
+      - name: Verify exact reviewed tree
+        working-directory: source
+        run: |
+          git apply --index ../review/verification/outpost-crystal-release.patch
+          git diff --cached --check
+          test "$(git write-tree)" = "7bbebe5e8fa80548e55e760a685945a9e4262460"
+      - name: Test outpost hearts, pickup, and existing inventory
+        working-directory: source
+        run: |
+          cargo test --locked -p corpse-core --lib outpost
+          cargo test --locked -p corpse-core --lib combat_pack_rules::

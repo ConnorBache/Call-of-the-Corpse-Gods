@@ -1,0 +1,218 @@
+diff --git a/crates/corpse-core/src/inventory.rs b/crates/corpse-core/src/inventory.rs
+index 48f403c4e110d101564800b64ba01f36021fcc8b..e58b74aa27516bf13da277e7ee430e869ce5d6cc 100644
+--- a/crates/corpse-core/src/inventory.rs
++++ b/crates/corpse-core/src/inventory.rs
+@@ -195,6 +195,7 @@ pub fn collect_underfoot(r: &mut Run, capacity: f64) -> Result<usize, EngineErro
+         if r.simulation_revision.value_or(29.) >= 52. && e.item.kind == "heart" && taken > 0. {
+             collected_hearts.insert(e.item.id.to_bits());
+         }
++        if taken > 0. {crate::outpost::crystal_taken(r,&e.item,e.x,e.y);}
+         let name = crate::revision50_item_knowledge::display_name(r, &e.item);
+         if taken < available {
+             e.item.quantity = (available - taken).into();
+diff --git a/crates/corpse-core/src/outpost.rs b/crates/corpse-core/src/outpost.rs
+index 01afcd321604d9b3e32e6fc339f35da09d91abca..140bd019ba4b08cee50ecf5ad860c45113641e3f 100644
+--- a/crates/corpse-core/src/outpost.rs
++++ b/crates/corpse-core/src/outpost.rs
+@@ -7,6 +7,14 @@ pub const CRYSTAL:&str="energy crystal";
+ pub const DESCRIPTION:&str="Crushing this rare and valuable crystal restores 150 energy.";
+ pub(crate) const ROOM:&str="hemogoblinOutpostRoom";
+ pub(crate) const ENGAGED:&str="hemogoblinOutpostEngaged";
++pub(crate) const HEMOMANCER:&str="hemogoblin-bloodmancer";
++pub(crate) const HEART_LIMIT:usize=3;
++
++pub(crate) fn heartless(species:&str, remaining:&mut usize)->bool{
++    if species!=HEMOMANCER||*remaining==0{return true;}
++    *remaining-=1;
++    false
++}
+ 
+ pub(crate) fn crystal(id:f64)->Item {
+     Item{id,name:"Energy Crystal".into(),kind:"potion".into(),glyph:"♦".into(),
+@@ -19,6 +27,8 @@ pub struct GuardRoom {
+     cells:BTreeSet<usize>,
+     // Sorted doorway/entrance flank pairs; both are inside the room.
+     flanks:Vec<(usize,[usize;2])>,
++    #[serde(default, skip_serializing_if="Option::is_none")]
++    pub(crate) crystal_id:Option<f64>,
+ }
+ 
+ fn cell(f:&Floor,x:i32,y:i32)->Option<usize> {
+@@ -53,7 +63,27 @@ impl GuardRoom {
+             }
+         }
+         flanks.sort_unstable();flanks.dedup();
+-        Self{cells,flanks}
++        Self{cells,flanks,crystal_id:None}
++    }
++}
++
++/// Match the reward before stack merging can change its inventory identity.
++/// Older development saves used one unlinked crystal inside the same room.
++pub(crate) fn crystal_taken(r:&mut Run,item:&Item,x:f64,y:f64){
++    if item.kind!="potion" || !item.effect.as_ref().is_some_and(|e|e==CRYSTAL){return;}
++    let Some(f)=r.floor()else{return;};
++    let Some(rooms)=f.outpost_rooms.as_ref()else{return;};
++    let at=crate::portals::cell(f,x,y);
++    let room=rooms.iter().find(|(_,room)|room.crystal_id==Some(item.id))
++        .or_else(||rooms.iter().find(|(_,room)|room.crystal_id.is_none()
++            && at.is_some_and(|i|room.cells.contains(&i))))
++        .map(|(&room,_)|room);
++    if let Some(room)=room{
++        // The room record owns the behavior; removing it releases all linked
++        // guards at once, without changing their allegiance or heart status.
++        let f=r.floor_mut().unwrap();
++        f.outpost_rooms.as_mut().unwrap().remove(&room);
++        f.dirty=true;
+     }
+ }
+ 
+@@ -174,6 +204,15 @@ mod tests {
+         assert!(may_chase(&r,&a));
+     }
+ 
++    #[test]
++    fn outpost_hearts_belong_to_no_more_than_three_hemomancers() {
++        let mut remaining=HEART_LIMIT;
++        for _ in 0..40 {assert!(heartless("hemogoblin",&mut remaining));}
++        assert_eq!(remaining,3);
++        let can_drop=(0..12).filter(|_|!heartless(HEMOMANCER,&mut remaining)).count();
++        assert_eq!(can_drop,3);
++    }
++
+     #[test]
+     fn outpost_crystal_restores_150_and_uses_the_authored_name_and_copy() {
+         let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+diff --git a/crates/corpse-core/src/rooms_first.rs b/crates/corpse-core/src/rooms_first.rs
+index c8730bbd67a86c77a9a3df1259e4efd41a3399f6..fc619f0b6f14f53ac1e64fb80b32243cad62f35f 100644
+--- a/crates/corpse-core/src/rooms_first.rs
++++ b/crates/corpse-core/src/rooms_first.rs
+@@ -580,7 +580,7 @@ fn puddle_eel_reaches_the_native_run_as_a_submerged_actor() {
+ #[test]
+ fn outpost_reaches_native_run_with_exact_guards_and_unique_crystal() {
+     for i in 0..32 {
+-        let Ok(r)=crate::startup::create_avatar_run_rooms_first_native(&format!("outpost-start-{i}")) else {continue};
++        let Ok(mut r)=crate::startup::create_avatar_run_rooms_first_native(&format!("outpost-start-{i}")) else {continue};
+         let guards:Vec<_>=r.actors_at(r.depth).iter().filter(|a|crate::outpost::guards(&r,a)).collect();
+         if guards.is_empty(){continue;}
+         let mut counts=std::collections::BTreeMap::<i64,(usize,usize)>::new();
+@@ -588,15 +588,25 @@ fn outpost_reaches_native_run_with_exact_guards_and_unique_crystal() {
+             let site=crate::engine::condition(a,crate::outpost::ROOM) as i64;
+             let entry=counts.entry(site).or_default();
+             match a.creature_kind.as_ref().map(String::as_str) {
+-                Some("hemogoblin")=>entry.0+=1,
+-                Some("hemogoblin-bloodmancer")=>entry.1+=1,
++                Some("hemogoblin")=>{assert!(a.heartless.value_or(false));entry.0+=1;},
++                Some("hemogoblin-bloodmancer")=>{assert!(!a.heartless.value_or(false));entry.1+=1;},
+                 other=>panic!("Unexpected outpost guard {other:?}"),
+             }
+         }
+         assert!(counts.values().all(|&n|n==(4,1)));
+         let crystals=r.ground.get(&r.depth.to_string()).unwrap().iter().filter(|g|
+             g.item.effect.as_ref().is_some_and(|e|e==crate::outpost::CRYSTAL));
+-        assert_eq!(crystals.count(),counts.len());
++        let crystals=crystals.cloned().collect::<Vec<_>>();
++        assert_eq!(crystals.len(),counts.len());
++        let taken=&crystals[0];
++        let before=r.actors_at(r.depth).iter().filter(|a|crate::outpost::guards(&r,a)).count();
++        r.player.x=taken.x;
++        r.player.y=taken.y;
++        // Deliberately merge the pickup into an existing stack.
++        r.inventory.push(crate::outpost::crystal(999_001.));
++        assert!(crate::inventory::collect_underfoot(&mut r,20.).unwrap()>0);
++        assert_eq!(r.actors_at(r.depth).iter().filter(|a|crate::outpost::guards(&r,a)).count(),before-5);
++        assert!(r.inventory.iter().any(|i|i.id==999_001. && crate::inventory::quantity(i)==2.));
+         assert!(crate::replay::ReplayRecord::from_run(&r).rooms_first_outposts_birth.value_or(false));
+         return;
+     }
+diff --git a/crates/corpse-core/src/rooms_first/native/features.rs b/crates/corpse-core/src/rooms_first/native/features.rs
+index 89012c81c341a3ee94ab3f29f31d6cfeb742af6b..18b09a694a66c1e54ae534b5798aebbaa0ef302a 100644
+--- a/crates/corpse-core/src/rooms_first/native/features.rs
++++ b/crates/corpse-core/src/rooms_first/native/features.rs
+@@ -438,7 +438,7 @@ impl Features<'_>{
+                 let mut garrison=Vec::with_capacity(count);
+                 for i in 0..count{
+                     let j=rng.below(dry.len()); let at=dry.swap_remove(j);
+-                    garrison.push((at,if i<self.f.depth as usize {"hemogoblin-bloodmancer"}else{"hemogoblin"}));
++                    garrison.push((at,if i<self.f.depth as usize {crate::outpost::HEMOMANCER}else{"hemogoblin"}));
+                 }
+                 Some(Feature{garrison,..new(BTreeMap::new(),p)})
+             },
+diff --git a/crates/corpse-core/src/rooms_first/native/wire.rs b/crates/corpse-core/src/rooms_first/native/wire.rs
+index d6f373ec0de8df94f9973eccf8f62c295bb0a3db..601c20963cd3fee5b0bf335d5878d31fda578ad7 100644
+--- a/crates/corpse-core/src/rooms_first/native/wire.rs
++++ b/crates/corpse-core/src/rooms_first/native/wire.rs
+@@ -249,7 +249,7 @@ pub(super) fn express(pre:&Prepared,outer_attempt:usize,extras:&[Value],mut mobs
+         mobs.push(mob(o.kind,o.at,None,None,true,blessing(o.kind)));
+     }
+     let mut loot=pre.draws.iter().map(|draw|loot_item(draw,extras)).collect::<Option<Vec<_>>>()?;
+-    loot.extend(m.features.iter().filter(|f|f.kind==super::features::OUTPOST).map(|f|json!({"kind":"potion","id":crate::outpost::CRYSTAL,"at":f.anchor})));
++    loot.extend(m.features.iter().filter(|f|f.kind==super::features::OUTPOST).map(|f|json!({"kind":"potion","id":crate::outpost::CRYSTAL,"at":f.anchor,"guard_room":f.rooms[0]})));
+     if let Some(s)=&pre.sphinx{
+         mobs.push(mob("sphinx",s.door,None,None,true,blessing("sphinx")));
+         loot.push(json!({"kind":"ring","id":stat_id(s.ring_stat)?,"tier":s.ring_tier,"at":s.ring_at}));
+diff --git a/crates/corpse-core/src/rooms_population.rs b/crates/corpse-core/src/rooms_population.rs
+index c805b515b41a1a4933c1bcc9e2f92965d1145252..757e67f6ccf340db15ecc44d6075c73a84fb481f 100644
+--- a/crates/corpse-core/src/rooms_population.rs
++++ b/crates/corpse-core/src/rooms_population.rs
+@@ -75,6 +75,8 @@ struct Loot {
+     #[serde(default)]
+     tier: Option<u32>,
+     at: [usize; 2],
++    #[serde(default)]
++    guard_room: Option<usize>,
+ }
+ #[derive(Deserialize)]
+ struct Objective {
+@@ -294,6 +296,7 @@ pub(crate) fn install_classified(r: &mut Run, f: &mut Floor, payload: &Value) ->
+     let mut actor_kinds = Vec::with_capacity(actors.capacity());
+     let mut packs = BTreeMap::<usize,(Vec<f64>,Vec<String>)>::new();
+     let mut outpost_rooms = BTreeMap::new();
++    let mut outpost_hearts = BTreeMap::new();
+     for m in mobs {
+         let at = cell(f,m.at)?;
+         if !blocked.insert(at) || matches!(f.tiles[at].as_str(), "up"|"down"|"wall"|"tree"|"pit") {
+@@ -313,6 +316,10 @@ pub(crate) fn install_classified(r: &mut Run, f: &mut Floor, payload: &Value) ->
+             }
+             a.conditions.insert(crate::outpost::ROOM.into(), f.depth*10000.0+(room+1) as f64);
+             a.state="wandering".into();
++            let remaining=outpost_hearts.entry(room).or_insert(crate::outpost::HEART_LIMIT);
++            if crate::outpost::heartless(&m.species,remaining) {
++                a.heartless=true.into();
++            }
+         }
+         if let Some(reward) = species_blessings(&m.species) {
+             if reward != m.blessings { return Err(format!("Incorrect rooms-first heart payout for {}",m.species).into()); }
+@@ -334,16 +341,22 @@ pub(crate) fn install_classified(r: &mut Run, f: &mut Floor, payload: &Value) ->
+         actor_kinds.push(m.species);
+         actors.push(a);
+     }
+-    if !outpost_rooms.is_empty(){f.outpost_rooms=outpost_rooms.into();}
+     for p in loot {
+         let at = cell(f,p.at)?;
+         if !blocked.insert(at) || !matches!(f.tiles[at].as_str(),"floor"|"grass"|"shallow-water") {
+             return Err(format!("Illegal rooms-first loot position: {:?}",p.at).into());
+         }
+         let i = item(&p,assign_id(r),revision)?;
++        if let Some(room)=p.guard_room{
++            let site=outpost_rooms.get_mut(&room).ok_or("Crystal has no outpost")?;
++            if p.id!=crate::outpost::CRYSTAL || site.crystal_id.replace(i.id).is_some(){
++                return Err("Invalid outpost crystal link".into());
++            }
++        }
+         if p.id == "composite-bow" { r.composite_bow_generated = true.into(); }
+         ground.push(on_floor(f,at,i));
+     }
++    if !outpost_rooms.is_empty(){f.outpost_rooms=outpost_rooms.into();}
+     install_objective(r,f,objective,&actors,&mut ground,&mut blocked)?;
+     if let Some(s) = sphinx {
+         let door = cell(f,s.door)?;
+@@ -779,7 +792,7 @@ mod tests {
+             else { assert_eq!(i.effect.value_or_default(), effect); }
+             if i.kind=="amulet" { assert_eq!(i.amulet_tier, 1.0.into()); }
+         }
+-        let i=item(&Loot {kind:"ring".into(),id:"offense".into(),tier:Some(7),at:[1,1]},100.,52.).unwrap();
++        let i=item(&Loot {kind:"ring".into(),id:"offense".into(),tier:Some(7),at:[1,1],guard_room:None},100.,52.).unwrap();
+         assert_eq!(crate::power_rings::tier(&i),Some(7));
+         assert_eq!(i.bonus.as_ref().unwrap().offense,42.0.into());
+     }
