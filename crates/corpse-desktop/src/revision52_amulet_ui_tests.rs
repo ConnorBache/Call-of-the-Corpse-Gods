@@ -175,14 +175,20 @@ fn r52_amulet_ui_visible_ground_reconciles_inspector_floor_and_pickup() {
     r.ground_at_mut(r.depth).push(corpse_core::GroundItem{x:12.,y:10.,item:ring.clone(),..Default::default()});
     assert_eq!(crate::inspection_ui::observe_tile(&r,12,10).item_hover,["Flight Ring"]);
     assert_eq!(displayed_name(&r,&ring),"Flight Ring and Execute");
+    r.floor_mut().unwrap().substrates=Field::Missing;
     let mut poison=item("poison",902.,1,10.);
     poison.amulet_tier=6.0.into();
     poison.name="Tier 6 Amulet of Poison".into();
     r.ground_at_mut(r.depth).push(corpse_core::GroundItem{x:10.,y:11.,item:poison,..Default::default()});
     let report=crate::inspection_ui::observe_tile(&r,10,11);
-    assert!(report.scene.starts_with("A Poison Amulet +5 lies"),"{:?}",report.scene);
+    assert_eq!(report.scene,"A Poison Amulet +5 lies on the ground.");
+    let mut lower=item("poison",903.,1,10.);
+    lower.amulet_tier=3.0.into();
+    lower.name="Tier 3 Amulet of Poison".into();
+    r.ground_at_mut(r.depth).push(corpse_core::GroundItem{x:10.,y:11.,item:lower,..Default::default()});
     r.player.x=10.;r.player.y=11.;
-    assert_eq!(corpse_core::inventory::collect_underfoot(&mut r,20.).unwrap(),1);
+    assert_eq!(corpse_core::inventory::collect_underfoot(&mut r,20.).unwrap(),2);
+    assert!(r.log.iter().any(|line|crate::chronicle::present(line)=="You picked up a poison amulet +2."));
     assert!(r.log.iter().any(|line|crate::chronicle::present(line)=="You picked up a poison amulet +5."));
     assert!(r.log.iter().any(|line|line=="You pick up Tier 6 Amulet of Poison."));
 }
