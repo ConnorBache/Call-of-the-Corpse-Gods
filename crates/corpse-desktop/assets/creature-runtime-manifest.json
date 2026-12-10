@@ -19,9 +19,9 @@
     "libwebp": "1.6.0",
     "numpy": "2.3.5"
   },
-  "count": 86,
-  "total_source_bytes": 82420229,
-  "total_encoded_bytes": 12482866,
+  "count": 87,
+  "total_source_bytes": 83689627,
+  "total_encoded_bytes": 12800176,
   "plates": [
     {
       "id": "banshee",
@@ -934,6 +934,30 @@
       "visible_rgb_rmse": 2.174089460041729,
       "visible_rgb_max_error": 26,
       "visible_rgb_psnr_db": 41.385255396901584
+    },
+    {
+      "id": "man-eating-plant",
+      "width": 1254,
+      "height": 1254,
+      "source_file": "man-eating-plant.png",
+      "source_sha256": "7e55181e545381121c3c77fefcd3736fbad0873b507169790e3d63edd0f94d39",
+      "source_rgba_sha256": "0adf651bc775d3901c5dc91187a3caffdcec2021b5e419a109f676f67f1f19bb",
+      "encoded_file": "man-eating-plant.webp",
+      "encoded_sha256": "c0947be411522486a9749eea7fd270467460737a6834a6bb8a2d952169300781",
+      "encoded_rgba_sha256": "e56851d7b102222f42aed9bb301c91032c361ae5455a2ceea15f2978d3476dff",
+      "alpha_sha256": "0e1ee36a042ba1676a0c217d370c532abc83fdec8e80a6102a40028bcd28ace1",
+      "decoded_alpha_sha256": "0e1ee36a042ba1676a0c217d370c532abc83fdec8e80a6102a40028bcd28ace1",
+      "source_bytes": 1269398,
+      "encoded_bytes": 317310,
+      "alpha_exact": true,
+      "dimensions_exact": true,
+      "visible_rgb_channels": 2146155,
+      "visible_rgb_absolute_error_sum": 6326670,
+      "visible_rgb_squared_error_sum": 84567192,
+      "visible_rgb_mae": 2.94790916779077,
+      "visible_rgb_rmse": 6.277264274508272,
+      "visible_rgb_max_error": 255,
+      "visible_rgb_psnr_db": 32.1753953496855
     },
     {
       "id": "maulchild",

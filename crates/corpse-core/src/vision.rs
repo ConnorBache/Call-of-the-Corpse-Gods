@@ -831,6 +831,8 @@ pub struct ObservedCell {
     pub rooms_first_material: Option<String>,
     /// Visual stream marker, admitted only from known physical terrain.
     pub rooms_waterfall:u8,
+    /// The physical blizzard is observable only on known waking terrain.
+    pub rooms_blizzard: bool,
     pub rooms_brimstone: Option<crate::terrain_runtime::Brimstone>,
     pub rooms_mouth_closed: Option<bool>,
     pub door_open: Option<bool>,
@@ -969,6 +971,7 @@ pub fn observe_terrain(r: &Run) -> Option<TerrainObservation> {
                         else {t.is_some_and(|v|!matches!(v,"wall"|"tree"|"chasm"|"pit"))}
                     ).unwrap_or(0)
                 } else {0},
+                rooms_blizzard: !dream && (direct || (!current && remembered)) && crate::rooms_first::blizzard_at(f, i),
                 rooms_brimstone: if direct && !dream && f.tiles[i] == "brimstone" {
                     f.rooms_hazard_state.as_ref().and_then(|s| s.brimstone.get(&i)).copied()
                 } else { None },

@@ -87,6 +87,8 @@ struct Plan {
     currents: Vec<Current>,
     #[serde(default)]
     waterfalls: Vec<(Pos,u8)>,
+    #[serde(default)]
+    blizzards: Vec<usize>,
     portals: Vec<Portal>,
     wrongspace: Vec<Warp>,
     vents: Vec<Vent>,
@@ -95,7 +97,7 @@ struct Plan {
 
 fn planner(r: &Run, depth: u32, history: Option<&History>) -> Result<Value, String> {
     if r.rooms_first_native_birth.value_or(false) {
-        return native::generate_with_terrain_options(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false), r.rooms_first_waterfall_slots_birth.value_or(false));
+        return native::generate_with_blizzard(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false), r.rooms_first_waterfall_slots_birth.value_or(false), r.rooms_first_plant_groves_birth.value_or(false), r.rooms_first_blizzard_birth.value_or(false));
     }
 
     let location = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -243,6 +245,9 @@ fn floor_from_plan(p: Plan, depth: u32, cyclic_vents: bool) -> Result<Floor, Str
             return Err("Invalid or repeated rooms-first waterfall mark".into());
         }
     }
+    if !valid_blizzard_tiles(&p.blizzards,&p.tiles) {
+        return Err("Invalid or repeated rooms-first blizzard tile".into());
+    }
     let mut currents = vec![0.0; n];
     for c in p.currents {
         let at = index(c.at)?;
@@ -320,6 +325,7 @@ fn floor_from_plan(p: Plan, depth: u32, cyclic_vents: bool) -> Result<Floor, Str
         rooms_hazard_state:hazards.into(),
         rooms_first_terrain:p.tiles.into(), rooms_first_materials:p.materials.into(),
         rooms_first_waterfalls:if waterfalls.is_empty(){Field::Missing}else{waterfalls.into()},
+        rooms_first_blizzards:if p.blizzards.is_empty(){Field::Missing}else{p.blizzards.into()},
         rooms_first_history:p.history.into(), rooms_first_up_approach:up_approach.into(),
         rooms_first_links:links.into_values().collect::<Vec<_>>().into(),
         ..Default::default()
@@ -365,10 +371,10 @@ fn floor_from_payload(r:&Run,depth:u32,payload:&Value)->Result<Floor,String>{
 /// transactional, so a rejected layout cannot spend actor/item IDs.
 fn populate_borge(draft:&Run,depth:u32)->Result<(Run,Floor),String>{
     let mut accepted=None;
-    native::generate_with_population_check(&draft.seed,depth,
+    native::generate_with_population_check_and_blizzard(&draft.seed,depth,
         draft.floors.last().and_then(|f|f.rooms_first_history.as_ref()),&crate::rooms_population::extras(draft,depth),
         crate::finale::landing_and_teeth_current(draft),draft.rooms_first_everdark_birth.value_or(false),
-        true,|payload|{
+        true,draft.rooms_first_plant_groves_birth.value_or(false),draft.rooms_first_blizzard_birth.value_or(false),|payload|{
             let mut floor=floor_from_payload(draft,depth,payload)?;
             let mut trial=draft.clone();
             match crate::rooms_population::install_classified(&mut trial,&mut floor,payload) {
@@ -453,8 +459,30 @@ fn validate_waterfalls(f:&Floor,enabled:bool)->bool{
     visited.len()==marks.len()
 }
 
+fn valid_blizzard_tiles(overlay:&[usize],base:&[String])->bool {
+    overlay.windows(2).all(|w|w[0]<w[1])
+        && overlay.iter().all(|&i|base.get(i).is_some_and(|t|matches!(t.as_str(),"snow"|"ice"|"uneven stone")))
+}
+
+/// Sparse, deterministic tile overlay. Kept separate so movement, appearance
+/// and materials of the underlying tile retain their native meaning.
+pub fn blizzard_at(f:&Floor,index:usize)->bool {
+    f.rooms_first_blizzards.as_ref().is_some_and(|tiles|tiles.binary_search(&index).is_ok())
+}
+
+/// Blizzard Slow is derived from position, not a timed condition. Enemy Slow
+/// effects from other sources are unaffected when an actor leaves a patch.
+pub fn blizzard_slows(r:&Run,a:&crate::Actor)->bool {
+    a.id!=r.player.id && !a.dead.value_or(false) && a.hp>0.
+        && !crate::dreamwalking::dream_actor(r,a)
+        && a.x>=0. && a.y>=0.
+        && crate::dreamwalking::floor_in_plane(r,false).is_some_and(|f|
+            a.x < f.width() as f64 && a.y < f.height() as f64
+                && blizzard_at(f,a.y as usize*f.width()+a.x as usize))
+}
+
 pub(crate) fn validate(r:&Run) -> bool {
-    if r.rooms_first_birth.is_missing() { return r.floors.iter().all(|f| f.rooms_first_history.is_missing()&&f.rooms_first_waterfalls.is_missing()); }
+    if r.rooms_first_birth.is_missing() { return r.floors.iter().all(|f| f.rooms_first_history.is_missing()&&f.rooms_first_waterfalls.is_missing()&&f.rooms_first_blizzards.is_missing()); }
     if r.rooms_first_birth != Field::Value(true) || !crate::apollyon::current(r) || r.floors.is_empty() { return false; }
     r.floors.iter().enumerate().all(|(d,f)| {
         let depth=d as u32+1;
@@ -464,6 +492,8 @@ pub(crate) fn validate(r:&Run) -> bool {
         f.depth==depth as f64 && f.width()==WIDTH && f.height()==HEIGHT && len==WIDTH*HEIGHT
         && f.rooms_first_terrain.as_ref().is_some_and(|v| v.len()==len && v.iter().all(|s| base_tile(s).is_ok()))
         && f.rooms_first_materials.as_ref().is_some_and(|v| v.len()==len)
+        && (f.rooms_first_blizzards.is_missing()||f.rooms_first_blizzards.as_ref().is_some_and(|v|
+            !v.is_empty()&&valid_blizzard_tiles(v,f.rooms_first_terrain.as_ref().unwrap())))
         && validate_waterfalls(f,r.rooms_first_everdark_birth.value_or(false))
         && crate::terrain_runtime::validate_vent_clouds(f,r.rooms_first_cyclic_vents_birth.value_or(false))
         && f.rooms_first_up_approach.as_ref().is_some_and(|&i| i<len)

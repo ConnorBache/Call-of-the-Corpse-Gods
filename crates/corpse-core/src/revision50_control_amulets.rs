@@ -409,12 +409,14 @@ fn discord_action(r:&mut Run,id:f64,haste:bool,fast:bool)->Result<bool,EngineErr
     crate::dreamwalking::with_actor(r,id,|r| {
         let Some(a)=engine::actor(r,id).cloned() else{return Ok(false)};
         if a.dead.value_or(false)||a.hp<=0.||crate::dreamwalking::inert(r,&a)||crate::revision50_nightmares::is_decoy(&a) {return Ok(false)}
+        if crate::man_eating_plant::is(&a) { return Ok(false); }
         let own=discordant(r,&a);
         if !own&&!std::iter::once(&r.player).chain(r.actors_at(r.depth)).any(|b|b.hp>0.&&!b.dead.value_or(false)&&discordant(r,b)&&discord_hostility(r,&a,b)) {return Ok(false)}
         let mut sees_player = false;
         let target=std::iter::once(&r.player).chain(r.actors_at(r.depth)).filter(|b| {
             let visible =
             b.id!=a.id&&!b.dead.value_or(false)&&b.hp>0.&&crate::dreamwalking::same_plane(r,&a,b)
+            && !crate::man_eating_plant::ignores_target(r,&a,b)
             && (discord_hostility(r,&a,b)||(a.state!="neutral"&&b.state!="neutral"&&hostile(r,&a,b)))
             && (engine::condition(b,"invisible")<=0.||engine::condition(&a,"telepathic")>0.)
             && crate::vision::line_of_sight(r,&a,b);

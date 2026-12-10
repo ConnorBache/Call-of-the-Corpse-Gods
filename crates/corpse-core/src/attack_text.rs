@@ -30,7 +30,7 @@ pub(crate) fn weapon(item: Option<&Item>) -> Verb {
 pub(crate) fn creature(a: &Actor) -> Verb {
     if let Some(definition) = crate::enemy_traits::definition(a) {
         return match definition.id.as_str() {
-            "rat" | "bear" | "dire-bear" | "tiger" | "sabretooth"
+            crate::man_eating_plant::KIND | "rat" | "bear" | "dire-bear" | "tiger" | "sabretooth"
             | "lesser-ichor-fish" | "ichor-fish-standard" | "greater-ichor-fish" | "ichor-fish"
             | "lesser-ichor-shark" | "ichor-shark" | "greater-ichor-shark" => BITE,
             "night-crawler" => verb("skewer", "skewers"),

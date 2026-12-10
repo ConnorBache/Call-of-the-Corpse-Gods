@@ -1327,6 +1327,13 @@ pub fn describe(r: &Run, a: &Actor) -> (String, String) {
     } else {value};
     let mut compact = current(text(r, a, true));
     let mut details = current(text(r, a, false));
+    if corpse_core::man_eating_plant::is(a) {
+        let snap = "Bites any creature that enters an adjacent tile. Other monsters leave it alone.";
+        for prose in [&mut compact, &mut details] {
+            if !prose.is_empty() { prose.push(' '); }
+            prose.push_str(snap);
+        }
+    }
 
     if corpse_core::revision52_enemy_followups::enabled(r) {
         let species = |kind| corpse_core::revision52_enemy_followups::species(a,kind);

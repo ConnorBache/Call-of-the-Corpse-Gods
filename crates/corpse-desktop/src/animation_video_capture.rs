@@ -108,3 +108,94 @@ fn capture_razorleaves() {
     }
     drop(sink);assert!(encoder.wait().unwrap().success());
 }
+
+#[test]
+fn blizzard_particles_animate_above_the_player_and_inspector_names_them() {
+    let mut run = crate::non_euclidean_ui::tests::scene();
+    run.player.x = 9.;
+    run.player.y = 10.;
+    run.player.stats.perception = 100.;
+    let floor = run.floor_mut().unwrap();
+    let width = floor.width();
+    let at = 10 * width + 9;
+    floor.rooms_first_blizzards = vec![at].into();
+    let run_before_render = run.clone();
+    let view = observe::observe(&run);
+    let visible: Vec<_> = view.cells.iter().filter(|c| c.animations.iter()
+        .any(|a| matches!(a, crate::render::Animation::Blizzard { .. }))).collect();
+    assert_eq!(visible.len(), 1, "one known tile draws exactly one storm overlay");
+    assert_eq!((visible[0].x, visible[0].y), (9, 10));
+    let scene = crate::inspection_ui::observe_tile(&run, 9, 10).scene;
+    assert_eq!(scene.matches("A blizzard rages here.").count(), 1, "{scene}");
+    assert!(!crate::inspection_ui::observe_tile(&run, 10, 10).scene.contains("blizzard"));
+    let mut painter = Painter::new();
+    painter.game_at(&view, "", false, 130.);
+    let first = painter.pixels.clone();
+    painter.game_at(&view, "", false, 750.);
+    assert_ne!(first, painter.pixels);
+    painter.game_at(&view, "", false, 130.);
+    assert_eq!(first, painter.pixels);
+    assert_eq!(run_before_render, run);
+}
+
+#[test]
+#[ignore = "explicit gameplay capture; requires ffmpeg"]
+fn capture_generated_blizzards() {
+    let output = std::env::var("CORPSE_BLIZZARD_CAPTURE").expect("output directory");
+    std::fs::create_dir_all(&output).unwrap();
+    let seed = "blizzard-render-review";
+    let mut run = corpse_core::startup::create_avatar_run_rooms_first_native(seed).unwrap();
+    corpse_core::startup::ensure_floors(&mut run, 40).unwrap();
+    let unedited = corpse_core::storage::serialize(&run).unwrap();
+    let loaded = corpse_core::storage::deserialize(&unedited).unwrap();
+    assert!(run.floors.iter().zip(&loaded.floors).all(|(a,b)| a.rooms_first_blizzards == b.rooms_first_blizzards));
+    for (biome, terrain) in [("mountain", "uneven stone"), ("tundra", "snow")] {
+        let mut candidates: Vec<_> = run.floors.iter().filter_map(|f|{
+            let base=f.rooms_first_terrain.as_ref()?;
+            let tiles: Vec<_> = f.rooms_first_blizzards.as_ref()?.iter().copied()
+                .filter(|&i|base[i]==terrain || (biome=="tundra" && base[i]=="ice")).collect();
+            (!tiles.is_empty()).then_some((tiles,f.depth))
+        }).collect();
+        candidates.sort_by(|a,b| b.0.len().cmp(&a.0.len()).then(a.1.total_cmp(&b.1)));
+        let (tiles,depth)=candidates.into_iter().next().unwrap_or_else(||panic!("seed contains no generated {biome} blizzard"));
+        let size=tiles.len();
+        run.depth = depth;
+        let width = run.floor().unwrap().width();
+        let middle = tiles[tiles.len()/2];
+        run.player.x = (middle % width) as f64;
+        run.player.y = (middle / width) as f64;
+        run.player.stats.perception = 100.;
+        let mut painter = Painter::new();
+        painter.resize(1920, 1080);
+        painter.set_responsive_canvas(true);
+        let mut view = observe::observe_with_profile(&run, &painter.profile);
+        let at = tiles.iter().copied().find(|&i| i != middle
+            && view.terrain_snapshot.as_ref().is_some_and(|o| o.cells[i].direct)
+            && !run.actors_at(depth).iter().any(|a| (a.x,a.y)==((i % width) as f64,(i / width) as f64)))
+            .unwrap_or(middle);
+        let scene = crate::inspection_ui::observe_tile(&run, at % width, at / width).scene;
+        assert!(scene.contains("A blizzard rages here."), "{scene}");
+        view.hover = Some((at % width, at / width));
+        let name = format!("native-{biome}-blizzard-floor-{depth:.0}");
+        painter.game_at(&view, &scene, false, 430.);
+        let file = std::fs::File::create(format!("{output}/{name}.png")).unwrap();
+        let mut png = png::Encoder::new(file,painter.width as u32,painter.height as u32);
+        png.set_color(png::ColorType::Rgba);
+        png.set_depth(png::BitDepth::Eight);
+        png.write_header().unwrap().write_image_data(&painter.pixels).unwrap();
+        println!("seed {seed}; {biome}; floor {depth}; {size} marked {biome} tiles; hover {at}; {scene}");
+        if biome != "mountain" { continue; }
+        let target = format!("{output}/{name}.mp4");
+        let mut encoder = Process::new("ffmpeg").args(["-hide_banner","-loglevel","error","-y",
+            "-f","rawvideo","-pix_fmt","rgba","-s","1920x1080","-r","30","-i","-",
+            "-an","-c:v","libx264","-crf","18","-pix_fmt","yuv420p","-movflags","+faststart",&target])
+            .stdin(Stdio::piped()).spawn().unwrap();
+        let mut sink = encoder.stdin.take().unwrap();
+        for frame in 0..105 {
+            painter.game_at(&view, &scene, false, frame as f64*1000./30.);
+            sink.write_all(&painter.pixels).unwrap();
+        }
+        drop(sink);
+        assert!(encoder.wait().unwrap().success());
+    }
+}

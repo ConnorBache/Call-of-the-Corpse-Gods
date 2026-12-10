@@ -1182,6 +1182,7 @@ fn move_actor_inner(
             || crate::half_here::position_locked(r,id))) {
         return Ok(false);
     }
+    if crate::man_eating_plant::is(&a) && condition(&a,"forcedMove")==0. { return Ok(false); }
     let mut confused = false;
     if condition(&a, "confused") > 0.0 && condition(&a, "forcedMove") == 0.0 {
         let intentional = id == r.player.id
@@ -1364,6 +1365,7 @@ fn move_actor_step(
             }
         } else {
             if !movement_only
+                && !crate::man_eating_plant::ignores_target(r, &a, other)
                 && condition(&a, "forcedMove") == 0.0
                 && (crate::revision50_control_amulets::discord_hostility(r,&a,other)
                     || (a.state == "ally" && other.state != "ally" && other.state != "neutral")
@@ -1868,6 +1870,7 @@ fn actor_action_inner(r: &mut Run, id: f64, bonus: bool, paralyzed: &[f64], cach
             *actor_mut_trusted(r, id).unwrap() = a;
             return Ok(());
         }
+        if crate::man_eating_plant::is(&a) { return Ok(()); }
         if crate::ichor::squirm_if_stranded(r, id) {
             if !bonus { ai::advance_rest(r, &mut a, false); }
             *actor_mut_trusted(r, id).unwrap() = a;
@@ -1885,11 +1888,16 @@ fn actor_action_inner(r: &mut Run, id: f64, bonus: bool, paralyzed: &[f64], cach
             }
             return Ok(());
         }
+        // Terrain Slow also covers ability paths that precede the normal
+        // movement/attack gate (Birthers, Discord, and neutral specials).
+        let blizzard_slow = crate::rooms_first::blizzard_slows(r, &a);
+        let blizzard_rest = blizzard_slow && r.tick % 2.0 == 0.0;
+        if bonus && blizzard_slow { return Ok(()); }
         let sighted_birth = ai::birthers_require_sight_of_player(r);
-        if !bonus && !sighted_birth && ai::automatic_birth_twins(r, id, false)? { return Ok(()); }
-        if crate::revision50_control_amulets::discord_turn(r,id,bonus)? {return Ok(());}
+        if !bonus && !blizzard_rest && !sighted_birth && ai::automatic_birth_twins(r, id, false)? { return Ok(()); }
+        if !blizzard_rest && crate::revision50_control_amulets::discord_turn(r,id,bonus)? {return Ok(());}
         if a.state == "ally" {
-            if !bonus && sighted_birth && ai::automatic_birth_twins(r, id, false)? { return Ok(()); }
+            if !bonus && !blizzard_rest && sighted_birth && ai::automatic_birth_twins(r, id, false)? { return Ok(()); }
             ally_turn(r, id, bonus, cache)?;
             return Ok(());
         }
@@ -1901,7 +1909,7 @@ fn actor_action_inner(r: &mut Run, id: f64, bonus: bool, paralyzed: &[f64], cach
             if !ready {
                 let resting = !bonus && ai::advance_rest(r, &mut a, false);
                 *actor_mut_trusted(r, id).unwrap() = a;
-                if !resting {
+                if !resting && !blizzard_rest {
                     monster_ai_turn(r, id, false)?;
                 }
                 return Ok(());
@@ -1913,7 +1921,8 @@ fn actor_action_inner(r: &mut Run, id: f64, bonus: bool, paralyzed: &[f64], cach
             .chain(
                 r.actors_at(r.depth)
                     .iter()
-                    .filter(|b| !b.dead.value_or(false) && b.state == "ally"),
+                    .filter(|b| !b.dead.value_or(false) && b.state == "ally"
+                        && !crate::man_eating_plant::ignores_target(r, &a, b)),
             )
             .filter(|b| b.x >= 0. && b.y >= 0. && crate::dreamwalking::same_plane(r,&a,b))
             .cloned()
@@ -1994,7 +2003,7 @@ fn actor_action_inner(r: &mut Run, id: f64, bonus: bool, paralyzed: &[f64], cach
             a.conditions.insert("targetId".into(), p.id);
             a.last_seen = Field::Value(ActorLastSeen { x: p.x, y: p.y });
         }
-        if !bonus && sighted_birth && condition(&a, "seesPlayer") > 0.
+        if !bonus && !blizzard_rest && sighted_birth && condition(&a, "seesPlayer") > 0.
             && crate::enemy_traits::auto_twins(r, &a)
         {
             // Commit this turn's awareness once, then let a successful birth
@@ -2646,6 +2655,7 @@ pub fn attack_blocker(
 ) -> Option<&'static str> { attack_blocker_impl(r,a,b,range,secondary,false,false) }
 fn attack_blocker_impl(r:&Run,a:&Actor,b:&Actor,range:f64,secondary:bool,projectile_resolved:bool,charge_bump:bool)->Option<&'static str>{
     if !charge_bump && crate::minotaur_rules::only_bump(r,a) {return Some("minotaur-only-bumps");}
+    if crate::man_eating_plant::ignores_target(r,a,b) { return Some("monster-ignores-plant"); }
     if crate::revision50_terrain::is_soldier(b) {return Some("unbreakable-clay-soldier");}
     if crate::revision50::duel_blocks(r,a,b) { return Some("fated-duel"); }
     if crate::revision50_combat::oblivious_blocks(r,b,Some(a)) { return Some("oblivious"); }
@@ -2679,7 +2689,7 @@ fn attack_blocker_impl(r:&Run,a:&Actor,b:&Actor,range:f64,secondary:bool,project
     if a.abilities.iter().any(|id| id == "enemy:beast:hold-only") {
         return Some("harmless");
     }
-    if a.abilities.iter().any(|id| id == "enemy:beast:rooted") {
+    if !crate::man_eating_plant::is(a) && a.abilities.iter().any(|id| id == "enemy:beast:rooted") {
         return Some("rooted");
     }
     let hostile = crate::revision50_control_amulets::hostile(r,a,b);
@@ -4312,7 +4322,7 @@ pub fn flying(a: &Actor) -> bool {
 }
 fn slow_rest(r: &Run, a: &Actor) -> bool {
     r.tick % 2.0 == 0.0
-        && (condition(a, "slowed") > 0.0
+        && (condition(a, "slowed") > 0.0 || crate::rooms_first::blizzard_slows(r,a)
             || (a.abilities.iter().any(|id| id == "enemy:beast:slow")
                 || a.abilities.iter().any(|id| id == "enemy:pale:slow")))
 }
@@ -4322,7 +4332,7 @@ pub fn movement_held(r: &mut Run, id: f64) -> bool {
     if condition(&a, "forcedMove") != 0.0 {
         return false;
     }
-    if crate::revision50_control_amulets::rooted(r,&a) {return true;}
+    if crate::man_eating_plant::is(&a) || crate::revision50_control_amulets::rooted(r,&a) {return true;}
     if crate::monster_grab::movement_held(r, id) {
         return true;
     }
@@ -4538,6 +4548,7 @@ fn monster_ai_turn_target_inner(
 ) -> Result<bool, EngineError> {
     let a = actor(r, id).unwrap().clone();
     if target.and_then(|id|actor(r,id)).is_some_and(|b|!crate::dreamwalking::same_plane(r,&a,b)) {return Ok(false);}
+    if crate::man_eating_plant::is(&a) { return Ok(true); }
     if crate::ahvamitt::is_actor(&a) || a.dead.value_or(false) || a.hp <= 0.0 || id == r.player.id {
         return Ok(false);
     }
@@ -4598,6 +4609,7 @@ fn monster_ai_turn_target_inner(
         .chain(r.actors_at(r.depth))
         .find(|b| {
             can_bump && b.id != id
+                && !crate::man_eating_plant::ignores_target(r, &a, b)
                 && !b.dead.value_or(false)
                 && b.hp > 0.0
                 && crate::dreamwalking::same_plane(r,&a,b)
@@ -5638,5 +5650,30 @@ mod first_sight_tests {
         assert!(dispatch(&mut r, &Command::Wait).unwrap().took_turn);
         assert_eq!(actor(&r, 800.).unwrap().conditions.get("seesPlayer"), Some(&1.));
         assert_eq!(r.player.hp, hp);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn blizzard_slows_enemies_and_allies_only_while_inside() {
+    let f=Floor{depth:1.,width:8.0.into(),height:8.0.into(),tiles:vec!["snow".into();64],rooms_first_blizzards:vec![10usize].into(),..Default::default()};
+    let mut r=Run{depth:1.,tick:2.,simulation_revision:52.0.into(),floors:vec![std::sync::Arc::new(f)],..Default::default()};
+    r.player.id=1.;
+    r.player.x=2.;
+    r.player.y=1.;
+    r.player.hp=100.;
+    assert!(!slow_rest(&r,&r.player));
+    for state in ["hunting","ally"] {
+        let mut a=Actor{id:2.,state:state.into(),x:2.,y:1.,hp:20.,abilities:vec!["enemy:beast:fast".into()],..Default::default()};
+        a.conditions.insert("hasted".into(),10.);
+        assert!(slow_rest(&r,&a),"{state} skips this ordinary action");
+        assert!(!ai::is_hasted_in(&r,&a) && !ai::fast_movement_enabled(&r,&a),"{state} cannot gain a second action");
+        r.tick=3.;
+        assert!(!slow_rest(&r,&a),"{state} acts on alternating turns");
+        r.tick=2.;
+        a.x=3.;
+        assert!(!slow_rest(&r,&a) && ai::is_hasted_in(&r,&a) && ai::fast_movement_enabled(&r,&a));
+        a.conditions.insert("slowed".into(),2.);
+        assert!(slow_rest(&r,&a),"leaving does not remove a real timed Slow");
     }
 }

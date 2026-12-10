@@ -3,7 +3,7 @@
 use super::{biomes::{biome_id,substrate},geometry::{Cells,H,N,Point,W,neighbors,pos},
     loot::{self,Draw},objectives::{self,Objective,Sphinx},stairs::{self,Ground,Stairs,point}};
 use serde_json::{Value,json};
-use std::collections::{BTreeMap,VecDeque};
+use std::collections::{BTreeMap,BTreeSet,VecDeque};
 
 const WALLS:[&str;14]=["Chiseled stone","Rock","Flesh","Moss-covered wall","Trees","Rock","Rock",
     "Honeycomb","Extradimensional wall","Ice wall","Contorted flesh","Stomach lining",
@@ -164,11 +164,11 @@ pub(super) fn prepare(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>
 
 #[cfg(test)]
 pub(super) fn prepare_with_everdark(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool)->Option<Prepared>{
-    prepare_with_terrain_options(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,false)
+    prepare_with_terrain_options(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,false,false,false)
 }
-pub(super) fn prepare_with_terrain_options(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool)->Option<Prepared>{
+pub(super) fn prepare_with_terrain_options(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool)->Option<Prepared>{
     let mut primary=None;
-    let (stairs,_inner_attempt)=stairs::generate_with_everdark(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,everdark,waterfall_slots,|s|match objectives::primary(s){
+    let (stairs,_inner_attempt)=stairs::generate_with_everdark(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,|s|match objectives::primary(s){
         Ok(obj)=>{primary=obj;true}
         Err(())=>false,
     })?;
@@ -208,7 +208,7 @@ pub(super) fn express(pre:&Prepared,outer_attempt:usize,extras:&[Value],mut mobs
     }
     let mut feature_actors:Vec<_>=m.actors.iter().collect();
     feature_actors.sort_by_key(|&(&p,_)|pos(p));
-    mobs.extend(feature_actors.into_iter().map(|(&at,species)|mob(species,at,None,None,true,blessing(species))));
+    mobs.extend(feature_actors.into_iter().map(|(&at,species)|mob(species,at,None,None,true,if *species==super::features::PLANT_KIND{0}else{blessing(species)})));
     if let Some(o)=pre.objective.as_ref().filter(|o|o.kind=="flesh-administrator"){
         mobs.push(mob(o.kind,o.at,None,None,true,blessing(o.kind)));
     }
@@ -246,6 +246,12 @@ pub(super) fn express(pre:&Prepared,outer_attempt:usize,extras:&[Value],mut mobs
         "horde":horde,"partitions":partitions,"rooms":rooms,"sphinx":pre.sphinx
     });
     if !pre.waterfalls.is_empty(){ output["waterfalls"]=json!(pre.waterfalls); }
+    let blizzards: BTreeSet<_> = m.features.iter().flat_map(|f| f.blizzard.iter().copied())
+        .filter(|p| !pre.occupied.contains(p) && !stairs.reserved.contains(p)
+            && *p!=stairs.up.approach && stairs.down.as_ref().is_none_or(|s|*p!=s.approach)
+            && matches!(stairs.tile_at(*p),"snow"|"ice"))
+        .map(pos).collect();
+    if !blizzards.is_empty() { output["blizzards"]=json!(blizzards); }
     Some(output)
 }
 

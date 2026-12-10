@@ -1864,7 +1864,8 @@ pub fn tick_environment_options_with_falls(
         refresh_burning_from_fire(r, id)?;
         let a = crate::engine::actor(r, id).unwrap().clone();
         if cond(&a, "burning") > 0. {
-            if !fire_immune(r, &a) {
+            // An ignited grove stays alight instead of consuming itself.
+            if !fire_immune(r, &a) && !crate::man_eating_plant::is(&a) {
                 let source = source_actor(
                     r,
                     a.conditions.get("burningOwner").copied().unwrap_or(-1.),

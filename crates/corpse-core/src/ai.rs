@@ -21,7 +21,7 @@ pub fn is_hasted(a: &Actor) -> bool {
             || a.active.iter().any(|id| id == "etill-rushing-torrent"))
 }
 pub fn is_hasted_in(r: &crate::Run, a: &Actor) -> bool {
-    if a.conditions.get("slowed").copied().unwrap_or(0.0) > 0.0 {
+    if a.conditions.get("slowed").copied().unwrap_or(0.0) > 0.0 || crate::rooms_first::blizzard_slows(r,a) {
         return false;
     }
     (if r.simulation_revision.value_or(29.) >= 52. {
@@ -49,7 +49,7 @@ pub fn is_fast(a: &Actor) -> bool {
 }
 pub fn fast_movement_enabled(r: &crate::Run, a: &Actor) -> bool {
     r.simulation_revision.value_or(29.) >= 52. && is_fast(a)
-        && condition(a, "slowed") <= 0.
+        && condition(a, "slowed") <= 0. && !crate::rooms_first::blizzard_slows(r,a)
         && !a.abilities.iter().any(|id| id == "enemy:beast:slow" || id == "enemy:pale:slow")
 }
 use crate::{Field, Run, combat, engine::condition, vision};
@@ -143,6 +143,7 @@ pub fn nearest_ally_enemy<'a>(r: &'a Run, a: &Actor) -> Option<&'a Actor> {
         .iter()
         .filter(|b| {
             !b.dead.value_or(false)
+                && !crate::man_eating_plant::ignores_target(r,a,b)
                 && crate::dreamwalking::same_plane(r,a,b)
                 && b.state != "ally"
                 && b.state != "neutral"
@@ -216,7 +217,8 @@ pub fn enemy_action_options(
     use crate::engine::{actor, actor_mut_trusted, enemy_spend, log};
     let a = actor(r, id).unwrap().clone();
     let b = actor(r, target).unwrap().clone();
-    if crate::revision50_nightmares::is_decoy(&a) { return Ok(false); }
+    if crate::revision50_nightmares::is_decoy(&a) || crate::man_eating_plant::is(&a)
+        || crate::man_eating_plant::ignores_target(r,&a,&b) { return Ok(false); }
     let discord = crate::revision50_control_amulets::discord_hostility(r,&a,&b);
     if !crate::dreamwalking::same_plane(r,&a,&b) || crate::dreamwalking::inert(r,&a) || r.status != "playing"
         || condition(&r.player, "deathResolutionBlocked") != 0.0

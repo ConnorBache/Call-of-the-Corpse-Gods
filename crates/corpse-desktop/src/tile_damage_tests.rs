@@ -52,7 +52,7 @@ fn equal(p:&Painter,f:&Painter,label:&str){if let Some((i,(a,b)))=p.pixels.iter(
   }
  }
 }
-#[test]fn clock_candidates_and_reduced_time_reset_are_exact(){let mut v=view();for(i,c)in v.cells.iter_mut().enumerate(){c.animations.clear();c.pulse_speed=0.;if i%7==0{c.animations.push(Animation::Fire{phase:i as f64/9.,speed:1.,colors:[[230,30,0],[255,100,0],[255,240,80],[255,130,0]]});}if i%13==0{c.animations.push(Animation::Gas{phase:i as f64,color:[90,200,70]});}}
+#[test]fn clock_candidates_and_reduced_time_reset_are_exact(){let mut v=view();for(i,c)in v.cells.iter_mut().enumerate(){c.animations.clear();c.pulse_speed=0.;if i%7==0{c.animations.push(Animation::Fire{phase:i as f64/9.,speed:1.,colors:[[230,30,0],[255,100,0],[255,240,80],[255,130,0]]});}if i%13==0{c.animations.push(Animation::Gas{phase:i as f64,color:[90,200,70]});}if i%11==0{c.animations.push(Animation::Blizzard{phase:i as f64/11.,color:[216,237,255]});}}
  let mut p=Painter::new();let mut f=Painter::new();let mut plan=TilePlanner::default();plan.replace_view(None,&v,&p);
  for(t,reduced)in [(0.,false),(200.,false),(550.,false),(550.,true),(550.,true)]{plan.mark_animation(&v,&p,t,reduced);plan.finish_damage(&mut p);let time=if reduced{0.}else{t};plan.paint_base(&mut p,&v,"",time);p.tile_clip_enabled=false;f.game_at(&v,"",false,time);equal(&p,&f,"clock");plan.clear_frame();}
 }

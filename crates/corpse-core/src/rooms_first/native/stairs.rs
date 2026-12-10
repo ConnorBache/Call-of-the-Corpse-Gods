@@ -266,11 +266,11 @@ pub(super) fn generate(
     seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,teeth_disks:bool,
     admit:impl FnMut(&mut Stairs)->bool,
 )->Option<(Stairs,usize)>{
-    generate_with_everdark(seed,depth,anchor,reserved,teeth_disks,false,false,admit)
+    generate_with_everdark(seed,depth,anchor,reserved,teeth_disks,false,false,false,false,admit)
 }
 
 pub(super) fn generate_with_everdark(
-    seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,teeth_disks:bool,everdark:bool,waterfall_slots:bool,
+    seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,
     mut admit:impl FnMut(&mut Stairs)->bool,
 )->Option<(Stairs,usize)>{
     let mut roll=Random::from_str(&format!("{seed}:{depth}:stair-layout"));
@@ -280,7 +280,7 @@ pub(super) fn generate_with_everdark(
             // All new native starts use the new terrain pipeline; historical
             // seeds keep their exact room-feature-before-lake layout.
             features::bare(f).and_then(|t|lakes::install_current(t,true))
-                .and_then(|z|lakes::finish_features_current(z,teeth_disks,waterfall_slots))
+                .and_then(|z|lakes::finish_features_with_blizzard(z,teeth_disks,waterfall_slots,plant_groves,blizzards))
         } else {
             features::decorate_with_everdark(f,teeth_disks,false).and_then(|t|lakes::install_current(t,false))
         });

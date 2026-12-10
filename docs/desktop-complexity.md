@@ -189,3 +189,7 @@ quarter-resolution-per-axis blurred image reaches the display. The one-page
 cache is keyed by the resolved entry, rules, profile, and page color; its
 warm path skips artwork decoding/rasterization and blur. The undiscovered
 index still shows question marks. Discovery state is not modified by paint.
+
+### Blizzard particles
+
+Terrain observation performs one membership lookup per admitted physical tile (O(log B), B = marked blizzard cells) and projects one Boolean per tile. A visible blizzard adds one animation record and at most two clipped comma masks per affected painted tile, O(A) hot raster work across their clipped mask pixel areas. The existing glyph mask cache owns the bounded comma size/italic entries; remembered terrain adds no animation record. Full and tile-retained painters use the same cells, clip, illumination and time sample.

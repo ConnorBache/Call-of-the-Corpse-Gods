@@ -1215,6 +1215,8 @@ pub struct Floor {
     pub rooms_first_materials: Field<Vec<Option<String>>>,
     #[serde(rename = "roomsFirstWaterfalls", default, skip_serializing_if = "Field::is_missing")]
     pub rooms_first_waterfalls: Field<indexmap::IndexMap<usize,u8>>,
+    #[serde(rename = "roomsFirstBlizzards", default, skip_serializing_if = "Field::is_missing")]
+    pub rooms_first_blizzards: Field<Vec<usize>>,
     #[serde(rename = "roomsFirstHistory", default, skip_serializing_if = "Field::is_missing")]
     pub rooms_first_history: Field<crate::rooms_first::History>,
     #[serde(rename = "roomsFirstUpApproach", default, skip_serializing_if = "Field::is_missing")]
@@ -1860,6 +1862,10 @@ pub struct Run {
     pub rooms_first_linked_mechs_birth: Field<bool>,
     #[serde(default, skip_serializing_if = "Field::is_missing")]
     pub rooms_first_waterfall_slots_birth: Field<bool>,
+    #[serde(default, skip_serializing_if = "Field::is_missing")]
+    pub rooms_first_plant_groves_birth: Field<bool>,
+    #[serde(default, skip_serializing_if = "Field::is_missing")]
+    pub rooms_first_blizzard_birth: Field<bool>,
     #[serde(rename = "normalAlliesBirth", default, skip_serializing_if = "Field::is_missing")]
     pub normal_allies_birth: Field<bool>,
     #[serde(rename = "apollyonRouteBirth", default, skip_serializing_if = "Field::is_missing")]

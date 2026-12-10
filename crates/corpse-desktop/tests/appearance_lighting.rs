@@ -34,6 +34,8 @@ fn observation(value: &Value) -> TerrainObservation {
             substrate: None,
             rooms_first_terrain: None,
             rooms_first_material: None,
+            rooms_waterfall: 0,
+            rooms_blizzard: false,
             rooms_brimstone: None,
             rooms_mouth_closed: None,
             door_open: c["doorOpen"].as_bool(),

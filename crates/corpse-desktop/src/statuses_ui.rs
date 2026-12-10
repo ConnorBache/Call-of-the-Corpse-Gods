@@ -252,6 +252,7 @@ pub(crate) fn has_non_water_haste(run: &Run, actor: &Actor) -> bool {
 }
 pub fn is_hasted(run: &Run, actor: &Actor) -> bool {
     !(condition(actor, "slowed") > 0.)
+        && !corpse_core::rooms_first::blizzard_slows(run, actor)
         && (condition(actor, "hasted") > 0. || has_ongoing_haste(run, actor))
 }
 #[derive(Deserialize)]
@@ -401,7 +402,9 @@ pub fn observe(run: &Run, actor: &Actor) -> Vec<Status> {
         let value = if key == "bleeding" && corpse_core::revision52_enemy_followups::enabled(run) {
             condition(actor,key).max(condition(actor,corpse_core::revision52_enemy_followups::BLEED))
         } else { condition(actor, key) };
-        if value > 0. && !(key == "cameTurns" && player) {
+        if key == "slowed" && corpse_core::rooms_first::blizzard_slows(run, actor) {
+            push(name, None);
+        } else if value > 0. && !(key == "cameTurns" && player) {
             push(name, Some(value));
         }
     }

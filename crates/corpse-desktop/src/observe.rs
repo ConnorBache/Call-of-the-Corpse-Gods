@@ -809,7 +809,7 @@ fn observe_palette(run: &Run, profile: &crate::appearance_profile::Profile, fles
         for cell in &mut cells {
             let i = cell.y * width + cell.x;
             if active.contains(&i) || (item_cells.contains(&i) && cell.label != "Fire") {
-                cell.animations.retain(|anim| matches!(anim, crate::render::Animation::Razorleaves { .. } | crate::render::Animation::Waterfall));
+                cell.animations.retain(|anim| matches!(anim, crate::render::Animation::Razorleaves { .. } | crate::render::Animation::Blizzard { .. } | crate::render::Animation::Waterfall));
             }
         }
         crate::illumination_ui::finish_cells(&mut cells, &light, width, profile);
@@ -1809,6 +1809,12 @@ fn terrain_frame_palette(
             });
         }
         if o.direct && o.rooms_waterfall!=0 {animations.push(crate::render::Animation::Waterfall);}
+        if o.direct && o.rooms_blizzard {
+            animations.push(crate::render::Animation::Blizzard {
+                phase: crate::color::cosmetic_hash(x as i32, y as i32, seed),
+                color: crate::color_profile::world(profile, [216, 237, 255], false),
+            });
+        }
         if let Some(h) = &o.hazards {
             if h.razorleaves.value_or(false) {
                 razorleaf_appearance(profile,o,x,y,seed,source_material_background,&mut bg,ctx,observation.all_seeing,&mut animations);
