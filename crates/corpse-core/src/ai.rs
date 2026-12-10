@@ -21,7 +21,7 @@ pub fn is_hasted(a: &Actor) -> bool {
             || a.active.iter().any(|id| id == "etill-rushing-torrent"))
 }
 pub fn is_hasted_in(r: &crate::Run, a: &Actor) -> bool {
-    if a.conditions.get("slowed").copied().unwrap_or(0.0) > 0.0 {
+    if a.conditions.get("slowed").copied().unwrap_or(0.0) > 0.0 || crate::rooms_first::blizzard_slows(r,a) {
         return false;
     }
     (if r.simulation_revision.value_or(29.) >= 52. {
@@ -49,7 +49,7 @@ pub fn is_fast(a: &Actor) -> bool {
 }
 pub fn fast_movement_enabled(r: &crate::Run, a: &Actor) -> bool {
     r.simulation_revision.value_or(29.) >= 52. && is_fast(a)
-        && condition(a, "slowed") <= 0.
+        && condition(a, "slowed") <= 0. && !crate::rooms_first::blizzard_slows(r,a)
         && !a.abilities.iter().any(|id| id == "enemy:beast:slow" || id == "enemy:pale:slow")
 }
 use crate::{Field, Run, combat, engine::condition, vision};

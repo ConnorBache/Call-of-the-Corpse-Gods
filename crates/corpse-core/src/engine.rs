@@ -1885,11 +1885,16 @@ fn actor_action_inner(r: &mut Run, id: f64, bonus: bool, paralyzed: &[f64], cach
             }
             return Ok(());
         }
+        // Terrain Slow also covers ability paths that precede the normal
+        // movement/attack gate (Birthers, Discord, and neutral specials).
+        let blizzard_slow = crate::rooms_first::blizzard_slows(r, &a);
+        let blizzard_rest = blizzard_slow && r.tick % 2.0 == 0.0;
+        if bonus && blizzard_slow { return Ok(()); }
         let sighted_birth = ai::birthers_require_sight_of_player(r);
-        if !bonus && !sighted_birth && ai::automatic_birth_twins(r, id, false)? { return Ok(()); }
-        if crate::revision50_control_amulets::discord_turn(r,id,bonus)? {return Ok(());}
+        if !bonus && !blizzard_rest && !sighted_birth && ai::automatic_birth_twins(r, id, false)? { return Ok(()); }
+        if !blizzard_rest && crate::revision50_control_amulets::discord_turn(r,id,bonus)? {return Ok(());}
         if a.state == "ally" {
-            if !bonus && sighted_birth && ai::automatic_birth_twins(r, id, false)? { return Ok(()); }
+            if !bonus && !blizzard_rest && sighted_birth && ai::automatic_birth_twins(r, id, false)? { return Ok(()); }
             ally_turn(r, id, bonus, cache)?;
             return Ok(());
         }
@@ -1901,7 +1906,7 @@ fn actor_action_inner(r: &mut Run, id: f64, bonus: bool, paralyzed: &[f64], cach
             if !ready {
                 let resting = !bonus && ai::advance_rest(r, &mut a, false);
                 *actor_mut_trusted(r, id).unwrap() = a;
-                if !resting {
+                if !resting && !blizzard_rest {
                     monster_ai_turn(r, id, false)?;
                 }
                 return Ok(());
@@ -1994,7 +1999,7 @@ fn actor_action_inner(r: &mut Run, id: f64, bonus: bool, paralyzed: &[f64], cach
             a.conditions.insert("targetId".into(), p.id);
             a.last_seen = Field::Value(ActorLastSeen { x: p.x, y: p.y });
         }
-        if !bonus && sighted_birth && condition(&a, "seesPlayer") > 0.
+        if !bonus && !blizzard_rest && sighted_birth && condition(&a, "seesPlayer") > 0.
             && crate::enemy_traits::auto_twins(r, &a)
         {
             // Commit this turn's awareness once, then let a successful birth
@@ -4312,7 +4317,7 @@ pub fn flying(a: &Actor) -> bool {
 }
 fn slow_rest(r: &Run, a: &Actor) -> bool {
     r.tick % 2.0 == 0.0
-        && (condition(a, "slowed") > 0.0
+        && (condition(a, "slowed") > 0.0 || crate::rooms_first::blizzard_slows(r,a)
             || (a.abilities.iter().any(|id| id == "enemy:beast:slow")
                 || a.abilities.iter().any(|id| id == "enemy:pale:slow")))
 }
@@ -5638,5 +5643,30 @@ mod first_sight_tests {
         assert!(dispatch(&mut r, &Command::Wait).unwrap().took_turn);
         assert_eq!(actor(&r, 800.).unwrap().conditions.get("seesPlayer"), Some(&1.));
         assert_eq!(r.player.hp, hp);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn blizzard_slows_enemies_and_allies_only_while_inside() {
+    let f=Floor{depth:1.,width:8.0.into(),height:8.0.into(),rooms_first_blizzards:vec![10usize].into(),..Default::default()};
+    let mut r=Run{depth:1.,tick:2.,simulation_revision:52.0.into(),floors:vec![std::sync::Arc::new(f)],..Default::default()};
+    r.player.id=1.;
+    r.player.x=2.;
+    r.player.y=1.;
+    r.player.hp=100.;
+    assert!(!slow_rest(&r,&r.player));
+    for state in ["hunting","ally"] {
+        let mut a=Actor{id:2.,state:state.into(),x:2.,y:1.,hp:20.,abilities:vec!["enemy:beast:fast".into()],..Default::default()};
+        a.conditions.insert("hasted".into(),10.);
+        assert!(slow_rest(&r,&a),"{state} skips this ordinary action");
+        assert!(!ai::is_hasted_in(&r,&a) && !ai::fast_movement_enabled(&r,&a),"{state} cannot gain a second action");
+        r.tick=3.;
+        assert!(!slow_rest(&r,&a),"{state} acts on alternating turns");
+        r.tick=2.;
+        a.x=3.;
+        assert!(!slow_rest(&r,&a) && ai::is_hasted_in(&r,&a) && ai::fast_movement_enabled(&r,&a));
+        a.conditions.insert("slowed".into(),2.);
+        assert!(slow_rest(&r,&a),"leaving does not remove a real timed Slow");
     }
 }

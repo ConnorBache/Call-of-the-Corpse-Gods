@@ -26,7 +26,7 @@ pub(super) fn blocked(t:&str)->bool{
 
 fn point(i:usize)->Point {((i%W as usize) as i16,(i/W as usize) as i16)}
 #[derive(Clone,Debug,PartialEq,Eq)]
-struct Blob{w:usize,h:usize,cells:Vec<Point>}
+pub(super) struct Blob{w:usize,h:usize,cells:Vec<Point>}
 impl Blob{
     fn center(&self)->Point {
         let (sx,sy)=self.cells.iter().fold((0usize,0usize),|(x,y),p|(x+p.0 as usize,y+p.1 as usize));
@@ -110,6 +110,30 @@ fn candidates(allowed:&[bool],w:usize,h:usize,rng:&mut Pcg64)->Vec<Blob>{
     }
     unique.sort_by_key(|b|std::cmp::Reverse(b.cells.len()));
     unique
+}
+
+/// Sample the same lake automaton in a bounded buffer; placement later clips
+/// the blob to currently open tundra. The caller caches masks per floor.
+pub(super) fn blizzard_shapes(seed:u64,depth:u32)->Vec<Blob>{
+    let mut rng=Random::from_str(&format!("{seed}:{depth}:blizzard-shape"));
+    candidates(&[true;24*16],24,16,&mut Pcg64::new(rng.bits(64)))
+}
+pub(super) fn blizzard_patch(blobs:&[Blob],allowed:&Cells,center:Point)->Option<Cells>{
+    let open:[bool;N]=std::array::from_fn(|i|allowed.contains(&point(i)));
+    let mut best=Cells::new();
+    for blob in blobs {
+        let (cx,cy)=blob.center();
+        // Try the center first, then shift the weather system up to two
+        // squares in either direction to find a connected open footprint.
+        for (dx,dy) in [(0,0),(1,0),(-1,0),(0,1),(0,-1),(2,0),(-2,0),(0,2),(0,-2)] {
+            let origin=((center.0-cx+dx).clamp(1,W-1-blob.w as i16),
+                (center.1-cy+dy).clamp(1,H-1-blob.h as i16));
+            if let Some(cells)=overlap(blob,origin,&open) {
+                if cells.len()>best.len(){best=cells;}
+            }
+        }
+    }
+    (!best.is_empty()).then_some(best)
 }
 
 fn add(a:Point,b:Point)->Point {(a.0+b.0,a.1+b.1)}
@@ -395,14 +419,17 @@ pub(super) fn install_current(m:Terrain,new_layout:bool)->Option<Lakes>{
 /// Rocks newly carved by fixtures then get a second diagonal-only check.
 #[cfg(test)]
 pub(super) fn finish_features(z:Lakes,teeth_disks:bool)->Option<Lakes>{finish_features_current(z,teeth_disks,false,false)}
-pub(super) fn finish_features_current(mut z:Lakes,teeth_disks:bool,waterfall_slots:bool,plant_groves:bool)->Option<Lakes>{
+pub(super) fn finish_features_current(z:Lakes,teeth_disks:bool,waterfall_slots:bool,plant_groves:bool)->Option<Lakes>{
+    finish_features_with_blizzard(z,teeth_disks,waterfall_slots,plant_groves,false)
+}
+pub(super) fn finish_features_with_blizzard(mut z:Lakes,teeth_disks:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool)->Option<Lakes>{
     let walk=|tiles:&BTreeMap<Point,&'static str>,dry:bool|{
         std::array::from_fn::<bool,N,_>(|i|tiles.get(&point(i)).is_some_and(|&t|
             !blocked(t)&&(!dry||t!="deep water")))
     };
     let before= [false,true].map(|dry|reach_pairs(&components(&walk(&z.tiles,dry),&z.terrain)));
     let m=super::features::decorate_on_lakes(z.terrain.floor,teeth_disks,
-        super::features::Shore{tiles:&z.tiles,waterline:&z.overlay,diagonal_repairs:&z.opened_diagonals,trees:&z.trees},waterfall_slots,plant_groves)?;
+        super::features::Shore{tiles:&z.tiles,waterline:&z.overlay,diagonal_repairs:&z.opened_diagonals,trees:&z.trees},waterfall_slots,plant_groves,blizzards)?;
     if m.paint.keys().chain(m.actors.keys()).any(|p|z.overlay.contains_key(p)||z.opened_diagonals.contains_key(p)){return None;}
     z.terrain=m;
     z.tiles.extend(z.terrain.paint.iter().map(|(&p,&t)|(p,t)));

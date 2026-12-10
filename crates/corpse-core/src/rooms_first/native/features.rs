@@ -59,6 +59,7 @@ pub(super) struct Feature{
     pub flow:BTreeMap<Point,Point>,
     pub removed_doors:Cells,
     pub waterfall:Vec<Point>,
+    pub blizzard:Cells,
 }
 #[derive(Clone)]
 pub(super) struct Vent{
@@ -214,6 +215,8 @@ struct Features<'a>{
     waterfall_rooms:BTreeSet<usize>,
     waterfall_slots:bool,
     plant_groves:bool,
+    blizzards:bool,
+    blizzard_shapes:std::cell::OnceCell<Vec<super::lakes::Blob>>,
     waterfall_exits:Cells,
     count:Vec<usize>,
     milestone:Option<usize>,
@@ -229,6 +232,7 @@ impl Features<'_>{
         }
         if self.waterfall_slots && super::waterfalls::eligible(biome){list.push("waterfall");}
         if self.plant_groves && matches!(biome,3|4){list.push(PLANT_GROVE);}
+        if self.blizzards && biome==9 {list.push("blizzard");}
         list
     }
     fn adjacent_clean(&self,ids:&[usize])->bool{
@@ -285,6 +289,15 @@ impl Features<'_>{
             let trace=super::waterfalls::path(&room.tiles,|p|shore.tiles.get(&p).copied()
                 .unwrap_or(if shore.trees.contains(&p){"tree"}else{"wall"}),&avoid)?;
             return Some(Feature{kind,rooms:vec![i],anchor:trace[0],waterfall:trace,..Default::default()});
+        }
+        if kind=="blizzard" {
+            let shore=self.shore.as_ref()?;
+            let allowed=room.tiles.iter().copied().filter(|p| !self.fixed.contains(p)
+                && !self.paint.contains_key(p) && !self.actors.contains_key(p)
+                && matches!(shore.tiles.get(p).copied(),Some("snow"|"ice"))).collect();
+            let shapes=self.blizzard_shapes.get_or_init(||super::lakes::blizzard_shapes(self.f.seed,self.f.depth));
+            let blizzard=super::lakes::blizzard_patch(shapes,&allowed,room.center)?;
+            return Some(Feature{kind,rooms:vec![i],anchor:*blizzard.first()?,blizzard,..Default::default()});
         }
         let free=self.ground(i);
         if free.is_empty(){return None;}
@@ -455,6 +468,7 @@ impl Features<'_>{
             self.fixed.extend(f.waterfall.iter().copied());
             self.waterfall_rooms.extend(f.rooms.iter().copied());
         }
+        self.fixed.extend(f.blizzard.iter().copied());
         self.paint.extend(f.tiles.iter().map(|(&p,&t)|(p,t)));
         if let Some(kind)=f.actor{self.actors.insert(f.anchor,kind);}
         self.actors.extend(f.plants.iter().map(|&p|(p,PLANT_KIND)));
@@ -474,7 +488,7 @@ impl Features<'_>{
 pub(super) fn decorate(f:Floor)->Option<Terrain>{decorate_with_everdark(f,false,false)}
 
 pub(super) fn decorate_with_everdark(f:Floor,teeth_disks:bool,everdark:bool)->Option<Terrain>{
-    decorate_inner(f,teeth_disks,everdark,None,false,false)
+    decorate_inner(f,teeth_disks,everdark,None,false,false,false)
 }
 pub(super) fn bare(floor:Floor)->Option<Terrain>{
     let extra=BTreeMap::new();
@@ -482,10 +496,10 @@ pub(super) fn bare(floor:Floor)->Option<Terrain>{
     Some(Terrain{floor,control,extra,features:vec![],waterfalls:vec![],goal:vec![],blank:BTreeSet::new(),graph:vec![],
         kept_free:Cells::new(),removed_doors:Cells::new(),paint:BTreeMap::new(),actors:BTreeMap::new(),milestone:None})
 }
-pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>,waterfall_slots:bool,plant_groves:bool)->Option<Terrain>{
-    decorate_inner(f,teeth_disks,true,Some(shore),waterfall_slots,plant_groves)
+pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>,waterfall_slots:bool,plant_groves:bool,blizzards:bool)->Option<Terrain>{
+    decorate_inner(f,teeth_disks,true,Some(shore),waterfall_slots,plant_groves,blizzards)
 }
-fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>,waterfall_slots:bool,plant_groves:bool)->Option<Terrain>{
+fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>,waterfall_slots:bool,plant_groves:bool,blizzards:bool)->Option<Terrain>{
     let mut rng=Random::from_str(&format!("{}:{}:meaningful-terrain",f.seed,f.depth));
     let (graph,by_room,chains)=geometry(&f);
     let goal:Vec<_>=f.biomes.iter().map(|_|1+rng.below(2)).collect();
@@ -499,7 +513,7 @@ fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>
     if let Some(z)=&shore {fixed.extend(z.waterline.keys().chain(z.diagonal_repairs.keys()).copied());}
     let mut s=Features{f:&f,shore,features:vec![],blank:BTreeSet::new(),graph,by_room,chains,fixed,
         removed_doors:Cells::new(),paint:BTreeMap::new(),extra:BTreeMap::new(),actors:BTreeMap::new(),
-        used:BTreeSet::new(),waterfall_rooms:BTreeSet::new(),waterfall_slots,plant_groves,waterfall_exits,count:vec![0;goal.len()],goal,milestone:None};
+        used:BTreeSet::new(),waterfall_rooms:BTreeSet::new(),waterfall_slots,plant_groves,blizzards,blizzard_shapes:Default::default(),waterfall_exits,count:vec![0;goal.len()],goal,milestone:None};
     let mut order:Vec<_>=(0..f.biomes.len()).collect();
     rng.shuffle(&mut order);
     for _ in 0..2{
@@ -509,9 +523,9 @@ fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>
             rng.shuffle(&mut ids);
             let mut found=None;
             let may_pair=|a,b|s.count[s.part(b)]<s.goal[s.part(b)]&&s.can_mark(&[a,b]);
-            if (waterfall_slots && f.biomes[g]==6) || (plant_groves && matches!(f.biomes[g],3|4)) {
+            if (waterfall_slots && f.biomes[g]==6) || (plant_groves && matches!(f.biomes[g],3|4)) || (blizzards && f.biomes[g]==9) {
                 // Roll the feature before the room. Otherwise easy-to-place
-                // fungus can win before a valid waterfall or grove is tried.
+                // fungus can win before a valid waterfall, grove or blizzard is tried.
                 if let Some(&first)=ids.first(){
                     let mut options=s.options(first,everdark);
                     rng.shuffle(&mut options);
@@ -691,4 +705,25 @@ fn plant_groves_root_one_actor_per_five_final_brush_tiles(){
         }
         assert_eq!(seen>0,matches!(b,3|4),"biome {b}: {seen} groves");
     }
+}
+
+#[test]
+fn blizzard_is_a_native_icy_tundra_feature_without_a_terrain_paint() {
+    let tundra=vec![9;3];
+    let mut seen=0;
+    for seed in 1..=12 {
+        let Some(f)=biomes::build(seed,18,Some(tundra.clone())) else {continue};
+        let Some(z)=bare(f).and_then(|m|super::lakes::install_current(m,true)) else {continue};
+        let base=z.tiles.clone();
+        let Some(z)=super::lakes::finish_features_with_blizzard(z,true,true,true,true) else {continue};
+        for f in z.terrain.features.iter().filter(|f|f.kind=="blizzard") {
+            seen+=1;
+            assert_eq!(z.terrain.floor.biomes[z.terrain.floor.rooms[f.rooms[0]].part],9);
+            assert!(f.blizzard.len()>=4 && f.tiles.is_empty() && f.actor.is_none());
+            assert!(f.blizzard.iter().all(|p| matches!(base.get(p).copied(),Some("snow"|"ice"))
+                && base.get(p)==z.tiles.get(p) && !z.doors.contains(p)));
+        }
+        if seen>=2 {break;}
+    }
+    assert!(seen>=2,"expected separate tundra fixtures with blizzard masks");
 }

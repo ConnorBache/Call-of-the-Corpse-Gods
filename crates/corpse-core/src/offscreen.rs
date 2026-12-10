@@ -935,14 +935,15 @@ fn precise_actor_phase(head: &mut Run, pending: &mut Vec<Transfer>) -> Result<()
         if crate::beckoning_skip::consume(head,id){continue;}
         let before_action=actor(head,id).unwrap().clone();
         let (result,receipt)=crate::revision52_speed::measure(id,false,|| -> Result<(),String> {
-        if !was_paralyzed && (crate::ai::automatic_birth_twins(head,id,false).map_err(|e| e.to_string())?
+        let blizzard_rest = tick%2.==0. && crate::rooms_first::blizzard_slows(head,&before_action);
+        if !was_paralyzed && !blizzard_rest && (crate::ai::automatic_birth_twins(head,id,false).map_err(|e| e.to_string())?
             || crate::revision50_control_amulets::discord_turn(head,id,false).map_err(|e|e.to_string())?) {
             occupied=head.actors_at(depth).iter().filter(|a|!a.dead.value_or(false)).map(|a|a.y as usize*width+a.x as usize).collect();
             return Ok(());
         }
         let mut a = actor(head, id).unwrap().clone();
         if a.state != "hunting" && !was_paralyzed
-            && !(c(&a,"slowed")>0. && tick%2.==0.)
+            && !blizzard_rest && !(c(&a,"slowed")>0. && tick%2.==0.)
             && crate::revision52_dragon_flight::landing_turn(head,id).map_err(|e|e.to_string())? {
             occupied=head.actors_at(depth).iter().filter(|a|!a.dead.value_or(false)).map(|a|a.y as usize*width+a.x as usize).collect();
             return Ok(());
@@ -961,7 +962,8 @@ fn precise_actor_phase(head: &mut Run, pending: &mut Vec<Transfer>) -> Result<()
             return Ok(());
         }
         let a = actor(head, id).unwrap().clone();
-        let may_move = !was_paralyzed && !((c(&a, "slowed") > 0.
+        let blizzard_rest = tick%2.==0. && crate::rooms_first::blizzard_slows(head,&a);
+        let may_move = !was_paralyzed && !blizzard_rest && !((c(&a, "slowed") > 0.
             || a.abilities.iter().any(|s| s == "enemy:pale:slow" || s == "enemy:beast:slow")) && tick % 2. == 0.);
         if !was_paralyzed && crate::creature_feeding::take_turn(head, id, may_move, false).map_err(|e| e.to_string())? {
             let a = actor(head, id).unwrap();
@@ -971,6 +973,7 @@ fn precise_actor_phase(head: &mut Run, pending: &mut Vec<Transfer>) -> Result<()
         }
         if (a.state != "hunting" && c(&a, "monsterInventorFleeing") <= 0.)
             || was_paralyzed
+            || blizzard_rest
             || ((c(&a, "slowed") > 0.
                 || a.abilities
                     .iter()
