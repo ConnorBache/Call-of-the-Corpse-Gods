@@ -13,6 +13,7 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
       RUST_MIN_STACK: '16777216'
+      CORPSE_WATERFALL_CAPTURE: 'waterfall-capture'
     steps:
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
@@ -26,3 +27,7 @@ jobs:
       run: |
         cargo test --locked -p corpse-desktop --bin corpse-desktop waterfall -- --nocapture
         cargo test --locked -p corpse-desktop --bin corpse-desktop inspection_ui::
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: waterfall-native-view
+        path: waterfall-capture

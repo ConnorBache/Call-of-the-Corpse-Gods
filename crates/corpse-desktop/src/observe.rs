@@ -3611,3 +3611,50 @@ mod wall_face_tests {
         assert!(remembered.2);
     }
 }
+
+#[cfg(test)]
+mod waterfall_integration_tests{
+    use super::*;
+
+    #[test]
+    fn generated_waterfall_survives_save_and_is_rendered_and_inspectable(){
+        let mut run=corpse_core::startup::create_avatar_run_rooms_first_native("waterfall-render-test").unwrap();
+        corpse_core::startup::ensure_floors(&mut run,30).unwrap();
+        let save=corpse_core::storage::serialize(&run).unwrap();
+        let mut run=corpse_core::storage::deserialize(&save).unwrap();
+        let depth=run.floors.iter().find(|f|f.rooms_first_waterfalls.as_ref().is_some()).expect("generated waterfall").depth;
+        run.depth=depth;
+        let f=run.floor().unwrap();
+        let width=f.width();
+        let at=*f.rooms_first_waterfalls.as_ref().unwrap().iter()
+            .find(|(_,mark)|**mark&corpse_core::rooms_first::WATERFALL_DROP!=0).unwrap().0;
+        assert_eq!(f.tiles[at],"chasm");
+        let unseen=observe(&run);
+        for c in unseen.terrain_snapshot.as_ref().unwrap().cells.iter().filter(|c|!c.current&&!c.remembered){
+            assert_eq!(c.rooms_waterfall,0,"unseen waterfall metadata must not leak");
+        }
+        run.player.conditions.insert("allSeeingReveal".into(),1.);
+        run.player.conditions.insert("allSeeingDepth".into(),depth);
+        let actual=observe(&run);
+        assert!(actual.cells[..actual.terrain_count].iter().any(|c|c.waterfall!=0));
+        let report=crate::inspection_ui::observe_tile(&run,at%width,at/width);
+        assert!(report.scene.to_lowercase().contains("waterfall"),"{:?}",report.scene);
+        let mut p=crate::render::Painter::new();
+        p.try_resize(1280,800).unwrap();
+        p.set_responsive_canvas(true);
+        p.game_at(&actual,"",false,550.);
+        let actual_pixels=p.pixels.clone();
+        run.floor_mut().unwrap().rooms_first_waterfalls=corpse_core::Field::Missing;
+        let control=observe(&run);
+        p.game_at(&control,"",false,550.);
+        assert_ne!(p.pixels,actual_pixels);
+        if let Ok(dir)=std::env::var("CORPSE_WATERFALL_CAPTURE"){
+            std::fs::create_dir_all(&dir).unwrap();
+            let file=std::fs::File::create(format!("{dir}/native-waterfall-floor-{depth:.0}.png")).unwrap();
+            let mut png=png::Encoder::new(file,p.width as u32,p.height as u32);
+            png.set_color(png::ColorType::Rgba);
+            png.set_depth(png::BitDepth::Eight);
+            png.write_header().unwrap().write_image_data(&actual_pixels).unwrap();
+        }
+    }
+}
