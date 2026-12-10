@@ -3105,3 +3105,17 @@ Witch Covens can roll on floors 10–39 wherever the Witch habitat is active. Th
 new debut check is constant work; the existing habitat lookup remains O(P)
 over P horde entries. Both changes are latched at run creation for replay and
 save compatibility; they do not change the previous rules for existing runs.
+
+### Tongue Slides
+Native Rooms First rolls Tongue Slides as a river-style room feature in Hell,
+Belly of the Beast, and R'lyeh. It reuses the bounded wall-to-wall river trace,
+path-preserving checks, and side-bank automaton, with solid gums instead of
+shallow water. The wire pass stores facing and terminal state once per slide cell
+in the saved material array (O(S log S + V log S) time and O(S) extra space
+for S slide cells and V floor cells). Save/replay birth data locks old generation.
+On committed tile entry only, a grounded waking actor follows the slide until
+the terminal or an obstruction. A route of L hops takes O(L * A) occupancy
+checks for A floor actors (plus existing passability helpers) and O(1) extra
+space, with L bounded by V. The final arrival uses the normal movement hooks
+once; there are no extra turn, water, or RNG ticks. Renderer and inspector look
+up the existing observed material/terrain in constant time.

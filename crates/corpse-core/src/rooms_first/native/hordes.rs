@@ -374,7 +374,7 @@ fn graph_impassable(tile:&str)->bool {
 }
 
 fn unsafe_tile(tile:&str)->bool {
-    matches!(tile,"deep water"|"lava"|"acid"|"acid river"|"hellfire"|"hellfire river"|"brimstone"|
+    matches!(tile,"deep water"|"tongue slide"|"lava"|"acid"|"acid river"|"hellfire"|"hellfire river"|"brimstone"|
         "ground vent"|"wrongspace"|"speed-up"|"brush"|"portal"|"chasm"|"mouth"|"teeth"|"ice")
 }
 

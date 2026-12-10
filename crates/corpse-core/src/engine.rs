@@ -1553,6 +1553,7 @@ pub(crate) fn finish_actor_arrival(
     r: &mut Run, id: f64, old: usize, voluntary_chasm: bool,
     grapple: Option<crate::revision50_grappler::DragSnapshot>,
 ) -> Result<(), EngineError> {
+    crate::rooms_first::slide_tongue(r,id,old);
     if crate::revision50::enabled(r) {
         let w=r.floor().unwrap().width();
         if actor(r,id).is_some_and(|a|a.x!=(old%w)as f64||a.y!=(old/w)as f64) {crate::revision50_control_amulets::break_roots(r,id);}
@@ -5264,6 +5265,7 @@ fn ordinary_timeweave_edge(r:&Run,a:&Actor,x:f64,y:f64)->Option<(crate::timeweav
     let(dx,dy)=((a.x-x).abs(),(a.y-y).abs());if dx>1.||dy>1.||(dx==0.&&dy==0.){return None;}
     let from=a.y as usize*w+a.x as usize;let to=y as usize*w+x as usize;
     if from>u32::MAX as usize||to>u32::MAX as usize||matches!(f.tiles.get(to)?.as_str(),"up"|"down"|"pit"|"chasm")
+        || (crate::rooms_first::tongue_at(f,to)&&!crate::environment::is_flying_in(r,a))
         || crate::portals::pair_at(f,from).is_some()||crate::portals::pair_at(f,to).is_some(){return None;}
     let plane=if crate::dreamwalking::context_dream(r){Plane::Dream}else{Plane::Waking};
     Some((Cell{floor:r.depth as u32,plane,tile:from as u32},Cell{floor:r.depth as u32,plane,tile:to as u32}))
@@ -5810,4 +5812,36 @@ fn blizzard_player_wait_uses_two_one_or_zero_world_turns_as_expected() {
         dispatch_inner(&mut r,&Command::Wait).unwrap();
         assert_eq!(r.tick-tick,expected,"inside={inside} fast={fast} haste={haste}");
     }
+}
+
+#[test]
+fn tongue_slide_resolves_bent_route_in_one_action() {
+    let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+    r.simulation_revision=41.0.into();
+    r.player.x=10.;r.player.y=10.;r.player.abilities.clear();r.player.active.clear();r.player.conditions.clear();
+    r.player.hp=10000.;r.player.max_hp=10000.;r.offers.clear();
+    for a in r.actors.values_mut(){*a=std::sync::Arc::new(Vec::new());}
+    for g in r.ground.values_mut(){*g=std::sync::Arc::new(Vec::new());}
+    let f=r.floor_mut().unwrap();
+    for tile in &mut f.tiles {*tile="floor".into();}
+    f.environment=Field::Missing;f.doors=Field::Missing;f.vents=Field::Missing;
+    f.currents=Field::Missing;f.mud=Field::Missing;f.slime=Field::Missing;f.roots=Field::Missing;
+    let w=f.width();
+    let mut artwork=vec!["bare ground".to_string();f.tiles.len()];
+    let mut materials=vec![None;f.tiles.len()];
+    for (x,y,finish) in [(11,10,"Tongue east"),(12,10,"Tongue south"),(12,11,"Tongue east"),(13,11,"Tongue end east")]{
+        artwork[y*w+x]="tongue slide".into();
+        materials[y*w+x]=Some(finish.into());
+    }
+    artwork[11*w+14]="gums".into();
+    f.rooms_first_terrain=artwork.into();f.rooms_first_materials=materials.into();
+    let mut flier=r.clone();
+    flier.player.conditions.insert("flying".into(),50.);
+    let initial=r.tick;
+    assert!(dispatch(&mut r,&Command::Move{dx:1.,dy:0.}).unwrap().took_turn);
+    assert_eq!((r.player.x,r.player.y),(13.,11.));
+    assert_eq!(r.tick,initial+1.);
+    assert!(dispatch(&mut flier,&Command::Move{dx:1.,dy:0.}).unwrap().took_turn);
+    assert_eq!((flier.player.x,flier.player.y),(11.,10.));
+    assert_eq!(flier.tick,initial+1.);
 }
