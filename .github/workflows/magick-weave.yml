@@ -18,7 +18,7 @@ jobs:
       - name: Verify exact source tree
         run: |
           git rm --cached .github/workflows/magick-weave.yml
-          test "$(git write-tree)" = "05f8702afd3a2ff5a4291abdb42ea4c50cae9fef"
+          test "$(git write-tree)" = "6a97c2351ff671f746dc3ce141201eda9965294b"
       - name: Verify native curves, casting, saves, and legacy linear replays
         run: |
           cargo test --locked -p corpse-core --lib alternating_magick
