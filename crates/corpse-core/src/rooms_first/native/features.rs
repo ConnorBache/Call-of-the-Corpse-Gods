@@ -396,7 +396,7 @@ impl Features<'_>{
                 for _ in 0..4{
                     let path=river_geometry(self.f,i,&free,&forbid,rng)?;
                     let river:Cells=path.iter().copied().collect();
-                    if (kind!="river"||self.shore.is_some())&&!self.keeps_exits(i,&river){continue;}
+                    if kind!="river"&&!self.keeps_exits(i,&river){continue;}
                     let bank=|p:&Point|free.contains(p)||carve.contains(p);
                     let inner:Cells=ring(&river).into_iter().filter(bank).collect();
                     let outer:Cells=ring(&river.union(&inner).copied().collect()).into_iter().filter(bank).collect();
