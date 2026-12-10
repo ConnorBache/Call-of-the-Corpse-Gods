@@ -1,0 +1,26 @@
+name: Verify Tongue Slides
+on:
+  push:
+    branches: [qa/r52-tongue-slides-20261210-return]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    env:
+      RUST_MIN_STACK: "33554432"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: a3062c0f5ff50adf5209b45da10a8580eaf3605a
+          persist-credentials: false
+      - name: Verify Tongue Slides and unchanged water river geometry
+        run: |
+          test "$(git write-tree)" = "f63833a7d48acf67225b79bc51fac760c14f7988"
+          cargo test --locked -p corpse-core --lib tongue_slide
+          cargo test --locked -p corpse-core --lib water_rivers_have_wall_to_wall_currents_and_only_side_banks
+          cargo test --locked -p corpse-core --lib magick_pacing_and_floor_ten_coven_reach_native_payload
+      - name: Compile desktop and tests
+        run: cargo check --locked -p corpse-desktop --tests
