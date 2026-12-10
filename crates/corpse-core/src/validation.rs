@@ -150,7 +150,7 @@ pub fn validate_value(v: &Value) -> Result<()> {
     if let Some(phase)=v.get("fastActionPhase").filter(|v|!v.is_null()) {
         req(revision>=52. && one(phase,&["haste","normal"]) && v["phase"]=="normal", "Fast action phase")?;
     }
-    req(revision_ability_fields(v, revision, if revision==52. && v["compressedDepths"]==true && v["lootRedesignBirth"]==true {crate::revision52_amulet_tiers::UPGRADE_MAX_TIER} else {crate::revision52_amulet_tiers::MAX_TIER}, v["linearAmuletDamageBirth"]==true, v["unlimitedControlAmuletsFrom"].as_u64().is_some() && v.get("amuletRulesFrom").is_none_or(|policy|!policy.is_null())), "revision-specific ability, reserve or trail")?;
+    req(revision_ability_fields(v, revision, if revision==52. && v["compressedDepths"]==true && v["lootRedesignBirth"]==true {crate::revision52_amulet_tiers::UPGRADE_MAX_TIER} else {crate::revision52_amulet_tiers::MAX_TIER}, v["linearAmuletDamageBirth"]==true, v["unlimited_control_amulets_from"].as_u64().is_some() && v.get("amuletRulesFrom").is_none_or(|policy|!policy.is_null())), "revision-specific ability, reserve or trail")?;
     req(
         optional(v, "veridianSapHarvested", Value::is_boolean),
         "Veridian sap flag",

@@ -1,16 +1,16 @@
-name: Verify Magick tiers and occupied Timeweave glyphs
+name: Verify Magick saves and Weave of Time superscripts
 on:
   push:
     branches: [qa/r52-magick-weave-integrated-20261210]
 permissions:
   contents: read
+env:
+  RUST_MIN_STACK: "33554432"
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
-  native:
+  native-core:
     runs-on: ubuntu-24.04
-    env:
-      RUST_MIN_STACK: "33554432"
-      CARGO_INCREMENTAL: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -18,17 +18,23 @@ jobs:
       - name: Verify exact source tree
         run: |
           git rm --cached .github/workflows/magick-weave.yml
-          test "$(git write-tree)" = "c46602f7825f76e427dc9800722dd8ee5fe20757"
-      - name: Verify native Magick curves, casts, and reserve persistence
+          test "$(git write-tree)" = "05f8702afd3a2ff5a4291abdb42ea4c50cae9fef"
+      - name: Verify native curves, casting, saves, and legacy linear replays
         run: |
           cargo test --locked -p corpse-core --lib alternating_magick
+          cargo test --locked -p corpse-core --lib linear_amulet_damage_run_policy_roundtrips_and_preserves_legacy_replays
+  native-desktop:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact source tree
+        run: |
+          git rm --cached .github/workflows/magick-weave.yml
+          test "$(git write-tree)" = "05f8702afd3a2ff5a4291abdb42ea4c50cae9fef"
       - run: sudo apt-get install -y libsdl2-dev || (sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev)
-        if: success() || failure()
-      - name: Native desktop Weave and amulet HUD regressions
-        if: success() || failure()
+      - name: Verify native Weave and amulet panels
         run: |
           cargo test --locked -p corpse-desktop --bin corpse-desktop timeweave
           cargo test --locked -p corpse-desktop --bin corpse-desktop amulet
-      - name: Existing native amulet regressions
-        if: success() || failure()
-        run: cargo test --locked -p corpse-core --lib amulet

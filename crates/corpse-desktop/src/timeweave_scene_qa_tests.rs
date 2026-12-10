@@ -37,12 +37,13 @@ mod scene_qa {
         let mut occupied=bare.clone();
         let depth=occupied.depth;
         let ground=corpse_core::GroundItem{x:12.,y:14.,item:corpse_core::Item{
-            id:999.,kind:"potion".into(),name:"Potion".into(),..Default::default()
+            id:999.,kind:"potion".into(),name:"Potion of Healing".into(),glyph:"!".into(),
+            effect:"healing".to_owned().into(),identified:true.into(),..Default::default()
         },..Default::default()};
         occupied.ground.insert(depth.to_string(),Arc::new(vec![ground]));
         let mut dead=occupied.player.clone();
         dead.id=1000.;dead.x=13.;dead.y=14.;dead.hp=0.;dead.dead=true.into();
-        dead.name="Giant Rat".into();dead.glyph="r".into();
+        dead.name="Giant Rat".into();dead.glyph="r".into();dead.state="hunting".into();
         let mut alive=dead.clone();
         alive.id=1001.;alive.x=14.;alive.hp=12.;alive.dead=false.into();
         occupied.actors_at_mut(depth).extend([dead,alive]);

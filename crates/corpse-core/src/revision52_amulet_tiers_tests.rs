@@ -463,13 +463,16 @@ fn linear_amulet_damage_run_policy_roundtrips_and_preserves_legacy_replays() {
     let restored = crate::storage::deserialize(&crate::storage::serialize(&r).unwrap()).unwrap();
     assert_eq!(restored.linear_amulet_damage_birth, Field::Value(true));
     let mut record = crate::replay::ReplayRecord::from_run(&r);
+    let item = amulet("firebolt", 9, 901.);
+    let modern = crate::replay::ReplaySession::create(record.clone(), false).unwrap().engine.run;
+    assert_eq!(profile(&modern, &item).unwrap().direct_damage, 152.);
+    record.unlimited_control_amulets_from = Field::Missing;
     let replayed = crate::replay::ReplaySession::create(record.clone(), false).unwrap().engine.run;
     assert_eq!(replayed.linear_amulet_damage_birth, Field::Value(true));
+    assert_eq!(profile(&replayed, &item).unwrap().direct_damage, 128.);
     record.linear_amulet_damage_birth = Field::Missing;
     let legacy = crate::replay::ReplaySession::create(record, false).unwrap().engine.run;
     assert!(legacy.linear_amulet_damage_birth.is_missing());
-    let item = amulet("firebolt", 9, 901.);
-    assert_eq!(profile(&replayed, &item).unwrap().direct_damage, 128.);
     assert_eq!(profile(&legacy, &item).unwrap().direct_damage, DAMAGE[8][1]);
 }
 
