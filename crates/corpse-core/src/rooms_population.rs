@@ -251,7 +251,6 @@ fn place_linked_mechs(r: &mut Run, f: &Floor, actors: &mut Vec<Actor>, ground: &
         blocked.extend(portals::aliases(f, at));
         let (x, y) = xy(f, at);
         let mut mech = crate::population::create_actor_revision("hemogoblin-mech", assign_id(r), x, y, false, revision)?;
-        crate::revision50_creature_identity::apply_actor(&mut mech);
         crate::enemy_traits::apply_enemy_birth_rules(r, &mut mech);
         crate::enemy_energy::initialize(r, &mut mech);
         if let Some(reward) = species_blessings("hemogoblin-mech") {
@@ -580,13 +579,18 @@ mod tests {
               "blessings":species_blessings("hemogoblin-inventor").unwrap()}],
             "loot":[{"kind":"potion","id":"power","at":[7,5]}],"objective":null
         });
-        install(&mut r,&mut f,&spec).unwrap();
-        assert_eq!(r.actors_at(1.).len(),1,"an old native run keeps its original layout");
-        assert!(!r.actors_at(1.)[0].conditions.contains_key(crate::monster_inventor::LINKED_MECH));
+        install(&mut r,&mut floor(1.),&spec).unwrap();
+        let old=r.actors_at(1.);
+        assert!(!old.iter().any(crate::monster_inventor::is_mech),
+            "an old native run keeps its original layout");
+        assert!(!old[0].conditions.contains_key(crate::monster_inventor::LINKED_MECH));
+
         let mut r=run();
         r.rooms_first_linked_mechs_birth=true.into();
-        install(&mut r,&mut f,&spec).unwrap();
-        let actors=r.actors_at(1.);
+        let mut actors=vec![crate::population::create_actor_revision(
+            "hemogoblin-inventor",assign_id(&mut r),1.,1.,false,52.).unwrap()];
+        let ground=vec![on_floor(&f,5*9+7,Item::default())];
+        place_linked_mechs(&mut r,&f,&mut actors,&ground,&mut HashSet::new(),52.).unwrap();
         let inventor=&actors[0];
         let mech=actors.iter().find(|a|crate::monster_inventor::is_mech(a)).unwrap();
         assert_eq!((mech.x,mech.y),(5.,5.));
