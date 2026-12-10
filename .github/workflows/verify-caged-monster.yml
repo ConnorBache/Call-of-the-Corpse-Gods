@@ -1,0 +1,34 @@
+name: Verify Dungeon Caged Monsters
+on:
+  push:
+    branches: [qa/r52-caged-monster-20261210]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    env:
+      RUST_MIN_STACK: "33554432"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d669b3411836dd95067cb8cea58d4c101000122f
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: review
+          persist-credentials: false
+      - name: Verify exact source tree
+        working-directory: source
+        run: |
+          gzip -dc ../review/verification/caged-monster.patch.gz | git apply --index
+          git diff --cached --check
+          test "$(git write-tree)" = "58d9cca66b36d6ce1a4adf082ce681ff8475d350"
+      - name: Run cage tests and check desktop targets
+        working-directory: source
+        run: |
+          cargo test --locked -p corpse-core --lib caged_monster -- --nocapture
+          cargo check --locked -p corpse-desktop --tests
