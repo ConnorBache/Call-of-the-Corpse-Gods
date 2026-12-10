@@ -1453,7 +1453,7 @@ fn longest_tinkered_amulet_name(p: &Painter, revision: f64) -> String {
         let name = corpse_core::revision50_amulet_effects::display_name(&item).unwrap();
         for a in progression::catalog_for_revision(revision).iter().filter(|a| !a.id.starts_with("kative-")) {
             let ability = crate::ability_ui::display_text(&a.name);
-            let label = jewelry_label(format!("Tier 4 {name} and {ability}"), "Amulet", false);
+            let label = crate::display_names::amulet_item(&format!("Tier 4 {name} and {ability}")).unwrap();
             let measured = p.measure_text_role(Role::Inventory, &label, 14);
             if measured > width { width = measured; longest = label; }
         }
@@ -1836,6 +1836,9 @@ pub(crate) fn ground_name(run: &Run, i: &Item) -> String {
     let Some(kind) = jewelry_kind(i) else {
         return if corpse_core::revision50::enabled(run){displayed_name(run,i)}else{i.name.clone()};
     };
+    if let Some(base)=amulet_base(i) {
+        return format!("{base}{}",crate::display_names::amulet_suffix(floor_panel_amulet_tier(run,i)));
+    }
     let catalog_name = if corpse_core::revision50::enabled(run) {
         corpse_core::revision50_rings::display_name(i)
             .or_else(||corpse_core::revision50_amulet_effects::display_name(i))
@@ -1845,15 +1848,16 @@ pub(crate) fn ground_name(run: &Run, i: &Item) -> String {
 
 pub(crate) fn floor_panel_amulet_tier(run: &Run, i: &Item) -> Option<u8> {
     use corpse_core::revision52_amulet_tiers as tiers;
-    if !tiers::enabled(run) || i.kind != "amulet" { return None; }
-    tiers::profile(run, i).map(|p| p.tier)
+    if i.kind!="amulet" || amulet_base(i).is_none() {return None;}
+    Some(tiers::profile(run,i).map_or(1,|p|p.tier))
 }
 
-/// The floor rail is distinct from the tile inspector and carried-item names.
+pub(crate) fn amulet_base(i:&Item)->Option<String> {
+    crate::display_names::amulet_base(corpse_core::revision50_amulet_effects::display_name(i)?)
+}
+
 pub(crate) fn floor_panel_name(run: &Run, i: &Item) -> String {
-    let mut name = ground_name(run, i);
-    name.push_str(&crate::game_hud::tier_suffix(floor_panel_amulet_tier(run, i)));
-    name
+    ground_name(run,i)
 }
 
 pub(crate) fn ground_description(run: &Run, i: &Item) -> String {
@@ -1882,7 +1886,9 @@ pub(crate) fn displayed_name(run: &Run, i: &Item) -> String {
     } else {
         i.name.clone()
     };
-    let name = if let Some(kind) = jewelry_kind(i) { jewelry_label(name,kind,false) } else { name };
+    let name = if i.kind == "amulet" {
+        crate::display_names::amulet_item(&name).unwrap_or_else(||jewelry_label(name,"Amulet",false))
+    } else if let Some(kind) = jewelry_kind(i) { jewelry_label(name,kind,false) } else { name };
     let name = if jewelry_kind(i).is_some() {crate::ability_ui::display_text(&name).into_owned()}
         else if i.kind=="heart" {crate::display_names::present(&name).into_owned()} else {name};
     let name = name.replace("Potion of Offense", "Potion of Damage").replace("Potion of Defense", "Potion of HP").replace("Potion of offense", "Potion of Damage").replace("Potion of defense", "Potion of HP");
@@ -3845,7 +3851,7 @@ mod widest_amulet_tests {
         let mut p = Painter::new();
         let longest = longest_tinkered_amulet_name(&p, 52.);
         eprintln!("Widest amulet: {} ({} px)", longest, p.measure_text_role(Role::Inventory, &longest, 14));
-        assert!(longest.starts_with("Tier 4 ") && longest.contains(" Amulet and "));
+        assert!(longest.contains(" Amulet +3 and "));
         let mut view = PackView::observe(&run);
         view.configure(&p, p.frame().map.tuple());
         assert!(view.layout.bounds.2 > 760);

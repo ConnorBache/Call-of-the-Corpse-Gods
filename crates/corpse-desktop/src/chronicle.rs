@@ -138,6 +138,17 @@ mod tests {
         assert_eq!(g[2].message, "hit");
     }
     #[test]
+    fn both_chronicle_views_project_the_same_amulet_names_without_editing_history() {
+        let raw=["You pick up Tier 6 Amulet of Poison.", "You activate Tier 2 Amulet of Teleportation.",
+            "You drop Amulet of Lightning.", "You pick up a heart."].map(str::to_owned);
+        let prior=raw.clone();
+        let expected=["You picked up a poison amulet +5.", "You activate Vanish Amulet +1.",
+            "You drop Lightning Amulet +0.", "You pick up a heart."];
+        assert_eq!(raw.iter().map(|s|present(s)).collect::<Vec<_>>(),expected);
+        assert_eq!(compact(&raw,&[]).into_iter().map(|g|g.message).collect::<Vec<_>>(),expected);
+        assert_eq!(raw,prior);
+    }
+    #[test]
     fn source_priority_order() {
         assert_eq!(event("You hear an explosion!"), "explosion");
         assert_eq!(event("Poison kills Blorb."), "death");
@@ -214,7 +225,8 @@ pub fn present(message: &str) -> String {
         "bite", "bites", "slash", "slashes", "skewer", "skewers", "pierce", "pierces",
         "sting", "stings", "gore", "gores", "crush", "crushes", "claw", "claws",
         "kill", "kills", "attack", "attacks"];
-    let mut output = crate::ability_ui::display_text(message).into_owned();
+    let amulets=crate::display_names::amulet_chronicle(message);
+    let mut output = crate::ability_ui::display_text(&amulets).into_owned();
     if names.iter().any(|name| message.strip_prefix(name).is_some_and(|tail|
         VERBS.iter().any(|verb| tail.strip_prefix(" tries to ").or_else(|| tail.strip_prefix(' '))
             .and_then(|s|s.strip_prefix(verb)).is_some_and(|s|s.starts_with(' '))))) {
