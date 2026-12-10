@@ -37,7 +37,7 @@ fn trait_(a: &Actor, s: &str) -> bool {
 pub(crate) const LINKED_MECH: &str = "monsterLinkedMechId";
 pub(crate) const LINKED_INVENTOR: &str = "monsterLinkedInventorId";
 pub(crate) fn is_inventor(a: &Actor) -> bool {
-    a.creature_kind.as_ref().is_some_and(|kind| kind == "hemogoblin-inventor")
+    a.creature_kind.as_ref().is_some_and(|kind| kind == "hemogoblin-inventor") || trait_(a, "inventor")
 }
 pub(crate) fn link(inventor: &mut Actor, mech: &mut Actor) {
     inventor.conditions.insert(LINKED_MECH.into(), mech.id);
