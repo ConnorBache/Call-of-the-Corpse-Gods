@@ -49,6 +49,28 @@ fn traps_for(biome:usize,modern:bool)->&'static [&'static str] {
     }
 }
 
+pub(super) const GROUND_ARMS:&str="ground arms";
+
+fn ground_arms_eligible(biome:usize,current:bool)->bool{
+    current && matches!(biome,10|11)
+}
+
+// O(F log F) per patch site scan, O(F) scratch, with at most thirteen
+// lookups per candidate center. Roll the radius uniformly when both fit.
+fn ground_arms_patch(free:&Cells,rng:&mut Random)->Option<(Point,Cells)>{
+    const OFFSETS:[Point;13]=[
+        (0,0),(-1,0),(1,0),(0,-1),(0,1),
+        (-2,0),(2,0),(0,-2),(0,2),(-1,-1),(-1,1),(1,-1),(1,1),
+    ];
+    let fits=|p:Point,area:usize|OFFSETS[..area].iter().all(|&d|free.contains(&add(p,d)));
+    let small:Vec<_>=free.iter().copied().filter(|&p|fits(p,5)).collect();
+    if small.is_empty(){return None;}
+    let large:Vec<_>=small.iter().copied().filter(|&p|fits(p,13)).collect();
+    let (area,centers)=if !large.is_empty() && rng.below(2)==1 {(13,large)}else{(5,small)};
+    let p=centers[rng.below(centers.len())];
+    Some((p,OFFSETS[..area].iter().copied().map(|d|add(p,d)).collect()))
+}
+
 fn hazardous(t:&str)->bool {matches!(t,"chasm"|"mouth"|"hellfire river"|"acid river"|"acid")}
 fn safe(t:&str)->bool {
     matches!(t,"chiseled stone"|"rocky earth"|"flesh"|"grass"|"sand"|"uneven stone"|
@@ -260,6 +282,7 @@ impl Features<'_>{
         if self.plant_groves && matches!(biome,3|4){list.push(PLANT_GROVE);}
         if self.shifting_pits && matches!(biome,10|12|13) {list.push("shifting pit");}
         list.extend(traps_for(biome,self.shifting_pits));
+        if ground_arms_eligible(biome,self.shifting_pits){list.push(GROUND_ARMS);}
         if self.blizzards && matches!(biome,6|9) {list.push("blizzard");}
         list
     }
@@ -340,6 +363,10 @@ impl Features<'_>{
         let pick=|xs:&Cells,r:&mut Random|xs.iter().nth(r.below(xs.len())).copied().unwrap();
         let gas_roll=|r:&mut Random|{ let gas=["caustic","paralysis","flammable"][r.below(3)];r.below(12);gas };
         match kind {
+            GROUND_ARMS=>{
+                let (p,patch)=ground_arms_patch(&free,rng)?;
+                Some(new(paint(&patch,kind),p))
+            },
             kind if is_trap(kind) => {
                 let p=pick(&free,rng);
                 Some(new(BTreeMap::from([(p,kind)]),p))
@@ -893,4 +920,57 @@ fn thrown_landing_traps_generate_intact_after_lakes_and_before_stairs(){
         }
         assert_eq!(observed,traps_for(biome,true).iter().copied().collect(),"biome {biome}");
     }
+}
+
+#[test]
+fn ground_arms_generation_limits_biomes_and_uses_complete_circular_footprints(){
+    for biome in 0..14{
+        assert!(!ground_arms_eligible(biome,false));
+        assert_eq!(ground_arms_eligible(biome,true),matches!(biome,10|11));
+    }
+    let free=disk((5,5));
+    let mut rng=Random::from_str("ground arms disk size");
+    let mut sizes=BTreeSet::new();
+    for _ in 0..64{
+        let (anchor,patch)=ground_arms_patch(&free,&mut rng).unwrap();
+        sizes.insert(patch.len());
+        assert!(patch.is_subset(&free));
+        let want=if patch.len()==13{disk(anchor)}else{std::iter::once(anchor).chain(neighbors(anchor)).collect()};
+        assert_eq!(patch,want);
+    }
+    assert_eq!(sizes,BTreeSet::from([5,13]));
+    let small:Cells=std::iter::once((1,1)).chain(neighbors((1,1))).collect();
+    assert_eq!(ground_arms_patch(&small,&mut rng).unwrap().1,small);
+    let line=Cells::from([(1,1),(1,2),(1,3)]);
+    assert!(ground_arms_patch(&line,&mut rng).is_none());
+    assert!(ground_arms_patch(&Cells::new(),&mut rng).is_none());
+    assert!(!super::lakes::blocked(GROUND_ARMS));
+}
+
+#[test]
+fn ground_arms_generation_respects_real_post_lake_placement(){
+    let mut sizes=BTreeSet::new();
+    for b in [10,11]{
+        let mut found=false;
+        for seed in 260..350{
+            let Some(f)=biomes::build(seed,26,Some(vec![b;3]))else{continue;};
+            let Some(base)=bare(f).and_then(|t|super::lakes::install_before_doors(t,true,true))else{continue;};
+            let Some(z)=super::lakes::finish_features_with_shifting(base,true,true,true,true,true)else{continue;};
+            for arms in z.terrain.features.iter().filter(|f|f.kind==GROUND_ARMS){
+                found=true;
+                let area=arms.tiles.len();
+                sizes.insert(area);
+                assert!(matches!(area,5|13));
+                let expected=if area==13{disk(arms.anchor)}
+                    else{std::iter::once(arms.anchor).chain(neighbors(arms.anchor)).collect()};
+                assert_eq!(arms.tiles.keys().copied().collect::<Cells>(),expected);
+                assert!(arms.tiles.keys().all(|&p|z.tile_at(p)==GROUND_ARMS
+                    &&z.terrain.floor.rooms[arms.rooms[0]].tiles.contains(&p)
+                    &&!z.overlay.contains_key(&p)&&!z.doors.contains(&p)));
+            }
+            if found&&sizes.len()==2{break;}
+        }
+        assert!(found,"biome {b} should generate at least one patch");
+    }
+    assert_eq!(sizes,BTreeSet::from([5,13]),"sample must exercise both radii");
 }

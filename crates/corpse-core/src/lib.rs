@@ -93,6 +93,7 @@ pub mod fast_mode;
 
 pub mod projectiles;
 pub mod impact_traps;
+pub mod ground_arms;
 
 pub mod travel;
 

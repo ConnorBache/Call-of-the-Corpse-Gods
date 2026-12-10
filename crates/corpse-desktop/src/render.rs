@@ -106,6 +106,7 @@ pub enum Animation {
     WardPulse { speed: f64 },
     Torch,
     Waterfall,
+    GroundArms,
 }
 #[derive(Clone, Copy, PartialEq)]
 #[cfg_attr(test, derive(Debug))]
@@ -897,6 +898,43 @@ impl Painter {
         let shift=water_shift(phase,h,self.scale);
         self.map_identity_alpha_shifted(glyph,x+padx,y+pady,(w-2*padx).max(1),
             (h-2*pady).max(1),ink,1.,None,shift);
+    }
+    /// A little 9 with a gently swaying loop and a fixed tail at its root.
+    /// All antialiased strokes share one bounded per-tile pass, no allocation.
+    fn ground_arm_nine(&mut self, x:i32, y:i32, cw:i32, ch:i32, ink:Rgb, now:f64, phase:f64) {
+        let k=f64::from(cw.min(ch));
+        let cx=f64::from(x)+f64::from(cw)*0.5;
+        let cy=f64::from(y)+f64::from(ch)*0.5;
+        let sway=(now*std::f64::consts::TAU/1200.+phase).sin()*k*0.09;
+        let bowl=(cx+sway,cy-k*0.12);
+        let (rx,ry)=(k*0.135,k*0.15);
+        let neck=(bowl.0+rx,bowl.1+ry*0.17);
+        let middle=(cx+sway*0.53+k*0.13,cy+k*0.12);
+        let root=(cx-k*0.09,cy+k*0.29);
+        let scale=self.scale.max(0.001);
+        let sample=|v:f64| v/scale;
+        let stroke=(k*0.049).max(0.46);
+        let near=|px:f64,py:f64,a:(f64,f64),b:(f64,f64)| {
+            let (dx,dy)=(b.0-a.0,b.1-a.1);
+            let t=(((px-a.0)*dx+(py-a.1)*dy)/(dx*dx+dy*dy).max(0.001)).clamp(0.,1.);
+            (px-a.0-t*dx).hypot(py-a.1-t*dy)
+        };
+        let (nx,ny)=(self.native_x(cx),self.native_y(cy));
+        let radius=(k*scale*0.39+1.).ceil() as i32;
+        let x0=self.native_x(x as f64).max(nx-radius);
+        let x1=self.native_x((x+cw) as f64).min(nx+radius+1);
+        let y0=self.native_y(y as f64).max(ny-radius);
+        let y1=self.native_y((y+ch) as f64).min(ny+radius+1);
+        for py in y0..y1 {
+            for px in x0..x1 {
+                let gx=cx+sample(f64::from(px-nx)+0.5);
+                let gy=cy+sample(f64::from(py-ny)+0.5);
+                let rim=(((gx-bowl.0)/rx).hypot((gy-bowl.1)/ry)-1.).abs()*rx.min(ry);
+                let d=rim.min(near(gx,gy,neck,middle)).min(near(gx,gy,middle,root));
+                let alpha=((stroke-d)*scale+0.5).clamp(0.,1.);
+                if alpha>0. {self.native_pixel(px,py,ink,(alpha*255.).round() as u8);}
+            }
+        }
     }
     #[cfg(test)]
     fn water_wave(&mut self,x:i32,y:i32,w:i32,h:i32,ink:Rgb,phase:f64) {
@@ -2912,6 +2950,11 @@ impl Painter {
                 let side = (cw.min(ch) / 3).max(1);
                 self.rect(x + (cw - side) / 2, y + (ch - side) / 2, side, side, ink);
                 None
+            } else if cell.glyph == crate::observe::GROUND_ARMS_GLYPH && cell.label == "Ground arms" {
+                let moves=cell.animations.iter().any(|a| matches!(a,Animation::GroundArms));
+                let phase=cell.x as f64*0.43+cell.y as f64*0.63;
+                self.ground_arm_nine(x,y,cw,ch,ink,if moves {now} else {0.},phase);
+                None
             } else if cell.non_euclidean && cell.bottom_aligned && cell.glyph.parse::<usize>().is_ok() {
                 // A small ground marker, not an actor-sized identity. Keep its baseline
                 // at the same lower tile padding as grass, including multi-digit links.
@@ -2933,7 +2976,7 @@ impl Painter {
             if now > 0. {
                 for animation in &cell.animations {
                     match *animation {
-                        Animation::Water { .. } | Animation::TerrainFinish { .. } | Animation::Razorleaves { .. } | Animation::Blizzard { .. } | Animation::WardPulse { .. } | Animation::Waterfall => {}
+                        Animation::Water { .. } | Animation::TerrainFinish { .. } | Animation::Razorleaves { .. } | Animation::Blizzard { .. } | Animation::WardPulse { .. } | Animation::Waterfall | Animation::GroundArms => {}
                         Animation::Gas { phase, color } => {
                             let pulse = 0.5 + 0.5 * (now / 1900. + phase).sin();
                             self.blend_rect(x,y,cw,ch,color,((0.012+pulse*0.018)*255.) as u8);
@@ -4207,6 +4250,10 @@ mod linked_space_repaint_tests {
 #[cfg(test)]
 #[path="glyph_mask_tests.rs"]
 mod glyph_mask_tests;
+
+#[cfg(test)]
+#[path="ground_arms_render_tests.rs"]
+mod ground_arms_render_tests;
 
 #[cfg(test)]
 mod zero_health_render_tests {

@@ -321,7 +321,7 @@ const FLESH_ENTRANCE_SCENE: &str = "The Flesh Entrance leads to the surface.";
 impl TerrainCopy {
     fn lone_is_enduring(&self) -> bool {
         matches!(self.name.as_str(),"Ice"|"Puddle"|"Hellfire"|"Bottomless pit"|crate::observe::FLESH_ENTRANCE)
-            || matches!(self.name.as_str(), "Incineration trap" | "Everdark trap" | "Death gas trap")
+            || matches!(self.name.as_str(), "Incineration trap" | "Everdark trap" | "Death gas trap" | "Ground arms")
     }
     fn caption(&self, occupied: Option<&str>) -> String {
         let lone = if occupied.is_none() || self.lone_is_enduring() {Some(self.lone.as_str())}else{None};
@@ -450,8 +450,8 @@ fn terrain_copy_parts(f: &Floor, o: &vision::ObservedCell) -> TerrainCopy {
         else if enduring_feature { key }
         else if o.hellfire { "hellfire" } else if o.ice { "ice" } else if o.puddles { "puddle" } else { key };
     let tile_finish = if o.door_open.is_none() && !o.grate && !bridge && !o.ice && !o.puddles && !o.hellfire { rooms_surface(o) } else { None };
-    let trap = crate::observe::observed_trap(o);
-    let (name, scene, memory) = if let Some((name, words, _)) = trap { (name, words, "") }
+    let fixture = crate::observe::observed_floor_fixture(o);
+    let (name, scene, memory) = if let Some((_, name, words, _)) = fixture { (name, words, "") }
     else if let Some((name, words)) = tile_finish { (name, words, words) } else { match key {
         "ice" => ("Ice", "Ice covers the ground.", "ice"),
         "puddle" => ("Puddle", "a puddle sits on the ground.", "a puddle"),
@@ -555,7 +555,7 @@ fn terrain_copy_parts(f: &Floor, o: &vision::ObservedCell) -> TerrainCopy {
         _ => ("Unclear memory", "", ""),
     }};
     let scene = if o.current {
-        if tile_finish.is_some() && trap.is_none() { format!("{}.", upper_first(scene)) } else { scene.to_string() }
+        if tile_finish.is_some() && fixture.is_none() { format!("{}.", upper_first(scene)) } else { scene.to_string() }
     } else if memory.is_empty() {
         "You have been here before, but cannot recall the ground.".into()
     } else {

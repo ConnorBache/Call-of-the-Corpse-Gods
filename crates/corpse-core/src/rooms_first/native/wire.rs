@@ -189,6 +189,8 @@ pub(super) fn prepare_with_shifting(seed:&str,terrain_seed:&str,depth:u32,anchor
     protected.extend(stairs.terrain().actors.keys().copied());
     protected.extend(stairs.terrain().features.iter()
         .filter(|f|super::features::is_trap(f.kind)).map(|f|f.anchor));
+    protected.extend(stairs.terrain().features.iter()
+        .filter(|f|f.kind==super::features::GROUND_ARMS).flat_map(|f|f.tiles.keys().copied()));
     protected.extend(waterfalls.iter().map(|&(p,_)|p));
     let mut pit_sites=Vec::new();
     for f in stairs.terrain().features.iter().filter(|f|f.kind=="shifting pit") {

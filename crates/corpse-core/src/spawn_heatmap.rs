@@ -38,7 +38,7 @@ pub fn fixture_cells(f: &Floor) -> Vec<usize> {
         .collect();
     if let Some(terrain)=f.rooms_first_terrain.as_ref() {
         v.extend(terrain.iter().enumerate().filter_map(|(at,t)|
-            crate::impact_traps::Trap::from_terrain(t).map(|_|at)));
+            (crate::impact_traps::Trap::from_terrain(t).is_some()||t==crate::ground_arms::TERRAIN).then_some(at)));
     }
     if let Some(d) = f.doors.as_ref() {
         v.extend(d.keys().filter_map(|k| k.parse::<usize>().ok()));

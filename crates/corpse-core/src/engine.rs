@@ -1487,6 +1487,7 @@ fn move_actor_step(
             other.y = a.y;
             crate::travel::enemy_moved(r, oid).map_err(EngineError)?;
             if !crate::terrain_runtime::rooms_arrival(r,oid,swapped_from)? {
+                crate::ground_arms::arrival(r,oid,swapped_from);
                 crate::impact_traps::actor_arrival(r,oid,swapped_from)?;
             }
             if actor(r, oid).is_some_and(crate::half_here::is_clone) {
@@ -1557,6 +1558,7 @@ pub(crate) fn finish_actor_arrival(
     if crate::terrain_runtime::rooms_arrival(r,id,old)? { return Ok(()); }
     if r.rooms_first_shifting_pits_birth.value_or(false) {
         let depth=r.depth;
+        crate::ground_arms::arrival(r,id,old);
         crate::impact_traps::actor_arrival(r,id,old)?;
         if r.depth!=depth || r.status!="playing"
             || actor(r,id).is_none_or(|a|a.dead.value_or(false) || a.hp<=0.) {return Ok(());}
@@ -4420,7 +4422,8 @@ fn movement_hold(r: &mut Run, id: f64) -> Option<MovementHold> {
         .as_ref()
         .and_then(|v| v.get(i))
         .is_some_and(|v| *v > 0.0);
-    let sticky = muddy
+    let arms=crate::ground_arms::grips(r,&a,i);
+    let sticky = arms || muddy
         || rooted
         || (slimed
             && !a
@@ -4444,7 +4447,9 @@ fn movement_hold(r: &mut Run, id: f64) -> Option<MovementHold> {
         .unwrap()
         .conditions
         .insert("stuck".into(), 1.0);
-    if id == r.player.id || vision::visible_actor(r, &a) {
+    if arms && id == r.player.id {
+        log(r,crate::ground_arms::HELD,"player");
+    } else if id == r.player.id || vision::visible_actor(r, &a) {
         log(
             r,
             format!(
@@ -4454,7 +4459,9 @@ fn movement_hold(r: &mut Run, id: f64) -> Option<MovementHold> {
                 } else {
                     format!("{} struggles", crate::actor_presentation::name(r, &a))
                 },
-                if rooted {
+                if arms {
+                    "ground arms"
+                } else if rooted {
                     "roots"
                 } else if muddy {
                     "mud"

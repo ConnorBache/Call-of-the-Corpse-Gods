@@ -3033,3 +3033,12 @@ its first write). Arrival and projectile impact perform one lookup at their
 resolved destination, not along the traced path. AI uses its existing hazard
 mask and route weighting. Triggering uses the existing potion-area or gas
 spread costs; no additional map passes occur at trigger time.
+
+## Ground Arms
+
+A five- or thirteen-tile disk of ordinary room ground receives Ground Arms markers, using
+the Rooms First cool-feature placement and no new runtime randomness. A moved
+actor checks one tile in O(1) and uses the existing sticky-ground departure
+receipt; flight and forced departure follow existing movement exemptions.
+Each visible marker contributes one bounded tile-local sprite and dirties its
+existing retained bounds as it wiggles. No animation data enters saves.

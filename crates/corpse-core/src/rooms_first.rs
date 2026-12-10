@@ -173,7 +173,7 @@ fn base_tile(tile: &str) -> Result<&str, String> {
         "deep water" => "water",
         "shallow water" => "shallow-water",
         "acid river" => "acid",
-        "incineration trap"|"everdark trap"|"death gas trap"|
+        "incineration trap"|"everdark trap"|"death gas trap"|"ground arms"|
         "wall vent"|"ground vent"|"portal"|"hellfire"|"hellfire river"|
         "chiseled stone"|"rocky earth"|"flesh"|"sand"|"uneven stone"|"honeycomb"|"Extradimensional Space"|
         "snow"|"ice"|"contorted flesh"|"stomach lining"|"tongue"|"otherworldly stone"|"honey" => "floor",
