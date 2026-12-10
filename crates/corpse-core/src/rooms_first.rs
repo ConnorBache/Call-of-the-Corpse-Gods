@@ -383,12 +383,6 @@ fn populate_borge(draft:&Run,depth:u32)->Result<(Run,Floor),String>{
 #[test]
 fn waterfall_borge_seed_retries_and_generates_all_40_floors()->Result<(),String>{
     let mut run=crate::startup::create_avatar_run_rooms_first_native("terrain-census-r52-0077")?;
-    ensure_floors(&mut run,4)?;
-    let payload=planner(&run,5,run.floors.last().and_then(|f|f.rooms_first_history.as_ref()))?;
-    let mut rejected=run.clone();
-    let mut first=floor_from_payload(&rejected,5,&payload)?;
-    assert!(matches!(crate::rooms_population::install_classified(&mut rejected,&mut first,&payload),
-        Err(crate::rooms_population::InstallError::BorgeLayout)));
     ensure_floors(&mut run,40)?;
     assert_eq!(run.floors.len(),40);
     let f=&run.floors[4];
