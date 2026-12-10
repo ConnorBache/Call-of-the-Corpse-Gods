@@ -13,7 +13,7 @@ pub fn terrain(run: &Run, observation: &vision::TerrainObservation, cells: &mut 
     let Some(f) = run.floor() else { return; };
     for cell in cells {
         let at = cell.y * observation.width + cell.x;
-        let Some(o) = observation.cells.get(at).filter(|o| o.current || o.remembered) else { continue; };
+        let Some(o) = observation.cells.get(at).filter(|o| !o.shifting_pit && (o.current || o.remembered)) else { continue; };
         let Some(pair) = corpse_core::portals::pair_at(f, at) else { continue; };
         let color = pair.color_index as usize;
         cell.glyph = "0".into();
@@ -43,7 +43,8 @@ fn observed_alias_inner<'a>(run: &'a Run, x: usize, y: usize, terrain: Option<&v
         Some(o) => o,
         None => { owned = vision::observe_terrain(run)?; &owned }
     };
-    if !observation.cells.get(at)?.current { return None; }
+    let local = observation.cells.get(at)?;
+    if !local.current || local.shifting_pit || observation.cells.get(mate)?.shifting_pit { return None; }
     run.actors_at(run.depth).iter().find(|a| !a.dead.value_or(false)
         && a.x == (mate % f.width()) as f64 && a.y == (mate / f.width()) as f64
         && corpse_core::dreamwalking::same_plane(run, &run.player, a)
@@ -53,9 +54,9 @@ fn observed_alias_inner<'a>(run: &'a Run, x: usize, y: usize, terrain: Option<&v
 /// Ground items require direct observation at both ends, never live metadata
 /// behind a remembered or unexplored endpoint. Returns only a display alias.
 pub fn observed_item_mate(run: &Run, observation: &vision::TerrainObservation, at: usize) -> Option<usize> {
-    if !corpse_core::portals::enabled(run) || !observation.cells.get(at)?.direct { return None; }
+    if !corpse_core::portals::enabled(run) || !observation.cells.get(at).is_some_and(|o| o.direct && !o.shifting_pit) { return None; }
     let mate = corpse_core::portals::mate(run.floor()?, at)?;
-    observation.cells.get(mate)?.direct.then_some(mate)
+    observation.cells.get(mate).is_some_and(|o| o.direct && !o.shifting_pit).then_some(mate)
 }
 
 pub const INSPECTOR_SCENE: &str = "Reality warps around this portal.";
@@ -63,7 +64,7 @@ pub const INSPECTOR_SCENE: &str = "Reality warps around this portal.";
 const CREATURE_SCENE_SUFFIX: &str = " while emerging from a portal.";
 
 pub fn known_name(run: &Run, cell: &vision::ObservedCell) -> Option<String> {
-    if !corpse_core::portals::enabled(run) || !(cell.current || cell.remembered) { return None; }
+    if !corpse_core::portals::enabled(run) || cell.shifting_pit || !(cell.current || cell.remembered) { return None; }
     let f = run.floor()?;
     let pair = corpse_core::portals::pair_at(f, cell.index)?;
     Some(format!("{} portal", NAMES[(pair.color_index as usize).min(6)]))

@@ -226,8 +226,9 @@ fn place_stairs(lighting:Lighting,anchor:Option<Point>,reserved:&Cells)->Option<
     let f=&z.terrain.floor;
     let anchor=anchor.unwrap_or(f.rooms[0].center);
     let waterfall:Cells=z.terrain.waterfalls.iter().flat_map(|(_,trace)|trace.iter().copied()).collect();
+    let river_caps:Cells=z.terrain.features.iter().flat_map(|f|f.river_caps.iter().copied()).collect();
     let options:Vec<_>=candidates(z).into_iter().filter(|n|n.sides.iter().copied()
-        .chain([n.middle,n.approach]).all(|p|!reserved.contains(&p)&&!waterfall.contains(&p))).collect();
+        .chain([n.middle,n.approach]).all(|p|!reserved.contains(&p)&&!waterfall.contains(&p)&&!(p==n.middle&&river_caps.contains(&p)))).collect();
     let up=options.iter().min_by_key(|s|(l1(anchor,s.middle),s.middle.1,s.middle.0,s.approach))?.clone();
     let mut stairs_reserved:Cells=up.sides.into_iter().chain([up.middle]).collect();
     let down=if f.depth<40 {
@@ -271,6 +272,12 @@ pub(super) fn generate(
 
 pub(super) fn generate_with_everdark(
     seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,
+    admit:impl FnMut(&mut Stairs)->bool,
+)->Option<(Stairs,usize)>{
+    generate_with_shifting(seed,depth,anchor,reserved,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,false,admit)
+}
+pub(super) fn generate_with_shifting(
+    seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,
     mut admit:impl FnMut(&mut Stairs)->bool,
 )->Option<(Stairs,usize)>{
     let mut roll=Random::from_str(&format!("{seed}:{depth}:stair-layout"));
@@ -280,7 +287,7 @@ pub(super) fn generate_with_everdark(
             // All new native starts use the new terrain pipeline; historical
             // seeds keep their exact room-feature-before-lake layout.
             features::bare(f).and_then(|t|lakes::install_current(t,true))
-                .and_then(|z|lakes::finish_features_with_blizzard(z,teeth_disks,waterfall_slots,plant_groves,blizzards))
+                .and_then(|z|lakes::finish_features_with_shifting(z,teeth_disks,waterfall_slots,plant_groves,blizzards,shifting_pits))
         } else {
             features::decorate_with_everdark(f,teeth_disks,false).and_then(|t|lakes::install_current(t,false))
         });

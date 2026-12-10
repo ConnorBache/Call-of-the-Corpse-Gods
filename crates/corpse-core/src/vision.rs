@@ -817,6 +817,8 @@ pub struct TerrainObservation {
 }
 #[derive(Debug, Clone)]
 pub struct ObservedCell {
+    /// An exposed, currently observed Shifting Pit (not an ordinary chasm).
+    pub shifting_pit: bool,
     pub index: usize,
     /// Which plane supplied the admitted terrain and hazard snapshot.
     pub dream_plane: bool,
@@ -925,7 +927,10 @@ pub fn observe_terrain(r: &Run) -> Option<TerrainObservation> {
             let entrance = entrances[plane];
             let remembered = f.seen.get(i).copied().unwrap_or(false);
             let direct = all_seeing || direct_chance > 5.0;
-            ObservedCell {
+            let pit_covered = current && !dream && f.tiles[i] == "chasm"
+                && f.rooms_first_shifting_pits.as_ref().is_some_and(|pits| pits.iter().any(|pit| pit.covers(i)));
+            let mut cell = ObservedCell {
+                shifting_pit: pit_covered,
                 index: i,
                 dream_plane: dream,
                 current,
@@ -1057,7 +1062,33 @@ pub fn observe_terrain(r: &Run) -> Option<TerrainObservation> {
                 } else {
                     None
                 },
+            };
+            if pit_covered {
+                // Preserve the saved surface for when the pit shrinks, but observe
+                // only the chasm while it is exposed. Gas and airborne actors are independent.
+                cell.substrate = None;
+                cell.rooms_first_terrain = None;
+                cell.rooms_first_material = None;
+                cell.rooms_waterfall = 0;
+                cell.rooms_blizzard = false;
+                cell.snow = false;
+                cell.ice = false;
+                cell.puddles = false;
+                cell.hellfire = false;
+                cell.flowers = false;
+                if let Some(hazards) = cell.hazards.as_mut() {
+                    hazards.slime = crate::Field::Missing;
+                    hazards.mud = crate::Field::Missing;
+                    hazards.ichor = crate::Field::Missing;
+                    hazards.water_blood = crate::Field::Missing;
+                    hazards.razorleaves = crate::Field::Missing;
+                    hazards.roots = crate::Field::Missing;
+                    hazards.root = crate::Field::Missing;
+                    hazards.blood = crate::Field::Missing;
+                    hazards.vent = crate::Field::Missing;
+                }
             }
+            cell
         })
         .collect();
     drop(cells_span);

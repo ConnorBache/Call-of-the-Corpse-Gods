@@ -422,14 +422,17 @@ pub(super) fn finish_features(z:Lakes,teeth_disks:bool)->Option<Lakes>{finish_fe
 pub(super) fn finish_features_current(z:Lakes,teeth_disks:bool,waterfall_slots:bool,plant_groves:bool)->Option<Lakes>{
     finish_features_with_blizzard(z,teeth_disks,waterfall_slots,plant_groves,false)
 }
-pub(super) fn finish_features_with_blizzard(mut z:Lakes,teeth_disks:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool)->Option<Lakes>{
+pub(super) fn finish_features_with_blizzard(z:Lakes,teeth_disks:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool)->Option<Lakes>{
+    finish_features_with_shifting(z,teeth_disks,waterfall_slots,plant_groves,blizzards,false)
+}
+pub(super) fn finish_features_with_shifting(mut z:Lakes,teeth_disks:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool)->Option<Lakes>{
     let walk=|tiles:&BTreeMap<Point,&'static str>,dry:bool|{
         std::array::from_fn::<bool,N,_>(|i|tiles.get(&point(i)).is_some_and(|&t|
             !blocked(t)&&(!dry||t!="deep water")))
     };
     let before= [false,true].map(|dry|reach_pairs(&components(&walk(&z.tiles,dry),&z.terrain)));
     let m=super::features::decorate_on_lakes(z.terrain.floor,teeth_disks,
-        super::features::Shore{tiles:&z.tiles,waterline:&z.overlay,diagonal_repairs:&z.opened_diagonals,trees:&z.trees},waterfall_slots,plant_groves,blizzards)?;
+        super::features::Shore{tiles:&z.tiles,waterline:&z.overlay,diagonal_repairs:&z.opened_diagonals,trees:&z.trees},waterfall_slots,plant_groves,blizzards,shifting_pits)?;
     if m.paint.keys().chain(m.actors.keys()).any(|p|z.overlay.contains_key(p)||z.opened_diagonals.contains_key(p)){return None;}
     z.terrain=m;
     z.tiles.extend(z.terrain.paint.iter().map(|(&p,&t)|(p,t)));
@@ -438,6 +441,7 @@ pub(super) fn finish_features_with_blizzard(mut z:Lakes,teeth_disks:bool,waterfa
         !matches!(z.tiles[&point(i)],"wall"|"tree"|"grate"|"wall vent"));
     let protected=z.terrain.paint.keys().chain(z.terrain.actors.keys())
         .chain(z.overlay.keys()).chain(z.opened_diagonals.keys())
+        .chain(z.terrain.features.iter().flat_map(|f|f.river_caps.iter()))
         .chain(z.terrain.waterfalls.iter().flat_map(|(_,trace)|trace)).copied().collect();
     let frames=z.doors.iter().flat_map(|p|z.terrain.floor.routes.doors[p]).collect();
     let diagonals=open_diagonals(opened,&mut z.tiles,|p|corner_ground(&z.terrain,p),&protected,&frames)?;

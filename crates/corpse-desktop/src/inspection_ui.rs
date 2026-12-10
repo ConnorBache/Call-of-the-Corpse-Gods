@@ -444,7 +444,8 @@ fn terrain_copy_parts(f: &Floor, o: &vision::ObservedCell) -> TerrainCopy {
         tile.unwrap()
     };
     let enduring_feature = o.hellfire && matches!(key, "up" | "down" | "chasm");
-    let key = if o.entrance { "entrance" }
+    let key = if o.shifting_pit { "shifting-pit" }
+        else if o.entrance { "entrance" }
         else if enduring_feature { key }
         else if o.hellfire { "hellfire" } else if o.ice { "ice" } else if o.puddles { "puddle" } else { key };
     let tile_finish = if o.door_open.is_none() && !o.grate && !bridge && !o.ice && !o.puddles && !o.hellfire { rooms_surface(o) } else { None };
@@ -511,6 +512,7 @@ fn terrain_copy_parts(f: &Floor, o: &vision::ObservedCell) -> TerrainCopy {
             "Shallow water covers the ground.",
             "shallow water covering the ground",
         ),
+        "shifting-pit" => ("Shifting Pit", "A shifting pit opens here.", "a shifting pit"),
         "chasm" => (
             "Chasm",
             "The ground falls away into a chasm.",
@@ -2789,6 +2791,7 @@ mod tests {
                 .filter(|s| !s.is_empty())
         };
         vision::ObservedCell {
+            shifting_pit: false,
             dream_plane: false,
             index: at,
             current,

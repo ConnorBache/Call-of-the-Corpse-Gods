@@ -61,6 +61,7 @@ pub(super) struct Feature{
     pub vent:Option<Vent>,
     pub destinations:BTreeMap<Point,Point>,
     pub flow:BTreeMap<Point,Point>,
+    pub river_caps:Cells,
     pub removed_doors:Cells,
     pub waterfall:Vec<Point>,
     pub blizzard:Cells,
@@ -142,7 +143,8 @@ fn spread(mut frontier:Cells,allowed:&Cells,chance:f64,generations:usize,rng:&mu
     grown
 }
 
-fn river_geometry(f:&Floor,i:usize,free:&Cells,forbid:&Cells,rng:&mut Random)->Option<Vec<Point>> {
+fn river_geometry(f:&Floor,i:usize,free:&Cells,forbid:&Cells,caps:Option<&dyn Fn(Point)->bool>,
+    rng:&mut Random)->Option<(Vec<Point>,Point)> {
     let cells=&f.rooms[i].tiles;
     let x0=cells.first()?.0;
     let x1=cells.last()?.0;
@@ -154,8 +156,10 @@ fn river_geometry(f:&Floor,i:usize,free:&Cells,forbid:&Cells,rng:&mut Random)->O
     let rim=ring(&open_other);
     let rock=interior().filter(|p|!f.terrain.contains_key(p)&&!f.routes.sides.contains(p)&&
         !f.trees.contains(p)&&!rim.contains(p));
-    let permitted:Cells=rock.chain(free.iter().copied()).chain(f.routes.halls.iter().copied()).filter(|p|!forbid.contains(p)).collect();
-    let mut clipped:Option<(i16,Vec<Point>)>=None;
+    let permitted:Cells=rock.chain(free.iter().copied())
+        .chain(f.routes.halls.iter().copied().filter(|_|caps.is_none()))
+        .filter(|p|!forbid.contains(p)).collect();
+    let mut clipped:Option<(i16,Vec<Point>,Point)>=None;
     for _ in 0..24 {
         let u=axes[rng.below(axes.len())];
         let v=(-u.1,u.0);
@@ -165,7 +169,8 @@ fn river_geometry(f:&Floor,i:usize,free:&Cells,forbid:&Cells,rng:&mut Random)->O
         let hi=cells.iter().copied().map(proj).max()?;
         let lv=cells.iter().copied().map(side).min()?-2;
         let hv=cells.iter().copied().map(side).max()?+2;
-        let starts:Vec<_>=free.iter().copied().filter(|&p|proj(p)==lo&&permitted.contains(&add(p,u))).collect();
+        let starts:Vec<_>=free.iter().copied().filter(|&p|proj(p)==lo&&permitted.contains(&add(p,u))
+            &&caps.is_none_or(|wall|wall(sub(p,u)))).collect();
         if starts.is_empty(){continue;}
         let p=starts[rng.below(starts.len())];
         let mut trace=vec![p,add(p,u)];
@@ -181,13 +186,16 @@ fn river_geometry(f:&Floor,i:usize,free:&Cells,forbid:&Cells,rng:&mut Random)->O
             trace.push(n);
             if f.routes.halls.contains(&n){break;}
         }
-        let advance=proj(*trace.last()?)-lo;
-        if proj(*trace.last()?)==hi&&trace.len()>=5{return Some(trace);}
-        if trace.len()>=5&&advance>=4&&clipped.as_ref().is_none_or(|p|advance>p.0){
-            clipped=Some((advance,trace));
+        let last=*trace.last()?;
+        let advance=proj(last)-lo;
+        if proj(last)==hi&&trace.len()>=5&&caps.is_none_or(|wall|wall(add(last,u))){
+            return Some((trace,u));
+        }
+        if caps.is_none()&&trace.len()>=5&&advance>=4&&clipped.as_ref().is_none_or(|p|advance>p.0){
+            clipped=Some((advance,trace,u));
         }
     }
-    clipped.map(|p|p.1)
+    clipped.map(|(_,path,axis)|(path,axis))
 }
 
 pub(super) struct Shore<'a>{
@@ -220,6 +228,7 @@ struct Features<'a>{
     waterfall_slots:bool,
     plant_groves:bool,
     blizzards:bool,
+    shifting_pits:bool,
     blizzard_shapes:std::cell::OnceCell<Vec<super::lakes::Blob>>,
     waterfall_exits:Cells,
     count:Vec<usize>,
@@ -236,6 +245,7 @@ impl Features<'_>{
         }
         if self.waterfall_slots && waterfall_option(biome,self.blizzards){list.push("waterfall");}
         if self.plant_groves && matches!(biome,3|4){list.push(PLANT_GROVE);}
+        if self.shifting_pits && matches!(biome,10|12|13) {list.push("shifting pit");}
         if self.blizzards && matches!(biome,6|9) {list.push("blizzard");}
         list
     }
@@ -316,6 +326,17 @@ impl Features<'_>{
         let pick=|xs:&Cells,r:&mut Random|xs.iter().nth(r.below(xs.len())).copied().unwrap();
         let gas_roll=|r:&mut Random|{ let gas=["caustic","paralysis","flammable"][r.below(3)];r.below(12);gas };
         match kind {
+            "shifting pit"=>{
+                let candidates:Cells=free.iter().copied().filter(|&p|{
+                    let footprint:Cells=std::iter::once(p).chain(neighbors(p)).collect();
+                    footprint.len()==5 && footprint.is_subset(&free) && self.keeps_exits(i,&footprint)
+                        && self.features.iter().filter(|x|x.kind=="shifting pit").all(|x|{
+                            let (dx,dy)=sub(p,x.anchor); dx*dx+dy*dy>36
+                        })
+                }).collect();
+                if candidates.is_empty(){return None;}
+                Some(new(BTreeMap::new(),pick(&candidates,rng)))
+            },
             FUNGUS=>{
                 let candidates:Cells=free.iter().copied().filter(|&p|self.keeps_exits(i,&Cells::from([p]))).collect();
                 if candidates.is_empty(){return None;}
@@ -446,11 +467,24 @@ impl Features<'_>{
                 let faces=self.vent_faces();
                 let forbid:Cells=self.fixed.iter().chain(self.paint.keys()).chain(self.actors.keys())
                     .chain(&faces).chain(room.tiles.iter().filter(|p|self.f.terrain[p]=="chasm")).copied().collect();
+                // The shifting-pit flag is also the new native layout birth boundary.
+                // Keep the old river algorithm for historical maps and non-water rivers.
+                let wall_to_wall=kind=="river"&&self.shifting_pits;
+                let wall=|p:Point| !self.f.routes.halls.contains(&p)
+                    && !self.f.mouths.contains_key(&p) && !self.paint.contains_key(&p)
+                    && self.shore.as_ref().map_or_else(
+                        || !self.f.terrain.contains_key(&p),
+                        |shore| matches!(shore.tiles.get(&p).copied().unwrap_or("wall"),"wall"|"tree"));
                 for _ in 0..4{
-                    let path=river_geometry(self.f,i,&free,&forbid,rng)?;
+                    let caps=wall_to_wall.then_some(&wall as &dyn Fn(Point)->bool);
+                    let (path,axis)=river_geometry(self.f,i,&free,&forbid,caps,rng)?;
                     let river:Cells=path.iter().copied().collect();
                     if kind!="river"&&!self.keeps_exits(i,&river){continue;}
-                    let bank=|p:&Point|free.contains(p)||carve.contains(p);
+                    let proj=|p:Point|p.0*axis.0+p.1*axis.1;
+                    let spans=proj(path[0])..=proj(*path.last()?);
+                    // Banks may widen onto the sides, never across the inlet or outlet.
+                    let bank=|p:&Point| (free.contains(p)||carve.contains(p))
+                        && (!wall_to_wall||spans.contains(&proj(*p)));
                     let inner:Cells=ring(&river).into_iter().filter(bank).collect();
                     let outer:Cells=ring(&river.union(&inner).copied().collect()).into_iter().filter(bank).collect();
                     let mut wet:Cells=outer.iter().copied().filter(|_|rng.random()<0.50).collect();
@@ -461,7 +495,10 @@ impl Features<'_>{
                     tiles.extend(paint(&river,if kind=="river"{"deep water"}else{kind}));
                     let mut flow:BTreeMap<_,_>=path.windows(2).map(|w|(w[0],sub(w[1],w[0]))).collect();
                     flow.insert(*path.last()?,flow[&path[path.len()-2]]);
-                    return Some(Feature{flow,..new(tiles,path[path.len()/2])});
+                    let river_caps=if wall_to_wall{
+                        Cells::from([sub(path[0],axis),add(*path.last()?,axis)])
+                    }else{Cells::new()};
+                    return Some(Feature{flow,river_caps,..new(tiles,path[path.len()/2])});
                 }
                 None
             }
@@ -474,6 +511,8 @@ impl Features<'_>{
             self.waterfall_rooms.extend(f.rooms.iter().copied());
         }
         self.fixed.extend(f.blizzard.iter().copied());
+        self.fixed.extend(f.river_caps.iter().copied());
+        if f.kind=="shifting pit" {self.fixed.extend(std::iter::once(f.anchor).chain(neighbors(f.anchor)));}
         self.paint.extend(f.tiles.iter().map(|(&p,&t)|(p,t)));
         if let Some(kind)=f.actor{self.actors.insert(f.anchor,kind);}
         self.actors.extend(f.plants.iter().map(|&p|(p,PLANT_KIND)));
@@ -493,7 +532,7 @@ impl Features<'_>{
 pub(super) fn decorate(f:Floor)->Option<Terrain>{decorate_with_everdark(f,false,false)}
 
 pub(super) fn decorate_with_everdark(f:Floor,teeth_disks:bool,everdark:bool)->Option<Terrain>{
-    decorate_inner(f,teeth_disks,everdark,None,false,false,false)
+    decorate_inner(f,teeth_disks,everdark,None,false,false,false,false)
 }
 pub(super) fn bare(floor:Floor)->Option<Terrain>{
     let extra=BTreeMap::new();
@@ -501,10 +540,10 @@ pub(super) fn bare(floor:Floor)->Option<Terrain>{
     Some(Terrain{floor,control,extra,features:vec![],waterfalls:vec![],goal:vec![],blank:BTreeSet::new(),graph:vec![],
         kept_free:Cells::new(),removed_doors:Cells::new(),paint:BTreeMap::new(),actors:BTreeMap::new(),milestone:None})
 }
-pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>,waterfall_slots:bool,plant_groves:bool,blizzards:bool)->Option<Terrain>{
-    decorate_inner(f,teeth_disks,true,Some(shore),waterfall_slots,plant_groves,blizzards)
+pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool)->Option<Terrain>{
+    decorate_inner(f,teeth_disks,true,Some(shore),waterfall_slots,plant_groves,blizzards,shifting_pits)
 }
-fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>,waterfall_slots:bool,plant_groves:bool,blizzards:bool)->Option<Terrain>{
+fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool)->Option<Terrain>{
     let mut rng=Random::from_str(&format!("{}:{}:meaningful-terrain",f.seed,f.depth));
     let (graph,by_room,chains)=geometry(&f);
     let goal:Vec<_>=f.biomes.iter().map(|_|1+rng.below(2)).collect();
@@ -518,7 +557,7 @@ fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>
     if let Some(z)=&shore {fixed.extend(z.waterline.keys().chain(z.diagonal_repairs.keys()).copied());}
     let mut s=Features{f:&f,shore,features:vec![],blank:BTreeSet::new(),graph,by_room,chains,fixed,
         removed_doors:Cells::new(),paint:BTreeMap::new(),extra:BTreeMap::new(),actors:BTreeMap::new(),
-        used:BTreeSet::new(),waterfall_rooms:BTreeSet::new(),waterfall_slots,plant_groves,blizzards,blizzard_shapes:Default::default(),waterfall_exits,count:vec![0;goal.len()],goal,milestone:None};
+        used:BTreeSet::new(),waterfall_rooms:BTreeSet::new(),waterfall_slots,plant_groves,blizzards,shifting_pits,blizzard_shapes:Default::default(),waterfall_exits,count:vec![0;goal.len()],goal,milestone:None};
     let mut order:Vec<_>=(0..f.biomes.len()).collect();
     rng.shuffle(&mut order);
     for _ in 0..2{
@@ -759,4 +798,44 @@ fn current_hell_has_no_waterfall_on_regular_or_milestone_floors() {
         }
     }
     assert!(generated>0);
+}
+
+#[test]
+fn water_rivers_have_wall_to_wall_currents_and_only_side_banks() {
+    use super::lakes;
+    let mut seen=0;
+    let mut with_banks=0;
+    for seed in 1..=48 {
+        let Some(floor)=biomes::build(seed,6,Some(vec![1,3,4])) else {continue;};
+        let Some(base)=bare(floor).and_then(|z|lakes::install_current(z,true)) else {continue;};
+        let Some(result)=lakes::finish_features_with_shifting(base,true,true,true,true,true) else {continue;};
+        for river in result.terrain.features.iter().filter(|f|f.kind=="river") {
+            seen+=1;
+            assert_eq!(river.river_caps.len(),2);
+            let caps:Vec<_>=river.river_caps.iter().copied().collect();
+            let axis=if river.flow.keys().map(|p|p.0).min()==Some(caps[0].0+1) {(1,0)} else {(0,1)};
+            let proj=|p:Point|p.0*axis.0+p.1*axis.1;
+            let source_cap=*caps.iter().min_by_key(|&&p|proj(p)).unwrap();
+            let outlet_cap=*caps.iter().max_by_key(|&&p|proj(p)).unwrap();
+            let source=add(source_cap,axis);
+            let outlet=sub(outlet_cap,axis);
+            assert_eq!(river.flow.get(&source),Some(&axis));
+            assert_eq!(river.flow.get(&outlet),Some(&axis));
+            assert!(caps.iter().all(|&p|matches!(result.tile_at(p),"wall"|"tree")&&!result.doors.contains(&p)));
+            let mut visited=Cells::new();
+            let mut at=source;
+            loop{
+                assert!(visited.insert(at),"river current must not loop");
+                assert_eq!(result.tile_at(at),"deep water");
+                if at==outlet{break;}
+                at=add(at,river.flow[&at]);
+            }
+            assert_eq!(visited.len(),river.flow.len());
+            for (&p,&tile) in &river.tiles{
+                assert!(proj(source)<=proj(p)&&proj(p)<=proj(outlet));
+                if tile=="shallow water"{with_banks+=1;}
+            }
+        }
+    }
+    assert!(seen>=4&&with_banks>0,"expected water rivers with side banks, saw {seen}/{with_banks}");
 }
