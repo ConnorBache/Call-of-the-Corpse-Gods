@@ -529,9 +529,9 @@ mod current_dr_review {
                     };
                     write("DR indicators - game",w,h,&p.pixels);
                     let logical=p.logical_damage_rect(nr.0,nr.1,nr.2,nr.3+hr.3).unwrap();
-                    let x=(logical.x-8).max(0) as usize;let y=(logical.y-8).max(0) as usize;
-                    let right=(logical.right()+8).min(w as i32) as usize;
-                    let bottom=(logical.bottom()+8).min(h as i32) as usize;
+                    let x=logical.x.saturating_sub(8);let y=logical.y.saturating_sub(8);
+                    let right=(logical.right()+8).min(w);
+                    let bottom=(logical.bottom()+8).min(h);
                     let mut crop=Vec::new();
                     for yy in y..bottom{crop.extend_from_slice(&p.pixels[(yy*w+x)*4..(yy*w+right)*4]);}
                     write("DR indicators - detail",right-x,bottom-y,&crop);
