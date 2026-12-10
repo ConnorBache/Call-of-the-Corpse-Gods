@@ -7,4 +7,4 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: cargo test -p corpse-core man_eating_plant::tests -- --nocapture
+      - run: cargo test -p corpse-core --lib man_eating_plant::tests -- --nocapture
