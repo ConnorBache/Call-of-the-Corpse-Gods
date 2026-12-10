@@ -473,7 +473,7 @@ pub fn blizzard_at(f:&Floor,index:usize)->bool {
 /// Blizzard Slow is derived from position, not a timed condition. Enemy Slow
 /// effects from other sources are unaffected when an actor leaves a patch.
 pub fn blizzard_slows(r:&Run,a:&crate::Actor)->bool {
-    a.id!=r.player.id && !a.dead.value_or(false) && a.hp>0.
+    !a.dead.value_or(false) && a.hp>0.
         && !crate::dreamwalking::dream_actor(r,a)
         && a.x>=0. && a.y>=0.
         && crate::dreamwalking::floor_in_plane(r,false).is_some_and(|f|

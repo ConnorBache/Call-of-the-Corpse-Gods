@@ -833,7 +833,10 @@ fn dispatch_inner(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineErr
     let bonus_player_action = r.simulation_revision.value_or(29.)>=52.
         && (fast_continuation == Some(crate::model::FastActionPhase::Haste)
             || (fast_continuation.is_none() && !normal && ai::is_hasted_in(r,&r.player)));
-    let player_was_slowed = condition(&r.player, "slowed") > 0.0;
+    let current_speed_rules = r.rooms_first_blizzard_birth.value_or(false);
+    let player_has_slow = if current_speed_rules { ai::slow_source(r,&r.player) }
+        else { condition(&r.player,"slowed") > 0. };
+    let player_was_slowed = player_has_slow && !ai::speed_effects_cancel(r,&r.player);
     if !normal && fast_continuation.is_none() {
         resources::begin_resource_turn(r);
         r.damage_since_last_turn = Field::Value(0.0);
@@ -960,12 +963,12 @@ fn dispatch_inner(r: &mut Run, c: &Command) -> Result<DispatchOutcome, EngineErr
             return Ok(out);
         }
     }
-    let pursuit_bonus = took && !player_was_slowed && !player_move_was_attack && match c {
+    let pursuit_bonus = took && !player_has_slow && !player_move_was_attack && match c {
         Command::Move{dx,dy} => crate::revision50_pursuit::grant_for_move(&phase_before,r,*dx,*dy),
         _ => false,
     };
     if took
-        && !player_was_slowed
+        && !player_has_slow
         && matches!(c, Command::Move { .. })
         && !crate::river_on_stone::current(r)
         && condition(&r.player, "cameTurns") > 0.0
@@ -1891,7 +1894,7 @@ fn actor_action_inner(r: &mut Run, id: f64, bonus: bool, paralyzed: &[f64], cach
         // Terrain Slow also covers ability paths that precede the normal
         // movement/attack gate (Birthers, Discord, and neutral specials).
         let blizzard_slow = crate::rooms_first::blizzard_slows(r, &a);
-        let blizzard_rest = blizzard_slow && r.tick % 2.0 == 0.0;
+        let blizzard_rest = blizzard_slow && r.tick % 2.0 == 0.0 && ai::effective_slow(r,&a);
         if bonus && blizzard_slow { return Ok(()); }
         let sighted_birth = ai::birthers_require_sight_of_player(r);
         if !bonus && !blizzard_rest && !sighted_birth && ai::automatic_birth_twins(r, id, false)? { return Ok(()); }
@@ -4321,10 +4324,7 @@ pub fn flying(a: &Actor) -> bool {
         || crate::monster_vampire::flying(a)
 }
 fn slow_rest(r: &Run, a: &Actor) -> bool {
-    r.tick % 2.0 == 0.0
-        && (condition(a, "slowed") > 0.0 || crate::rooms_first::blizzard_slows(r,a)
-            || (a.abilities.iter().any(|id| id == "enemy:beast:slow")
-                || a.abilities.iter().any(|id| id == "enemy:pale:slow")))
+    r.tick % 2.0 == 0.0 && ai::effective_slow(r,a)
 }
 
 pub fn movement_held(r: &mut Run, id: f64) -> bool {
@@ -5655,25 +5655,49 @@ mod first_sight_tests {
 
 #[cfg(test)]
 #[test]
-fn blizzard_slows_enemies_and_allies_only_while_inside() {
-    let f=Floor{depth:1.,width:8.0.into(),height:8.0.into(),tiles:vec!["snow".into();64],rooms_first_blizzards:vec![10usize].into(),..Default::default()};
-    let mut r=Run{depth:1.,tick:2.,simulation_revision:52.0.into(),floors:vec![std::sync::Arc::new(f)],..Default::default()};
-    r.player.id=1.;
-    r.player.x=2.;
-    r.player.y=1.;
-    r.player.hp=100.;
-    assert!(!slow_rest(&r,&r.player));
-    for state in ["hunting","ally"] {
-        let mut a=Actor{id:2.,state:state.into(),x:2.,y:1.,hp:20.,abilities:vec!["enemy:beast:fast".into()],..Default::default()};
-        a.conditions.insert("hasted".into(),10.);
-        assert!(slow_rest(&r,&a),"{state} skips this ordinary action");
-        assert!(!ai::is_hasted_in(&r,&a) && !ai::fast_movement_enabled(&r,&a),"{state} cannot gain a second action");
-        r.tick=3.;
-        assert!(!slow_rest(&r,&a),"{state} acts on alternating turns");
-        r.tick=2.;
-        a.x=3.;
-        assert!(!slow_rest(&r,&a) && ai::is_hasted_in(&r,&a) && ai::fast_movement_enabled(&r,&a));
-        a.conditions.insert("slowed".into(),2.);
-        assert!(slow_rest(&r,&a),"leaving does not remove a real timed Slow");
+fn blizzard_and_speed_effects_set_player_ally_and_enemy_cadence() {
+    let f=Floor{depth:1.,tiles:vec!["snow".into();64],rooms_first_blizzards:vec![10usize].into(),..Default::default()};
+    let mut r=Run{depth:1.,tick:2.,simulation_revision:52.0.into(),rooms_first_blizzard_birth:true.into(),
+        floors:vec![std::sync::Arc::new(f)],..Default::default()};
+    for (id,state) in [(r.player.id,"player"),(2.,"hunting"),(3.,"ally")] {
+        for (fast,haste) in [(false,false),(true,false),(false,true),(true,true)] {
+            let mut a=Actor{id,state:state.into(),x:2.,y:1.,hp:20.,..Default::default()};
+            if fast {a.abilities.push("enemy:beast:fast".into());}
+            if haste {a.conditions.insert("hasted".into(),10.);}
+            assert_eq!(slow_rest(&r,&a),!(fast||haste),"{state} cadence inside");
+            assert!(!ai::is_hasted_in(&r,&a) && !ai::fast_movement_enabled(&r,&a));
+            a.x=3.;
+            assert!(!slow_rest(&r,&a) && ai::is_hasted_in(&r,&a)==haste && ai::fast_movement_enabled(&r,&a)==fast);
+            a.conditions.insert("slowed".into(),2.);
+            assert_eq!(slow_rest(&r,&a),!(fast||haste),"{state} timed Slow also cancels");
+            r.rooms_first_blizzard_birth=Field::Missing;
+            assert!(slow_rest(&r,&a),"historical cadence remains intact");
+            r.rooms_first_blizzard_birth=true.into();
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn blizzard_player_wait_uses_two_one_or_zero_world_turns_as_expected() {
+    for (inside,fast,haste,expected) in [
+        (true,false,false,2.),(true,true,false,1.),(true,false,true,1.),
+        (true,true,true,1.),(false,false,false,1.),(false,false,true,0.),
+    ] {
+        let mut r=crate::startup::create_avatar_run_rooms_first_native("blizzard-render-review").unwrap();
+        r.actors_at_mut(r.depth).clear();
+        r.player.active.clear();r.player.conditions.clear();
+        r.player.abilities=if fast {vec!["enemy:beast:fast".into()]}else{vec![]};
+        if haste {r.player.conditions.insert("hasted".into(),10.);}
+        let (x,y)=(r.player.x as usize,r.player.y as usize);
+        let f=r.floor_mut().unwrap();
+        let at=y*f.width()+x;
+        if inside {
+            f.rooms_first_terrain.as_mut().unwrap()[at]="snow".into();
+            f.rooms_first_blizzards=vec![at].into();
+        }
+        let tick=r.tick;
+        dispatch_inner(&mut r,&Command::Wait).unwrap();
+        assert_eq!(r.tick-tick,expected,"inside={inside} fast={fast} haste={haste}");
     }
 }

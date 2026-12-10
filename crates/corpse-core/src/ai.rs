@@ -14,33 +14,51 @@ pub fn phase_order(actors: &[Actor], haste: bool) -> Vec<f64> {
         .collect()
 }
 pub fn is_hasted(a: &Actor) -> bool {
-    a.conditions.get("slowed").copied().unwrap_or(0.0) <= 0.0
-        && (a.conditions.get("hasted").copied().unwrap_or(0.0) > 0.0
-            || a.abilities.iter().any(|x| x == "enemy:beast:fast")
-            || crate::monster_vampire::flying(a)
-            || a.active.iter().any(|id| id == "etill-rushing-torrent"))
+    condition(a,"slowed") <= 0. && legacy_haste_source(a)
 }
-pub fn is_hasted_in(r: &crate::Run, a: &Actor) -> bool {
-    if a.conditions.get("slowed").copied().unwrap_or(0.0) > 0.0 || crate::rooms_first::blizzard_slows(r,a) {
-        return false;
-    }
+
+fn legacy_haste_source(a:&Actor)->bool {
+    condition(a,"hasted") > 0. || is_fast(a)
+        || a.active.iter().any(|id| id == "etill-rushing-torrent")
+}
+
+fn haste_source(r:&Run,a:&Actor)->bool {
     (if r.simulation_revision.value_or(29.) >= 52. {
         condition(a, "hasted") > 0. || a.active.iter().any(|id| id == "etill-rushing-torrent")
-    } else { is_hasted(a) })
+    } else { legacy_haste_source(a) })
         || crate::revision52_swimming::grants_haste(r, a)
         || crate::balance_rules::sleep_walk_active(r, a)
-        || (a
-            .abilities
-            .iter()
-            .any(|id| id == "dawel-step-through-shadows")
+        || (a.abilities.iter().any(|id| id == "dawel-step-through-shadows")
             && !r.actors_at(r.depth).iter().any(|b| {
-                !b.dead.value_or(false)
-                    && b.hp > 0.0
-                    && b.state != "ally"
-                    && b.state != "neutral"
-                    && b.conditions.get("seesPlayer") == Some(&1.0)
+                !b.dead.value_or(false) && b.hp > 0. && b.state != "ally"
+                    && b.state != "neutral" && b.conditions.get("seesPlayer") == Some(&1.0)
                     && crate::vision::detection_chance(r, b, a) > 0.0
             }))
+}
+
+fn innate_slow(a:&Actor)->bool {
+    a.abilities.iter().any(|id| matches!(id.as_str(),"enemy:beast:slow"|"enemy:pale:slow"))
+}
+
+pub fn slow_source(r:&Run,a:&Actor)->bool {
+    condition(a,"slowed") > 0. || innate_slow(a) || crate::rooms_first::blizzard_slows(r,a)
+}
+
+/// An upshift and a downshift give ordinary timing. The birth rule keeps
+/// timing identical when loading or replaying runs from before this change.
+pub fn speed_effects_cancel(r:&Run,a:&Actor)->bool {
+    r.rooms_first_blizzard_birth.value_or(false) && slow_source(r,a)
+        && (is_fast(a) || haste_source(r,a))
+}
+
+pub fn effective_slow(r:&Run,a:&Actor)->bool {
+    slow_source(r,a) && !speed_effects_cancel(r,a)
+}
+
+pub fn is_hasted_in(r:&Run,a:&Actor)->bool {
+    if condition(a,"slowed")>0. || crate::rooms_first::blizzard_slows(r,a)
+        || (r.rooms_first_blizzard_birth.value_or(false) && innate_slow(a)) {return false;}
+    haste_source(r,a)
 }
 /// Innate movement speed is not a second complete action. Vampire Bat form
 /// retains its existing movement benefit without being reported as Haste.

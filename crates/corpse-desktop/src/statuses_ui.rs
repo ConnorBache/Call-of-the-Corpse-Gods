@@ -116,6 +116,7 @@ pub fn inspect_description(revision: f64, status: &Status) -> String {
         "Poisoned" => "Loses health from poison each turn.",
         s if s.starts_with("Envenomed") => "Venom deals damage over time.",
         "Slow" | "Slowed" => "Acts every other turn.",
+        "Normal Speed" => "Slow and Fast or Haste cancel each other out.",
         "Held" => "Cannot move freely while held.",
         "Weakened" | "Scream: weakened" => "Suffers a temporary combat penalty.",
         "Emboldened" | "Scream: emboldened" => "Receives a temporary combat bonus.",
@@ -398,7 +399,9 @@ pub fn observe(run: &Run, actor: &Actor) -> Vec<Status> {
         ("rangedRecovery", "Ranged recovery"),
         ("beastCooldown", "Special-action cooldown"),
     ];
+    let speed_cancelled = corpse_core::ai::speed_effects_cancel(run,actor);
     for (key, name) in TIMED {
+        if key == "slowed" && speed_cancelled {continue;}
         let value = if key == "bleeding" && corpse_core::revision52_enemy_followups::enabled(run) {
             condition(actor,key).max(condition(actor,corpse_core::revision52_enemy_followups::BLEED))
         } else { condition(actor, key) };
@@ -443,7 +446,7 @@ pub fn observe(run: &Run, actor: &Actor) -> Vec<Status> {
             },
         );
     }
-    if run.simulation_revision.value_or(29.) >= 52. && corpse_core::ai::is_fast(actor) {
+    if !speed_cancelled && run.simulation_revision.value_or(29.) >= 52. && corpse_core::ai::is_fast(actor) {
         push("Fast", None);
     }
     if is_hasted(run, actor) {
@@ -456,7 +459,9 @@ pub fn observe(run: &Run, actor: &Actor) -> Vec<Status> {
             },
         );
     }
-    if slow_trait(actor) {
+    if speed_cancelled {
+        push("Normal Speed", None);
+    } else if slow_trait(actor) {
         push("Slow: acts every other turn", None);
     }
     let modern_negation = corpse_core::combat_pack_rules::current(run);
