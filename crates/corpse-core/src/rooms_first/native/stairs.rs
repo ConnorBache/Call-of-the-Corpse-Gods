@@ -275,7 +275,15 @@ pub(super) fn generate_with_everdark(
     let mut roll=Random::from_str(&format!("{seed}:{depth}:stair-layout"));
     for attempt in 0..20{
         let seed=1+roll.below((1<<30)-1) as u64;
-        let Some(m)=biomes::build(seed,depth,None).and_then(|f|features::decorate_with_everdark(f,teeth_disks,everdark)).and_then(|t|lakes::install_current(t,everdark))else{continue;};
+        let draft=biomes::build(seed,depth,None).and_then(|f|if everdark {
+            // All new native starts use the new terrain pipeline; historical
+            // seeds keep their exact room-feature-before-lake layout.
+            features::bare(f).and_then(|t|lakes::install_current(t,true))
+                .and_then(|z|lakes::finish_features(z,teeth_disks))
+        } else {
+            features::decorate_with_everdark(f,teeth_disks,false).and_then(|t|lakes::install_current(t,false))
+        });
+        let Some(m)=draft else{continue;};
         if let Some(mut stairs)=place_stairs(lighting(m),anchor,reserved){
             if admit(&mut stairs){return Some((stairs,attempt));}
         }

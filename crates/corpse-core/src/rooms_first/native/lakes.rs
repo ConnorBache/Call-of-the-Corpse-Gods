@@ -389,6 +389,61 @@ pub(super) fn install_current(m:Terrain,new_layout:bool)->Option<Lakes>{
     Some(Lakes{terrain:m,lakes,overlay,currents,attempts,tiles,trees,doors,carved_walls,cleared_trees,rolls,requested,attempt_order,opened_diagonals})
 }
 
+/// Decorate surviving dry ground without moving or repainting a lake.
+/// Reject a combined draft if any room connection (wet or dry) is lost.
+/// Rocks newly carved by fixtures then get a second diagonal-only check.
+pub(super) fn finish_features(mut z:Lakes,teeth_disks:bool)->Option<Lakes>{
+    let walk=|tiles:&BTreeMap<Point,&'static str>,dry:bool|{
+        std::array::from_fn::<bool,N,_>(|i|tiles.get(&point(i)).is_some_and(|&t|
+            !blocked(t)&&(!dry||t!="deep water")))
+    };
+    let before= [false,true].map(|dry|reach_pairs(&components(&walk(&z.tiles,dry),&z.terrain)));
+    let m=super::features::decorate_on_lakes(z.terrain.floor,teeth_disks,
+        super::features::Shore{tiles:&z.tiles,waterline:&z.overlay,diagonal_repairs:&z.opened_diagonals})?;
+    if m.paint.keys().chain(m.actors.keys()).any(|p|z.overlay.contains_key(p)||z.opened_diagonals.contains_key(p)){return None;}
+    z.terrain=m;
+    z.tiles.extend(z.terrain.paint.iter().map(|(&p,&t)|(p,t)));
+    z.doors.retain(|p|!z.terrain.removed_doors.contains(p));
+    let opened=std::array::from_fn(|i|z.tiles.contains_key(&point(i))&&
+        !matches!(z.tiles[&point(i)],"wall"|"tree"|"grate"|"wall vent"));
+    let protected=z.terrain.paint.keys().chain(z.terrain.actors.keys())
+        .chain(z.overlay.keys()).chain(z.opened_diagonals.keys()).copied().collect();
+    let frames=z.doors.iter().flat_map(|p|z.terrain.floor.routes.doors[p]).collect();
+    let diagonals=open_diagonals(opened,&mut z.tiles,|p|corner_ground(&z.terrain,p),&protected,&frames)?;
+    z.trees.retain(|p|!diagonals.contains_key(p));
+    z.opened_diagonals.extend(diagonals);
+    if !before.iter().zip([false,true]).all(|(prior,dry)|{
+        let after=components(&walk(&z.tiles,dry),&z.terrain);
+        (!dry&&all_reachable(&after)||dry)&&prior.is_subset(&reach_pairs(&after))
+    }){return None;}
+    Some(z)
+}
+
+#[test]
+fn lakes_first_keeps_exact_footprints_and_places_complete_features(){
+    let mut completed=0;
+    let mut lake_count=0;
+    let mut feature_count=0;
+    for seed in 0..60 {
+        let depth=1+(seed%39) as u32;
+        let Some(layout)=super::biomes::build(seed+1,depth,None).and_then(super::features::bare)
+            .and_then(|t|install_current(t,true))else{continue;};
+        let footprint=layout.overlay.clone();
+        let Some(finalized)=finish_features(layout,true)else{continue;};
+        completed+=1;
+        lake_count+=finalized.lakes.len();
+        assert_eq!(finalized.overlay,footprint);
+        assert!(footprint.iter().all(|(&p,&t)|finalized.tile_at(p)==t));
+        for f in &finalized.terrain.features {
+            feature_count+=1;
+            assert!(f.tiles.iter().all(|(&p,&t)|finalized.tile_at(p)==t&&!footprint.contains_key(&p)));
+            if f.kind=="torture pit"{assert_eq!(f.tiles.len(),13);}
+        }
+    }
+    assert!(completed>=15&&lake_count>0&&feature_count>0,
+        "completed {completed}; lakes {lake_count}; features {feature_count}");
+}
+
 #[test]
 fn matches_shipped_lake_carving_currents_and_diagonals(){
     fn hash(data:&impl serde::Serialize)->u64 {

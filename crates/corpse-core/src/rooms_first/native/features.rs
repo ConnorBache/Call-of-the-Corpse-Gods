@@ -180,8 +180,19 @@ fn river_geometry(f:&Floor,i:usize,free:&Cells,forbid:&Cells,rng:&mut Random)->O
     clipped.map(|p|p.1)
 }
 
+pub(super) struct Shore<'a>{
+    pub tiles:&'a BTreeMap<Point,&'static str>,
+    pub waterline:&'a BTreeMap<Point,&'static str>,
+    pub diagonal_repairs:&'a BTreeMap<Point,&'static str>,
+}
+impl Shore<'_>{
+    fn protects(&self,p:&Point)->bool{
+        self.waterline.contains_key(p)||self.diagonal_repairs.contains_key(p)
+    }
+}
 struct Features<'a>{
     f:&'a Floor,
+    shore:Option<Shore<'a>>,
     features:Vec<Feature>,
     goal:Vec<usize>,
     blank:BTreeSet<usize>,
@@ -226,6 +237,20 @@ impl Features<'_>{
     fn keeps_exits(&self,i:usize,hazard:&Cells)->bool{
         let mouths:Cells=self.by_room[i].iter().map(|p|self.f.mouths[p]).collect();
         let Some(&first)=mouths.first()else{return true;};
+        if let Some(shore)=&self.shore {
+            let before:Cells=self.f.rooms[i].tiles.iter().copied().filter(|p|{
+                let tile=self.paint.get(p).or_else(||shore.tiles.get(p)).copied().unwrap_or("wall");
+                !super::lakes::blocked(tile)&&tile!="deep water"&&!self.actors.contains_key(p)
+            }).collect();
+            let after:Cells=before.difference(hazard).copied().collect();
+            let mouths:Vec<_>=mouths.intersection(&before).copied().collect();
+            return mouths.iter().all(|&p|{
+                if !after.contains(&p){return false;}
+                let old=geometry::distances(&before,p);
+                let new=geometry::distances(&after,p);
+                mouths.iter().all(|&q|old[pos(q)]<0||new[pos(q)]>=0)
+            });
+        }
         let legal:Cells=self.f.rooms[i].tiles.iter().copied().filter(|p|self.f.terrain[p]!="chasm"&&
             !self.paint.get(p).is_some_and(|t|hazardous(t))&&!self.actors.contains_key(p)&&!hazard.contains(p)).collect();
         if !mouths.is_subset(&legal){return false;}
@@ -296,10 +321,13 @@ impl Features<'_>{
                     ..new(BTreeMap::from([(p,"grate"),(v,kind)]),v)})
             }
             "teeth" if teeth_disks=>{
-                let candidates:Cells=free.iter().copied().filter(|&p|disk(p).is_subset(&free)).collect();
+                let fits=|p:&Point|free.contains(p)||self.shore.as_ref().is_some_and(|z|
+                    room.tiles.contains(p)&&z.waterline.contains_key(p));
+                let candidates:Cells=free.iter().copied().filter(|&p|disk(p).iter().all(fits)).collect();
                 if candidates.is_empty(){return None;}
                 let p=pick(&candidates,rng);
-                Some(new(paint(&disk(p),kind),p))
+                let teeth:Cells=disk(p).intersection(&free).copied().collect();
+                Some(new(paint(&teeth,kind),p))
             }
             "teeth"|"mouth"=>{
                 let safe:Cells=if kind=="teeth"{free}else{free.into_iter().filter(|&p|self.keeps_exits(i,&Cells::from([p]))).collect()};
@@ -351,7 +379,7 @@ impl Features<'_>{
                 let faces=self.vent_faces();
                 let options:Vec<_>=self.chains[i].iter().filter(|chain|chain.iter().all(|p|
                     !self.paint.contains_key(p)&&!self.actors.contains_key(p)&&!faces.contains(p)&&
-                    self.f.biomes[self.f.owners[p]]!=5&&
+                    !self.shore.as_ref().is_some_and(|z|z.protects(p))&&self.f.biomes[self.f.owners[p]]!=5&&
                     self.f.mouths.get(p).is_none_or(|q|self.biome(self.f.routes.owner[q])!=5))).collect();
                 if options.is_empty(){return None;}
                 let chain=options[rng.below(options.len())];
@@ -368,7 +396,7 @@ impl Features<'_>{
                 for _ in 0..4{
                     let path=river_geometry(self.f,i,&free,&forbid,rng)?;
                     let river:Cells=path.iter().copied().collect();
-                    if kind!="river"&&!self.keeps_exits(i,&river){continue;}
+                    if (kind!="river"||self.shore.is_some())&&!self.keeps_exits(i,&river){continue;}
                     let bank=|p:&Point|free.contains(p)||carve.contains(p);
                     let inner:Cells=ring(&river).into_iter().filter(bank).collect();
                     let outer:Cells=ring(&river.union(&inner).copied().collect()).into_iter().filter(bank).collect();
@@ -406,6 +434,18 @@ impl Features<'_>{
 pub(super) fn decorate(f:Floor)->Option<Terrain>{decorate_with_everdark(f,false,false)}
 
 pub(super) fn decorate_with_everdark(f:Floor,teeth_disks:bool,everdark:bool)->Option<Terrain>{
+    decorate_inner(f,teeth_disks,everdark,None)
+}
+pub(super) fn bare(floor:Floor)->Option<Terrain>{
+    let extra=BTreeMap::new();
+    let control=biomes::classify(&floor,&extra)?;
+    Some(Terrain{floor,control,extra,features:vec![],goal:vec![],blank:BTreeSet::new(),graph:vec![],
+        kept_free:Cells::new(),removed_doors:Cells::new(),paint:BTreeMap::new(),actors:BTreeMap::new(),milestone:None})
+}
+pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>)->Option<Terrain>{
+    decorate_inner(f,teeth_disks,true,Some(shore))
+}
+fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>)->Option<Terrain>{
     let mut rng=Random::from_str(&format!("{}:{}:meaningful-terrain",f.seed,f.depth));
     let (graph,by_room,chains)=geometry(&f);
     let goal:Vec<_>=f.biomes.iter().map(|_|1+rng.below(2)).collect();
@@ -415,7 +455,8 @@ pub(super) fn decorate_with_everdark(f:Floor,teeth_disks:bool,everdark:bool)->Op
         fixed.insert(q);
         if f.biomes[room.part]==5 {fixed.extend(shallow_entrance(&room.tiles,p,q));}
     }
-    let mut s=Features{f:&f,features:vec![],blank:BTreeSet::new(),graph,by_room,chains,fixed,
+    if let Some(z)=&shore {fixed.extend(z.waterline.keys().chain(z.diagonal_repairs.keys()).copied());}
+    let mut s=Features{f:&f,shore,features:vec![],blank:BTreeSet::new(),graph,by_room,chains,fixed,
         removed_doors:Cells::new(),paint:BTreeMap::new(),extra:BTreeMap::new(),actors:BTreeMap::new(),
         used:BTreeSet::new(),count:vec![0;goal.len()],goal,milestone:None};
     let mut order:Vec<_>=(0..f.biomes.len()).collect();
