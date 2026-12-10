@@ -182,7 +182,7 @@ fn r52_amulet_ui_visible_ground_reconciles_inspector_floor_and_pickup() {
     let report=crate::inspection_ui::observe_tile(&r,10,11);
     assert!(report.scene.starts_with("A Poison Amulet +5 lies"),"{:?}",report.scene);
     r.player.x=10.;r.player.y=11.;
-    assert_eq!(corpse_core::inventory::collect_underfoot(&mut r).unwrap(),1);
+    assert_eq!(corpse_core::inventory::collect_underfoot(&mut r,20.).unwrap(),1);
     assert!(r.log.iter().any(|line|crate::chronicle::present(line)=="You picked up a poison amulet +5."));
     assert!(r.log.iter().any(|line|line=="You pick up Tier 6 Amulet of Poison."));
 }
