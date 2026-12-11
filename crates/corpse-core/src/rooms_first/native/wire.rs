@@ -174,11 +174,11 @@ pub(super) fn prepare_with_terrain_options(seed:&str,terrain_seed:&str,depth:u32
     prepare_with_shifting(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,false)
 }
 pub(super) fn prepare_with_shifting(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool)->Option<Prepared>{
-    prepare_with_puddles(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false,None,false,false,false,false,false,false)
+    prepare_with_puddles(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false,None,false,false,false,false,false,false,None)
 }
-pub(super) fn prepare_with_puddles(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,loot_pacing:bool,tongue_slides:bool,trap_doors:bool,cleansing:bool,obsidian:bool,pollen:bool)->Option<Prepared>{
+pub(super) fn prepare_with_puddles(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,loot_pacing:bool,tongue_slides:bool,trap_doors:bool,cleansing:bool,obsidian:bool,pollen:bool,feature_counts:Option<&std::collections::BTreeMap<String,u32>>)->Option<Prepared>{
     let mut primary=None;
-    let (stairs,_inner_attempt)=stairs::generate_with_puddles(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides,trap_doors,cleansing,obsidian,pollen,|s|match objectives::primary(s){
+    let (stairs,_inner_attempt)=stairs::generate_with_puddles(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides,trap_doors,cleansing,obsidian,pollen,feature_counts,|s|match objectives::primary(s){
         Ok(obj)=>{primary=obj;true}
         Err(())=>false,
     })?;
@@ -348,6 +348,40 @@ pub(super) fn express(pre:&Prepared,outer_attempt:usize,extras:&[Value],mut mobs
     if !pre.shifting_pits.is_empty() { output["shifting_pits"]=json!(pre.shifting_pits); }
     if !blizzards.is_empty() { output["blizzards"]=json!(blizzards); }
     Some(output)
+}
+
+/// Commit counts only for features that survived final terrain and population.
+pub(super) fn feature_counts(pre:&Prepared,v:&Value,prior:&std::collections::BTreeMap<String,u32>)->std::collections::BTreeMap<String,u32>{
+    let mut counts=prior.clone();
+    let s=&pre.stairs;
+    let z=&s.lighting.lakes;
+    for a in &z.terrain.features {
+        if super::features::standalone_vent(a.kind) {continue;}
+        let surviving=match a.kind{
+            "hemogoblin outpost"|"pale outpost"|"corn outpost"|"witch coven"=>v["loot"].as_array().unwrap().iter().any(|item| item["at"]==json!(a.anchor) && item["guard_room"]==json!(a.rooms[0])),
+            "caged monster"=>a.cage.is_some_and(|(lever,grate)| v["cages"].as_array().is_some_and(|cells| cells.contains(&json!([lever,grate]))) && v["mobs"].as_array().unwrap().iter().any(|m| m["at"]==json!(a.anchor) && m["caged"]==true)),
+            "obsidian wall"=>!a.obsidian.is_empty() && a.obsidian.iter().all(|&at|
+                v["tiles"][pos(at)]=="wall" && v["materials"][pos(at)]==crate::obsidian::MATERIAL),
+            "trap door"=>a.trap_lever.is_some_and(|lever|v["trap_doors"].as_array().is_some_and(|x|
+                x.iter().any(|entry|entry[0]==json!(pos(lever))))),
+            "dark cleansing room"|"fire cleansing room"|"acid cleansing room"=>a.trap_lever.is_some_and(|lever|
+                v["cleansing_rooms"].as_array().is_some_and(|x|x.iter().any(|site|site["lever"]==json!(pos(lever))))),
+            "puddle"=>!a.tiles.is_empty() && a.tiles.keys().all(|&p|s.tile_at(p)=="shallow water"),
+            "shifting pit"=>pre.shifting_pits.iter().any(|(center, _)| *center==pos(a.anchor)),
+            "portal"=>a.destinations.iter().all(|(&p,&q)|s.tile_at(p)=="portal" && s.tile_at(q)=="portal"),
+            "ground vent"|"wall vent"|"everdark vent"|"torture pit"=>a.tiles.iter().all(|(&p,&t)|s.tile_at(p)==t),
+            "corpse fungus"=>v["mobs"].as_array().unwrap().iter().any(|m|m["species"]=="bastidion"&&m["at"]==json!(a.anchor)&&m["scripted"]==true),
+            "waterfall"=>pre.waterfalls.iter().any(|(p,mark)|a.waterfall.first()==Some(p)
+                && mark&crate::rooms_first::WATERFALL_SOURCE!=0),
+            "blizzard"=>v["blizzards"].as_array().is_some_and(|cells|a.blizzard.iter().any(|&p|cells.contains(&json!(pos(p))))),
+            "man eating plant grove"=>v["mobs"].as_array().unwrap().iter().any(|m|m["species"]=="man-eating-plant"
+                && a.plants.iter().any(|&p|m["at"]==json!(p))),
+            _=>a.tiles.iter().any(|(&p,&t)|t==if a.kind=="river"{"deep water"}else{a.kind}
+                &&!z.overlay.contains_key(&p)&&s.tile_at(p)==t)
+        };
+        if surviving {*counts.entry(a.kind.to_owned()).or_default()+=1;}
+    }
+    counts
 }
 
 pub(super) fn express_horde_mob(species:&str,at:usize,pack:Option<&str>,instance:Option<usize>,scripted:bool,blessings:u32)->Value{

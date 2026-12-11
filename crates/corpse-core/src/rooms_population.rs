@@ -290,12 +290,12 @@ pub(crate) fn install(r: &mut Run, f: &mut Floor, payload: &Value) -> Result<(),
 }
 
 #[derive(Debug)]
-pub(crate) enum InstallError { BorgeLayout, Other(String) }
+pub(crate) enum InstallError { BorgeLayout, DreamLayout, Other(String) }
 impl From<String> for InstallError { fn from(s:String)->Self { Self::Other(s) } }
 impl From<&str> for InstallError { fn from(s:&str)->Self { Self::Other(s.to_owned()) } }
 impl std::fmt::Display for InstallError {
     fn fmt(&self, f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{
-        match self { Self::BorgeLayout=>f.write_str("No safe rooms-first cell for Borge"), Self::Other(s)=>f.write_str(s) }
+        match self { Self::BorgeLayout=>f.write_str("No safe rooms-first cell for Borge"), Self::DreamLayout=>f.write_str("Insufficient reachable cells for required dream population"), Self::Other(s)=>f.write_str(s) }
     }
 }
 pub(crate) fn install_classified(r: &mut Run, f: &mut Floor, payload: &Value) -> Result<(), InstallError> {
@@ -454,7 +454,8 @@ pub(crate) fn install_classified(r: &mut Run, f: &mut Floor, payload: &Value) ->
         crate::sphincters::install(f,&r.seed,r.tick as u64,belly_rooms,&occupied)?;
     }
     let seed = r.seed.clone();
-    crate::phantasmii_generation::populate_revision(&seed,f,&mut actors,&mut ground,&mut r.next_id,revision)?;
+    crate::phantasmii_generation::populate_revision(&seed,f,&mut actors,&mut ground,&mut r.next_id,revision)
+        .map_err(|e| if e=="Insufficient reachable cells for required dream population" {InstallError::DreamLayout} else {InstallError::Other(e)})?;
     if crate::phantasmii_blessing_rules::current(r) {
         let at = crate::phantasmii_generation::floor_shard_cell(&seed,f,&actors,&ground)?;
         ground.push(on_floor(f,at,crate::phantasmii_generation::floor_shard(assign_id(r))));

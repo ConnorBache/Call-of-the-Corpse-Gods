@@ -130,6 +130,7 @@ fn clone_anchor_state(run:&Run)->Run {
         rooms_first_cleansing_birth: run.rooms_first_cleansing_birth.clone(),
         rooms_first_obsidian_birth: run.rooms_first_obsidian_birth.clone(),
         rooms_first_pollen_birth: run.rooms_first_pollen_birth.clone(),
+        rooms_first_least_used_birth: run.rooms_first_least_used_birth.clone(),
         rooms_first_sphincters_birth: run.rooms_first_sphincters_birth.clone(),
             unspeak_cooldowns_birth: run.unspeak_cooldowns_birth.clone(),
             encounter_density_birth: run.encounter_density_birth.clone(),
