@@ -1,0 +1,30 @@
+name: Verify Flower Patches and Pollen
+on:
+  push:
+    branches: [qa/r52-pollen-20261211]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    env:
+      RUST_MIN_STACK: "33554432"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify candidate tree
+        run: |
+          git rm --cached .github/workflows/verify-pollen.yml verification/pollen.patch
+          test "$(git write-tree)" = "207b6a0e94734d97eb926d6eb9d7d867ea34596e"
+          git apply --index verification/pollen.patch
+          git diff --cached --check
+          test "$(git write-tree)" = "52ac049fe4a071eec6e98eaa49bdf11431ef007e"
+      - name: Verify flower placement and pollen gameplay
+        run: |
+          cargo test --locked -p corpse-core --lib flowers_pollen -- --nocapture
+          cargo test --locked -p corpse-core --lib cleansing_gas -- --nocapture
+      - name: Check native desktop integration
+        run: cargo check --locked -p corpse-desktop
