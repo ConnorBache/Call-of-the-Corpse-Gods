@@ -1,0 +1,21 @@
+name: Verify picker save and replay
+on:
+  push:
+    branches: [qa/r52-picker-focused]
+permissions:
+  contents: read
+jobs:
+  verification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      RUST_MIN_STACK: "33554432"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 42b1350dbe82373a45ababa6e079134b828e0fa4
+          persist-credentials: false
+      - run: test "$(git write-tree)" = "d9e7892f0eeebfb4afb536ab7321c7a14bd60d3b"
+      - run: cargo test --locked -p corpse-core --lib least_used_picker_round_trips_and_continues_deterministically
+      - run: cargo test --locked -p corpse-core --lib replay::tests
+      - run: cargo check --locked -p corpse-desktop
