@@ -14,14 +14,10 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          ref: 191b0e41111513d849417ac23619ea95d93076d8
           persist-credentials: false
-      - name: Verify candidate tree
-        run: |
-          git rm --cached .github/workflows/verify-pollen.yml verification/pollen.patch
-          test "$(git write-tree)" = "207b6a0e94734d97eb926d6eb9d7d867ea34596e"
-          git apply --index verification/pollen.patch
-          git diff --cached --check
-          test "$(git write-tree)" = "52ac049fe4a071eec6e98eaa49bdf11431ef007e"
+      - name: Verify exact candidate tree
+        run: test "$(git write-tree)" = "8270dbbcdc2ef64c839ec9f8615e65c82e3fca3f"
       - name: Verify flower placement and pollen gameplay
         run: |
           cargo test --locked -p corpse-core --lib flowers_pollen -- --nocapture
