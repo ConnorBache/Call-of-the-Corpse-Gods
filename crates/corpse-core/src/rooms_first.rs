@@ -18,6 +18,8 @@ type Pos = [usize; 2];
 pub struct History {
     pub next_up_anchor: Option<Pos>,
     pub sphinx_first_depth: Option<u32>,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub feature_counts: Option<BTreeMap<String,u32>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -105,7 +107,7 @@ struct Plan {
 
 fn planner(r: &Run, depth: u32, history: Option<&History>) -> Result<Value, String> {
     if r.rooms_first_native_birth.value_or(false) {
-        return native::generate_with_population_check_and_puddles(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false), r.rooms_first_waterfall_slots_birth.value_or(false), r.rooms_first_plant_groves_birth.value_or(false), r.rooms_first_blizzard_birth.value_or(false),r.rooms_first_shifting_pits_birth.value_or(false),r.rooms_first_puddles_birth.value_or(false),r.rooms_first_outposts_birth.value_or(false),r.rooms_first_corn_outposts_birth.value_or(false),r.rooms_first_pale_outposts_birth.value_or(false),r.rooms_first_bee_outposts_birth.value_or(false),r.rooms_first_caged_monsters_birth.value_or(false),r.rooms_first_coven_outposts_birth.value_or(false),r.rooms_first_loot_pacing_birth.value_or(false),r.rooms_first_tongue_slides_birth.value_or(false),r.rooms_first_trap_doors_birth.value_or(false),r.rooms_first_cleansing_birth.value_or(false),r.rooms_first_obsidian_birth.value_or(false),r.rooms_first_pollen_birth.value_or(false),|_|Ok(true));
+        return native::generate_with_population_check_and_puddles(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false), r.rooms_first_waterfall_slots_birth.value_or(false), r.rooms_first_plant_groves_birth.value_or(false), r.rooms_first_blizzard_birth.value_or(false),r.rooms_first_shifting_pits_birth.value_or(false),r.rooms_first_puddles_birth.value_or(false),r.rooms_first_outposts_birth.value_or(false),r.rooms_first_corn_outposts_birth.value_or(false),r.rooms_first_pale_outposts_birth.value_or(false),r.rooms_first_bee_outposts_birth.value_or(false),r.rooms_first_caged_monsters_birth.value_or(false),r.rooms_first_coven_outposts_birth.value_or(false),r.rooms_first_loot_pacing_birth.value_or(false),r.rooms_first_tongue_slides_birth.value_or(false),r.rooms_first_trap_doors_birth.value_or(false),r.rooms_first_cleansing_birth.value_or(false),r.rooms_first_obsidian_birth.value_or(false),r.rooms_first_pollen_birth.value_or(false),r.rooms_first_least_used_birth.value_or(false),|_|Ok(true));
     }
 
     let location = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -419,10 +421,10 @@ pub(crate) fn ensure_floors(r: &mut Run, to: u32) -> Result<(), String> {
     let from = draft.floors.last().map_or(1, |f| f.depth as u32 + 1);
     if from > to.min(40) { return Ok(()); }
     for depth in from..=to.min(40) {
-        let floor = if draft.rooms_first_waterfall_slots_birth.value_or(false)
-            && crate::rooms_population::godbeast_kind(&draft,depth).as_deref()==Some("Borge")
+        let floor = if draft.rooms_first_least_used_birth.value_or(false) || (draft.rooms_first_waterfall_slots_birth.value_or(false)
+            && crate::rooms_population::godbeast_kind(&draft,depth).as_deref()==Some("Borge"))
         {
-            let (accepted,floor)=populate_borge(&draft,depth)?;
+            let (accepted,floor)=populate_checked(&draft,depth)?;
             draft=accepted;
             floor
         } else {
@@ -448,23 +450,24 @@ fn floor_from_payload(r:&Run,depth:u32,payload:&Value)->Result<Floor,String>{
     floor_from_plan(plan,depth,r.rooms_first_cyclic_vents_birth.value_or(false))
 }
 
-/// Only Borge's geometry-specific failure retries. Candidate population is
+/// Legacy runs retry only Borge; new runs also retry failed dream placement. Candidate population is
 /// transactional, so a rejected layout cannot spend actor/item IDs.
-fn populate_borge(draft:&Run,depth:u32)->Result<(Run,Floor),String>{
+fn populate_checked(draft:&Run,depth:u32)->Result<(Run,Floor),String>{
     let mut accepted=None;
     native::generate_with_population_check_and_puddles(&draft.seed,depth,
         draft.floors.last().and_then(|f|f.rooms_first_history.as_ref()),&crate::rooms_population::extras(draft,depth),
         crate::finale::landing_and_teeth_current(draft),draft.rooms_first_everdark_birth.value_or(false),
-        true,draft.rooms_first_plant_groves_birth.value_or(false),draft.rooms_first_blizzard_birth.value_or(false),draft.rooms_first_shifting_pits_birth.value_or(false),draft.rooms_first_puddles_birth.value_or(false),draft.rooms_first_outposts_birth.value_or(false),draft.rooms_first_corn_outposts_birth.value_or(false),draft.rooms_first_pale_outposts_birth.value_or(false),draft.rooms_first_bee_outposts_birth.value_or(false),draft.rooms_first_caged_monsters_birth.value_or(false),draft.rooms_first_coven_outposts_birth.value_or(false),draft.rooms_first_loot_pacing_birth.value_or(false),draft.rooms_first_tongue_slides_birth.value_or(false),draft.rooms_first_trap_doors_birth.value_or(false),draft.rooms_first_cleansing_birth.value_or(false),draft.rooms_first_obsidian_birth.value_or(false),draft.rooms_first_pollen_birth.value_or(false),|payload|{
+        true,draft.rooms_first_plant_groves_birth.value_or(false),draft.rooms_first_blizzard_birth.value_or(false),draft.rooms_first_shifting_pits_birth.value_or(false),draft.rooms_first_puddles_birth.value_or(false),draft.rooms_first_outposts_birth.value_or(false),draft.rooms_first_corn_outposts_birth.value_or(false),draft.rooms_first_pale_outposts_birth.value_or(false),draft.rooms_first_bee_outposts_birth.value_or(false),draft.rooms_first_caged_monsters_birth.value_or(false),draft.rooms_first_coven_outposts_birth.value_or(false),draft.rooms_first_loot_pacing_birth.value_or(false),draft.rooms_first_tongue_slides_birth.value_or(false),draft.rooms_first_trap_doors_birth.value_or(false),draft.rooms_first_cleansing_birth.value_or(false),draft.rooms_first_obsidian_birth.value_or(false),draft.rooms_first_pollen_birth.value_or(false),draft.rooms_first_least_used_birth.value_or(false),|payload|{
             let mut floor=floor_from_payload(draft,depth,payload)?;
             let mut trial=draft.clone();
             match crate::rooms_population::install_classified(&mut trial,&mut floor,payload) {
                 Ok(())=>{accepted=Some((trial,floor));Ok(true)}
                 Err(crate::rooms_population::InstallError::BorgeLayout)=>Ok(false),
+                Err(crate::rooms_population::InstallError::DreamLayout) if draft.rooms_first_least_used_birth.value_or(false)=>Ok(false),
                 Err(e)=>Err(format!("Invalid rooms-first population for floor {depth}: {e}")),
             }
         })?;
-    accepted.ok_or_else(||format!("Rooms-first Borge placement missing for floor {depth}"))
+    accepted.ok_or_else(||format!("Rooms-first accepted population missing for floor {depth}"))
 }
 
 #[test]
@@ -609,6 +612,8 @@ pub(crate) fn validate(r:&Run) -> bool {
         && crate::terrain_runtime::validate_vent_clouds(f,r.rooms_first_cyclic_vents_birth.value_or(false))
         && f.rooms_first_up_approach.as_ref().is_some_and(|&i| i<len)
         && history.next_up_anchor.is_some_and(|p|index(p).is_ok())==(depth<40)
+        && history.feature_counts.is_some()==r.rooms_first_least_used_birth.value_or(false)
+        && history.feature_counts.as_ref().is_none_or(|m| m.len()<=128 && m.iter().all(|(k,&n)| !k.is_empty() && k.len()<=80 && n>0 && n<=depth*64))
         && history.sphinx_first_depth.is_none_or(|v|(16..=depth).contains(&v))
         && links.windows(2).all(|w|w[0].at<w[1].at)
         && links.iter().all(|l|l.group>0 && l.at<len && l.to.is_none_or(|to|to<len && to!=l.at))
@@ -857,4 +862,25 @@ fn witch_coven_native_dungeon_garrison_and_amulet_pickup() {
         return;
     }
     panic!("No Dungeon Witch Coven on floor 20 among 64 native seeds");
+}
+
+#[test]
+fn least_used_picker_round_trips_and_continues_deterministically() -> Result<(), String> {
+    let mut run = crate::startup::create_avatar_run_rooms_first_native("terrain-census-r52-0011")?;
+    ensure_floors(&mut run, 10)?;
+    assert_eq!(run.rooms_first_least_used_birth, Field::Value(true));
+    let counts = |floor: &Floor| floor.rooms_first_history.as_ref().unwrap().feature_counts.clone().unwrap();
+    let before = counts(&run.floors[9]);
+    assert!(before.len() > 5);
+    assert!(before.keys().all(|k| !["ground vent", "wall vent", "everdark vent"].contains(&k.as_str())));
+    let raw = crate::storage::serialize(&run).map_err(|e| e.to_string())?;
+    let mut resumed = crate::storage::deserialize(&raw).map_err(|e| e.to_string())?;
+    assert_eq!(before, counts(&resumed.floors[9]));
+    ensure_floors(&mut run, 20)?;
+    ensure_floors(&mut resumed, 20)?;
+    assert_eq!(counts(&run.floors[19]), counts(&resumed.floors[19]));
+    assert_eq!(run.floors[19].tiles, resumed.floors[19].tiles);
+    assert!(before.iter().all(|(k, v)| counts(&resumed.floors[19])[k] >= *v));
+    assert_eq!(crate::replay::ReplayRecord::from_run(&resumed).rooms_first_least_used_birth, Field::Value(true));
+    Ok(())
 }

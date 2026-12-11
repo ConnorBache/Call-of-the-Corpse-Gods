@@ -44,16 +44,18 @@ pub(super) fn generate_with_population_check_and_blizzard(seed:&str,depth:u32,hi
 }
 pub(super) fn generate_with_population_check_and_shifting(seed:&str,depth:u32,history:Option<&History>,extras:&[Value],
     teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,accept:impl FnMut(&Value)->Result<bool,String>)->Result<Value,String>{
-    generate_with_population_check_and_puddles(seed,depth,history,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false,false,false,false,false,false,false,false,accept)
+    generate_with_population_check_and_puddles(seed,depth,history,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false,false,false,false,false,false,false,false,false,accept)
 }
 pub(super) fn generate_with_population_check_and_puddles(seed:&str,depth:u32,history:Option<&History>,extras:&[Value],
-    teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_outposts:bool,loot_pacing:bool,tongue_slides:bool,trap_doors:bool,cleansing:bool,obsidian:bool,pollen:bool,mut accept:impl FnMut(&Value)->Result<bool,String>)->Result<Value,String>{
+    teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_outposts:bool,loot_pacing:bool,tongue_slides:bool,trap_doors:bool,cleansing:bool,obsidian:bool,pollen:bool,least_used:bool,mut accept:impl FnMut(&Value)->Result<bool,String>)->Result<Value,String>{
+    let empty=std::collections::BTreeMap::new();
+    let counts=least_used.then(||history.and_then(|h|h.feature_counts.as_ref()).unwrap_or(&empty));
     let anchor=history.and_then(|h|h.next_up_anchor).map(|[x,y]|(x as i16,y as i16));
     let first=history.and_then(|h|h.sphinx_first_depth);
     let mut failures=Vec::new();
     for attempt in 0..16 {
         let terrain_seed=if attempt==0{seed.into()}else{format!("{seed}:horde-layout-retry:{attempt}")};
-        let Some(pre)=wire::prepare_with_puddles(seed,&terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_outposts.then_some(if loot_pacing { 10 } else { 20 }),loot_pacing,tongue_slides,trap_doors,cleansing,obsidian,pollen)else{
+        let Some(pre)=wire::prepare_with_puddles(seed,&terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_outposts.then_some(if loot_pacing { 10 } else { 20 }),loot_pacing,tongue_slides,trap_doors,cleansing,obsidian,pollen,counts)else{
             failures.push("no compatible layout, objective or loot placement".to_owned());
             continue;
         };
@@ -86,10 +88,11 @@ pub(super) fn generate_with_population_check_and_puddles(seed:&str,depth:u32,his
         }
         let horde=json!({"points":plan.points,"blessings":plan.blessings,"count":plan.count,
             "tier_match":plan.tier_match,"lair_match":plan.lair_match});
-        let payload=wire::express(&pre,attempt,extras,mobs,horde,hordes::species_blessings)
+        let mut payload=wire::express(&pre,attempt,extras,mobs,horde,hordes::species_blessings)
             .ok_or_else(||format!("Invalid loot or objective for native floor {depth}"))?;
+        if let Some(prior)=counts {payload["history"]["feature_counts"]=json!(wire::feature_counts(&pre,&payload,prior));}
         if accept(&payload)? {return Ok(payload);}
-        failures.push("No safe rooms-first cell for Borge".to_owned());
+        failures.push(if least_used {"layout rejected by required population"} else {"No safe rooms-first cell for Borge"}.to_owned());
     }
     failures.sort_unstable();
     failures.dedup();
@@ -113,7 +116,7 @@ fn native_layouts_cover_full_depths_and_keep_scripted_endgame(){
             retries+=floor["geometry_retry"].as_u64().unwrap();
             let h=&floor["history"];
             let anchor=h["next_up_anchor"].as_array().map(|a|[a[0].as_u64().unwrap()as usize,a[1].as_u64().unwrap()as usize]);
-            history=Some(History{next_up_anchor:anchor,sphinx_first_depth:h["sphinx_first_depth"].as_u64().map(|v|v as u32)});
+            history=Some(History{next_up_anchor:anchor,sphinx_first_depth:h["sphinx_first_depth"].as_u64().map(|v|v as u32),feature_counts:None});
             assert_eq!(floor["tiles"].as_array().unwrap().len(),N);
             assert_eq!(floor["depth"],depth);
             assert_eq!(floor["down"].is_null(),depth==40);
@@ -183,7 +186,7 @@ fn corn_outpost_uses_highest_eligible_even_corn_and_next_odd_corn(){
     let [even,odd]=hordes::corn_guard_pair(depth).unwrap();
     for i in 0..48{
         let seed=format!("corn-outpost-{i}");
-        let Ok(p)=generate_with_population_check_and_puddles(&seed,depth,None,&[],true,true,true,true,true,true,true,true,true,false,false,false,false,false,false,false,false,false,false,|_|Ok(true))else{continue};
+        let Ok(p)=generate_with_population_check_and_puddles(&seed,depth,None,&[],true,true,true,true,true,true,true,true,true,false,false,false,false,false,false,false,false,false,false,false,|_|Ok(true))else{continue};
         let sites=p["loot"].as_array().unwrap().iter().filter(|x|x["id"]==crate::outpost::ELIXIR).collect::<Vec<_>>();
         if sites.is_empty(){continue;}
         for site in sites {
@@ -208,7 +211,7 @@ pub(super) fn is_cage_candidate(depth:u32,kind:&str)->bool {
 #[test]
 fn magick_pacing_and_floor_ten_coven_reach_native_payload() {
     let generate_at = |seed: &str, depth| generate_with_population_check_and_puddles(
-        seed,depth,None,&[],true,true,true,true,true,true,true,true,true,true,true,true,true,true,false,false,false,false,false,|_|Ok(true));
+        seed,depth,None,&[],true,true,true,true,true,true,true,true,true,true,true,true,true,true,false,false,false,false,false,false,|_|Ok(true));
     let seed = "magick-native-trio";
     let count_at = |depth| {
         let payload = generate_at(seed, depth).unwrap();

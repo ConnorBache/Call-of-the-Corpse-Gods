@@ -1910,6 +1910,8 @@ pub struct Run {
     pub rooms_first_obsidian_birth: Field<bool>,
     #[serde(rename="roomsFirstPollenBirth",default,skip_serializing_if="Field::is_missing")]
     pub rooms_first_pollen_birth: Field<bool>,
+    #[serde(rename="roomsFirstLeastUsedBirth",default,skip_serializing_if="Field::is_missing")]
+    pub rooms_first_least_used_birth: Field<bool>,
     #[serde(rename="roomsFirstSphinctersBirth",default,skip_serializing_if="Field::is_missing")]
     pub rooms_first_sphincters_birth: Field<bool>,
     #[serde(rename = "normalAlliesBirth", default, skip_serializing_if = "Field::is_missing")]
