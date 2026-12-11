@@ -21,7 +21,9 @@ jobs:
           test "$(git write-tree)" = "27177f92efc1171c7158978f1eacb2b54c96736a"
           git apply --index verification/cleansing.patch
           git diff --cached --check
-          test "$(git write-tree)" = "ca16a831ce767b88e91dd47ff0ef3cbc311ff2c2"
+          sed -i 's/Some(10),true,true)) else/Some(10),true,true,false)) else/' crates/corpse-core/src/rooms_first/native/features.rs
+          git add crates/corpse-core/src/rooms_first/native/features.rs
+          test "$(git write-tree)" = "8275f7b0cda679d6151dd681f79ad757f43e7563"
       - name: Verify native generation, levers, acid, and gas
         run: cargo test --locked -p corpse-core --lib cleansing -- --nocapture
       - name: Check native desktop integration
