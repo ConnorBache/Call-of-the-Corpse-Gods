@@ -1,0 +1,71 @@
+name: Verify old and new picker replay playback
+on:
+  push:
+    branches: [qa/r52-picker-replay-playback]
+permissions:
+  contents: read
+jobs:
+  playback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      RUST_MIN_STACK: "33554432"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Generate historical record on original source and play both records on current source
+        shell: bash
+        run: |
+          git checkout --detach 191b0e41111513d849417ac23619ea95d93076d8
+          mkdir -p crates/corpse-core/examples
+          cat > crates/corpse-core/examples/picker_replay_qa.rs <<'RUST'
+          use corpse_core::{Command, Run, startup, temporal::Engine, replay::{ReplayRecord, ReplaySession}};
+          use serde_json::{Value,json};
+          fn floors(run: &Run) -> Value {
+              json!(run.floors.iter().map(|f| json!([f.depth,&f.tiles,&f.rooms_first_history])).collect::<Vec<_>>())
+          }
+          fn from_run() -> (ReplayRecord, Value) {
+              let mut engine = Engine::new(startup::create_avatar_run_rooms_first_native("terrain-census-r52-0011").unwrap()).unwrap();
+              engine.dispatch(&Command::Wait).unwrap();
+              let record = ReplayRecord::try_from_run(&engine.run).unwrap();
+              assert_eq!(record.commands.len(), 1);
+              assert!(engine.run.floors.len()<8);
+              startup::ensure_floors(&mut engine.run,8).unwrap();
+              (record,json!([engine.run.tick, floors(&engine.run)]))
+          }
+          fn play(record: ReplayRecord, expected: Value) {
+              let mut session=ReplaySession::create(record,true).unwrap();
+              assert!(session.step().unwrap());
+              assert!(session.finished());
+              let run=&mut session.engine.run;
+              assert!(run.floors.len()<8);
+              startup::ensure_floors(run,8).unwrap();
+              assert_eq!(json!([run.tick,floors(run)]), expected);
+          }
+          fn main() {
+              let args:Vec<_>=std::env::args().collect();
+              if args[1]=="write" {
+                  let (record,expected)=from_run();
+                  let record=serde_json::to_value(record).unwrap();
+                  assert!(record.get("roomsFirstLeastUsedBirth").is_none());
+                  std::fs::write(&args[2],json!([record,expected]).to_string()).unwrap();
+              } else {
+                  let reference:Value = serde_json::from_str(&std::fs::read_to_string(&args[2]).unwrap()).unwrap();
+                  assert!(reference[0].get("roomsFirstLeastUsedBirth").is_none());
+                  play(serde_json::from_value(reference[0].clone()).unwrap(),reference[1].clone());
+                  println!("Historical no-picker replay passed a real command and future-floor comparison");
+                  let (record,expected)=from_run();
+                  let exported=serde_json::to_value(record).unwrap();
+                  assert_eq!(exported["roomsFirstLeastUsedBirth"],true);
+                  assert!(expected[1][7][2]["feature_counts"].is_object());
+                  play(serde_json::from_value(exported).unwrap(),expected);
+                  println!("New-picker replay passed a real command and future-floor comparison");
+              }
+          }
+          RUST
+          cargo run --locked -p corpse-core --example picker_replay_qa -- write "$RUNNER_TEMP/legacy-picker-replay.json"
+          git checkout --detach 42b1350dbe82373a45ababa6e079134b828e0fa4
+          test "$(git write-tree)" = "d9e7892f0eeebfb4afb536ab7321c7a14bd60d3b"
+          cargo run --locked -p corpse-core --example picker_replay_qa -- play "$RUNNER_TEMP/legacy-picker-replay.json"
