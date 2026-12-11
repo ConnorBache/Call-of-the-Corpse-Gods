@@ -856,7 +856,7 @@ fn observe_palette(run: &Run, profile: &crate::appearance_profile::Profile, fles
         for cell in &mut cells {
             let i = cell.y * width + cell.x;
             if active.contains(&i) || (item_cells.contains(&i) && cell.label != "Fire") {
-                cell.animations.retain(|anim| matches!(anim, crate::render::Animation::Razorleaves { .. } | crate::render::Animation::Blizzard { .. } | crate::render::Animation::Waterfall));
+                cell.animations.retain(|anim| matches!(anim, crate::render::Animation::Razorleaves { .. } | crate::render::Animation::Blizzard { .. } | crate::render::Animation::Pollen { .. } | crate::render::Animation::Waterfall));
             }
         }
         crate::illumination_ui::finish_cells(&mut cells, &light, width, profile);
@@ -1953,7 +1953,13 @@ fn terrain_frame_palette(
                     }
                 }
             }
-            if let Some(gas) = h.gas.as_ref() {
+            if o.direct && h.gas.as_ref().is_some_and(|gas|gas.r#type==corpse_core::pollen::GAS&&gas.concentration>0.) {
+                animations.push(crate::render::Animation::Pollen {
+                    phase:crate::color::cosmetic_hash(x as i32,y as i32,seed),
+                    color:crate::color_profile::world(profile,[250,216,88],false),
+                });
+            }
+            if let Some(gas) = h.gas.as_ref().filter(|g|g.r#type!=corpse_core::pollen::GAS) {
                 let key = format!("gas:{}", gas.r#type);
                 let fallback=(matches!(gas.r#type.as_str(),"hallucinogenic"|"bloodMist"|corpse_core::death_gas_rules::GAS) && profile.resolved_material(&key,crate::appearance_profile::MaterialParent::None).is_none())
                     .then(|| {let color=gas_color(&gas.r#type);(color,color)});
@@ -3070,7 +3076,13 @@ fn terrain_frame_palette_json_reference(
                     }
                 }
             }
-            if let Some(gas) = h.gas.as_ref() {
+            if o.direct && h.gas.as_ref().is_some_and(|gas|gas.r#type==corpse_core::pollen::GAS&&gas.concentration>0.) {
+                animations.push(crate::render::Animation::Pollen {
+                    phase:crate::color::cosmetic_hash(x as i32,y as i32,seed),
+                    color:crate::color_profile::world(profile,[250,216,88],false),
+                });
+            }
+            if let Some(gas) = h.gas.as_ref().filter(|g|g.r#type!=corpse_core::pollen::GAS) {
                 let key = format!("gas:{}", gas.r#type);
                 let fallback=(matches!(gas.r#type.as_str(),"hallucinogenic"|"bloodMist"|corpse_core::death_gas_rules::GAS) && profile.material(&key,None).is_none())
                     .then(|| {let color=gas_color(&gas.r#type);(color,color)});

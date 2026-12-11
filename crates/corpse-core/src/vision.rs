@@ -999,7 +999,7 @@ pub fn observe_terrain(r: &Run) -> Option<TerrainObservation> {
                     None
                 },
                 biome: if current || remembered {crate::pocket_biomes::at(f,i).map(|b|b.theme.clone())} else {None},
-                flowers: crate::pocket_biomes::flower_at(f,i) && if current {f.tiles[i]=="grass"} else if remembered {f.remembered_tiles.as_ref().and_then(|v|v.get(i)).is_some_and(|t|t=="grass")} else {false},
+                flowers: (crate::pocket_biomes::flower_at(f,i)||crate::pollen::authored(f,i)) && if current {f.tiles[i]=="grass"} else if remembered {f.remembered_tiles.as_ref().and_then(|v|v.get(i)).is_some_and(|t|t=="grass")} else {false},
                 snow: if current {
                     f.snow
                         .as_ref()

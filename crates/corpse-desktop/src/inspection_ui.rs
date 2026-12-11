@@ -287,6 +287,7 @@ fn gas_label(kind: &str) -> &str {
         "breather" => "Gasser gas",
         "paralysis" => "Paralysis gas",
         "confusion" => "Confusion gas",
+        corpse_core::pollen::GAS => "Pollen",
         "bloodMist" => "Blood Mist",
         "hallucinogenic" => "Hallucinogenic gas",
         corpse_core::death_gas_rules::GAS => "Death Gas",

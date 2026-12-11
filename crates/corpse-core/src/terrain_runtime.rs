@@ -228,6 +228,7 @@ fn contact_cell(r: &Run, a: &Actor) -> Option<usize> {
 }
 
 pub(crate) fn clear_burned_brush_darkness(f:&mut Floor,i:usize) {
+    crate::pollen::burn(f,i);
     if f.tiles[i]=="brush" && f.lights.get(i)==Some(&-90.) { f.lights[i]=0.; }
 }
 

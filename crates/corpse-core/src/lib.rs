@@ -185,6 +185,7 @@ pub mod pocket_biomes;
 pub mod monster_cage;
 pub mod trap_doors;
 pub mod obsidian;
+pub mod pollen;
 pub mod cleansing_rooms;
 mod cleansing_acid;
 mod cleansing_gas;

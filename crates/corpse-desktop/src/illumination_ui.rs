@@ -43,7 +43,7 @@ pub fn finish_cell(cell: &mut Cell, light: Light, profile: &Profile) {
     for animation in &mut cell.animations {
         match animation {
             Animation::Gas { color, .. } | Animation::Reflection { color, .. } => *color = display.apply(*color),
-            Animation::Razorleaves { color, .. } | Animation::Blizzard { color, .. } => *color = display.foreground(*color,false),
+            Animation::Razorleaves { color, .. } | Animation::Blizzard { color, .. } | Animation::Pollen { color, .. } => *color = display.foreground(*color,false),
             Animation::Fire { colors, .. } => *colors = colors.map(|color| display.foreground(color,false)),
             _ => {}
         }

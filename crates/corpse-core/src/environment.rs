@@ -4,8 +4,9 @@ use crate::{EnvironmentalState, EnvironmentalStateProvenanceEntry, Field, Floor,
 use indexmap::IndexMap;
 use crate::death_gas_rules::GAS as DEATH_GAS;
 pub const EVERDARK: &str = "everdark";
-pub const GAS_TYPES: [&str; 12] = [
+pub const GAS_TYPES: [&str; 13] = [
     EVERDARK,
+    crate::pollen::GAS,
     "caustic",
     "breather",
     "paralysis",
@@ -33,6 +34,7 @@ pub fn everdark_at(f: &Floor, at: usize) -> bool {
 
 fn channel<'a>(e: &'a EnvironmentalState, gas: &str) -> &'a [f64] {
     match gas {
+        crate::pollen::GAS => e.pollen.as_ref().map(Vec::as_slice).unwrap_or(&[]),
         EVERDARK => e.everdark.as_ref().map(Vec::as_slice).unwrap_or(&[]),
         DEATH_GAS => e.death_gas.as_ref().map(Vec::as_slice).unwrap_or(&[]),
         "bloodMist" => e.blood_mist.as_ref().map(Vec::as_slice).unwrap_or(&[]),
@@ -130,7 +132,8 @@ pub fn refresh_gas_views(e: &mut EnvironmentalState) {
     for gas in GAS_TYPES {
         // Optional native channel must not alter legacy save/trace bytes.
         if ((gas == "hallucinogenic" && e.hallucinogenic.is_missing()) || (gas == "bloodMist" && e.blood_mist.is_missing())
-            || (gas == DEATH_GAS && e.death_gas.is_missing()) || (gas == EVERDARK && e.everdark.is_missing()))
+            || (gas == DEATH_GAS && e.death_gas.is_missing()) || (gas == EVERDARK && e.everdark.is_missing())
+            || (gas == crate::pollen::GAS && e.pollen.is_missing()))
             && !e.gas_type.as_ref().unwrap().iter().any(|g| g.as_deref() == Some(gas))
         { continue; }
         let values = (0..n)
@@ -144,6 +147,7 @@ pub fn refresh_gas_views(e: &mut EnvironmentalState) {
             .collect();
         match gas {
             EVERDARK => e.everdark = Field::Value(values),
+            crate::pollen::GAS => e.pollen = Field::Value(values),
             DEATH_GAS => e.death_gas = Field::Value(values),
             "bloodMist" => e.blood_mist = Field::Value(values),
             "caustic" => e.caustic = values,
@@ -393,7 +397,7 @@ impl GasGrid for GasPass<'_> {
         match g.as_deref() {
             None | Some("explosive" | "hydrogen") => Dissipation::None,
             Some("bloodMist") => Dissipation::None,
-            Some("paralysis" | "confusion" | "hallucinogenic" | DEATH_GAS | "steam") => Dissipation::Quick,
+            Some("paralysis" | "confusion" | "hallucinogenic" | DEATH_GAS | "steam" | crate::pollen::GAS) => Dissipation::Quick,
             _ => Dissipation::Normal,
         }
     }
@@ -759,7 +763,14 @@ pub fn add_gas(
 }
 /// Caller has checked gas, bounds, blockers and amount. An eruption prepares
 /// the V-cell environmental layers once, not once per cell of its cloud.
-fn deposit_initialized_gas(e:&mut EnvironmentalState,depth_bits:u64,i:usize,gas:&str,amount:f64,source:f64) {
+pub(crate) fn deposit_initialized_gas(e:&mut EnvironmentalState,depth_bits:u64,i:usize,gas:&str,amount:f64,source:f64) {
+    if gas == crate::pollen::GAS {
+        let n=e.fire.len();
+        e.pollen.get_or_insert_with(||vec![0.;n]);
+        e.provenance.as_mut().unwrap().entry(gas.into()).or_insert_with(||EnvironmentalStateProvenanceEntry{
+            owner:vec![-1.;n], player:vec![0.;n],
+        });
+    }
     if gas == EVERDARK {
         let n = e.fire.len();
         e.everdark.get_or_insert_with(|| vec![0.; n]);
@@ -801,6 +812,7 @@ fn deposit_initialized_gas(e:&mut EnvironmentalState,depth_bits:u64,i:usize,gas:
         let value = if kind == gas { volume } else { 0. };
         match kind {
             EVERDARK => { if let Some(v) = e.everdark.as_mut() { v[i] = value; } },
+            crate::pollen::GAS => { if let Some(v) = e.pollen.as_mut() { v[i] = value; } },
             DEATH_GAS => { if let Some(v) = e.death_gas.as_mut() { v[i] = value; } },
             "bloodMist" => {if let Some(v)=e.blood_mist.as_mut(){v[i]=value;}},
             "caustic" => e.caustic[i] = value,
@@ -1674,7 +1686,10 @@ pub fn tick_environment_options_with_falls(
     let _timing_environment_stage = crate::timing::span("environment.freeze_blood_fungi");
     let frozen = frozen_environment(r);
     if native_hooks { crate::water_blood::diffuse(r.floor_mut().unwrap(), &frozen); }
-    if !crate::dreamwalking::context_dream(r) {crate::fungi::tick_fungi(r, &frozen)?;}
+    if !crate::dreamwalking::context_dream(r) {
+        crate::fungi::tick_fungi(r, &frozen)?;
+        crate::pollen::emit(r.floor_mut().unwrap(),&frozen)?;
+    }
     drop(_timing_environment_stage);
     let _timing_environment_stage = crate::timing::span("environment.passive_emitters");
     let mut adapter = crate::fire_adapter::FireAdapter::new(r, frozen.clone())?;

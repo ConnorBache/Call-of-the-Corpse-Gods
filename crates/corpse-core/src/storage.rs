@@ -266,6 +266,9 @@ pub fn validate(run: &Run) -> Result<()> {
         && run.rooms_first_everdark_birth == crate::Field::Value(true)) {
         return Err(StorageError("Invalid Man Eating Plant grove generation policy".into()));
     }
+    if !run.rooms_first_pollen_birth.is_missing() && !(run.rooms_first_pollen_birth == crate::Field::Value(true) && run.rooms_first_obsidian_birth.value_or(false)) {
+        return Err(StorageError("Invalid Flower Patch generation policy".into()));
+    }
     if !run.rooms_first_obsidian_birth.is_missing() && !(run.rooms_first_obsidian_birth == crate::Field::Value(true) && run.rooms_first_cleansing_birth.value_or(false)) {
         return Err(StorageError("Invalid Obsidian Wall generation policy".into()));
     }

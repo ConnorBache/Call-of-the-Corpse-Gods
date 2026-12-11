@@ -81,7 +81,7 @@ impl Tile {
             "chasm" | "lava" | "hellfire" | "acid" | "hellfire river" | "acid river" | "mouth" => Self::Hazard,
             "chiseled stone" | "rocky earth" | "flesh" | "grass" | "sand" | "uneven stone"
             | "honeycomb" | "Extradimensional Space" | "snow" | "contorted flesh" | "stomach lining"
-            | "tongue" | "otherworldly stone" | "shallow water" | "honey" | "floor" | "gums" | "trap door" | "cleansing dark vent" | "cleansing fire vent" => Self::Ground,
+            | "tongue" | "otherworldly stone" | "shallow water" | "honey" | "floor" | "gums" | "pollen flowers" | "trap door" | "cleansing dark vent" | "cleansing fire vent" => Self::Ground,
             "cleansing brazier" => Self::Hazard,
             _ => Self::Other,
         }

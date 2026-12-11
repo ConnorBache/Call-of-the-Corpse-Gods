@@ -81,8 +81,9 @@ fn cell_list(v: &Value, n: usize, p: &str) -> Result<()> {
     let a = array(v, p)?;
     req(a.len() <= n && a.iter().all(|x| cell(x, n)), p)
 }
-const GAS: [&str; 12] = [
+const GAS: [&str; 13] = [
     crate::environment::EVERDARK,
+    crate::pollen::GAS,
     "bloodMist",
     "hallucinogenic",
     "deathGas",

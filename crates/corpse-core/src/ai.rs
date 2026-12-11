@@ -26,6 +26,7 @@ fn haste_source(r:&Run,a:&Actor)->bool {
     (if r.simulation_revision.value_or(29.) >= 52. {
         condition(a, "hasted") > 0. || a.active.iter().any(|id| id == "etill-rushing-torrent")
     } else { legacy_haste_source(a) })
+        || crate::pollen::hastes(r,a)
         || crate::revision52_swimming::grants_haste(r, a)
         || crate::balance_rules::sleep_walk_active(r, a)
         || (a.abilities.iter().any(|id| id == "dawel-step-through-shadows")

@@ -103,6 +103,7 @@ pub enum Animation {
     Reflection { phase: f64, color: Rgb },
     Razorleaves { phase: f64, speed: f64, color: Rgb, opacity: f64 },
     Blizzard { phase: f64, color: Rgb },
+    Pollen { phase: f64, color: Rgb },
     WardPulse { speed: f64 },
     Torch,
     Waterfall,
@@ -1489,7 +1490,7 @@ impl Painter {
     /// resampling, O(mask area) run construction and O(height + runs) metadata.
     /// Draw at the comma's actual ink baseline, not the bottom of its atlas box.
     /// The clip keeps both streams inside this tile even while entering/exiting.
-    fn falling_commas(&mut self, (x,y,w,h): (i32,i32,i32,i32), phase: f64, time: f64, color: Rgb, opacity: f64, wind: bool) {
+    fn falling_commas(&mut self, (x,y,w,h): (i32,i32,i32,i32), phase: f64, time: f64, color: Rgb, opacity: f64, wind: bool, glyph: char) {
         let previous = self.clip;
         let (l,t,r,b) = previous.map_or((x,y,x+w,y+h), |(cx,cy,cw,ch)| {
             (x.max(cx), y.max(cy), (x+w).min(cx+cw), (y+h).min(cy+ch))
@@ -1509,7 +1510,7 @@ impl Painter {
             };
             let gx=x+(horizontal*w as f64).round() as i32-gw/2;
             let baseline=y-1+(p*(h+4) as f64).round() as i32;
-            self.map_glyph_placed(',',gx,y,gw,gh,color,alpha.clamp(0.,1.),italic,
+            self.map_glyph_placed(glyph,gx,y,gw,gh,color,alpha.clamp(0.,1.),italic,
                 Some(self.native_y(baseline as f64)));
         }
         self.clip=previous;
@@ -2970,16 +2971,18 @@ impl Painter {
             for animation in &cell.animations {
                 match *animation {
                     Animation::Razorleaves { phase, speed, color, opacity } =>
-                        airborne.push(((x,y,cw,ch),phase,now*speed,color,opacity,false)),
+                        airborne.push(((x,y,cw,ch),phase,now*speed,color,opacity,false,',')),
                     Animation::Blizzard { phase, color } =>
-                        airborne.push(((x,y,cw,ch),phase,now,color,0.88,true)),
+                        airborne.push(((x,y,cw,ch),phase,now,color,0.88,true,',')),
+                    Animation::Pollen { phase, color } =>
+                        airborne.push(((x,y,cw,ch),phase,now*0.54,color,0.81,false,'.')),
                     _ => (),
                 }
             }
             if now > 0. {
                 for animation in &cell.animations {
                     match *animation {
-                        Animation::Water { .. } | Animation::TerrainFinish { .. } | Animation::Razorleaves { .. } | Animation::Blizzard { .. } | Animation::WardPulse { .. } | Animation::Waterfall | Animation::GroundArms => {}
+                        Animation::Water { .. } | Animation::TerrainFinish { .. } | Animation::Razorleaves { .. } | Animation::Blizzard { .. } | Animation::Pollen { .. } | Animation::WardPulse { .. } | Animation::Waterfall | Animation::GroundArms => {}
                         Animation::Gas { phase, color } => {
                             let pulse = 0.5 + 0.5 * (now / 1900. + phase).sin();
                             self.blend_rect(x,y,cw,ch,color,((0.012+pulse*0.018)*255.) as u8);
@@ -3042,8 +3045,8 @@ impl Painter {
             }
         }
         // Airborne particles stay visible over occupants without replacing their glyphs.
-        for (rect, phase, time, color, opacity, wind) in airborne {
-            self.falling_commas(rect,phase,time,color,opacity,wind);
+        for (rect, phase, time, color, opacity, wind, glyph) in airborne {
+            self.falling_commas(rect,phase,time,color,opacity,wind,glyph);
         }
         for (x,y,direction,color) in raised_timeweave {
             self.timeweave_superscript(x,y,cw,ch,direction,color);
