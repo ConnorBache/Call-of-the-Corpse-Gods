@@ -19,8 +19,9 @@ pub(crate) const GROUND_ARMS_GLYPH: &str = "9";
 pub(crate) fn observed_floor_fixture(o: &corpse_core::vision::ObservedCell)
     -> Option<(&'static str, &'static str, &'static str, Rgb)>
 {
-    if o.cage_lever && o.current && o.direct && !o.dream_plane {
-        return Some(("¬", "Lever", "A lever is set into the wall.", [238, 174, 96]));
+    if let Some(pulled) = o.wall_lever_pulled.filter(|_| o.current && o.direct && !o.dream_plane) {
+        return Some((corpse_core::hazard_memory::lever_glyph(pulled),
+            "Lever", "A lever is set into the wall.", [238, 174, 96]));
     }
     if !o.current || !o.direct || o.dream_plane || o.tile.as_deref() != Some("floor")
         || o.door_open.is_some() || o.grate || o.bridge || o.entrance {
@@ -3609,6 +3610,30 @@ mod wall_face_tests {
     const X:usize=5;
     const AT:usize=Y*W+X;
     const FAR:usize=AT+2;
+
+    #[test]
+    fn wall_lever_glyphs_track_native_map_state_without_revealing_hidden_levers() {
+        let mut run = room("wall", false, None);
+        let cage = AT + W;
+        run.floor_mut().unwrap().rooms_first_cages.get_or_insert_with(Default::default).insert(cage, cage + 1);
+        run.floor_mut().unwrap().rooms_first_trap_doors.get_or_insert_with(Default::default)
+            .insert(AT, vec![AT - 2]);
+        for (pulled, glyph) in [(false, "/"), (true, "\\"), (false, "/")] {
+            let f = run.floor_mut().unwrap();
+            f.tiles[AT - 2] = if pulled { "chasm" } else { "floor" }.into();
+            f.tiles[cage + 1] = if pulled { "floor" } else { "grate" }.into();
+            let view = super::observe(&run);
+            for at in [AT, cage] {
+                let cell = view.cells.iter().find(|c| c.x == at % W && c.y == at / W).unwrap();
+                assert_eq!(cell.glyph, glyph);
+            }
+        }
+        run.player.x = (X + 3) as f64;
+        run.player.y = (Y - 2) as f64;
+        let view = super::observe(&run);
+        assert!(!view.cells.iter().any(|c| c.x == X && c.y == Y + 1
+            && matches!(c.glyph.as_str(), "/" | "\\")));
+    }
 
     fn room(kind:&str, open:bool, source:Option<usize>) -> Run {
         let mut run:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();

@@ -52,7 +52,7 @@ pub(crate) fn fixture_at(f:&Floor,at:usize)->Option<(&'static str,&'static str,&
     let map=f.rooms_first_cleansing_rooms.as_ref()?;
     if lever_at(f,at) {
         let room=&map[&at];
-        return Some(("¬","#eeae60",match room.kind {
+        return Some((crate::hazard_memory::lever_glyph(room.active),"#eeae60",match room.kind {
             Kind::Dark=>"Dark cleansing lever",Kind::Fire=>"Fire cleansing lever",Kind::Acid=>"Acid cleansing lever",
         },if room.active {"The cleansing lever is on."}else{"The cleansing lever is off."}));
     }
@@ -150,6 +150,7 @@ fn cleansing_room_wall_bump_toggles_and_survives_save() {
                 && !r.actors_at(r.depth).iter().any(|a|a.y as usize*w+a.x as usize==p))
             else{continue;};
         assert!(!room.active);
+        assert_eq!(fixture_at(f, lever).unwrap().0, "/");
         assert!(f.permanent_fire.as_ref().unwrap().contains(&(fire as f64)));
         assert_eq!(f.environment.as_ref().unwrap().fire_kind.as_ref().unwrap()[fire].as_deref(),Some("brazier"));
         let (x,y)=((face%w)as f64,(face/w)as f64);
@@ -158,9 +159,11 @@ fn cleansing_room_wall_bump_toggles_and_survives_save() {
         assert!(dispatch(&mut r,&bump).unwrap().took_turn);
         assert_eq!((r.player.x,r.player.y),(x,y));
         assert!(r.floor().unwrap().rooms_first_cleansing_rooms.as_ref().unwrap()[&lever].active);
+        assert_eq!(fixture_at(r.floor().unwrap(), lever).unwrap().0, "\\");
         let mut saved=crate::storage::deserialize(&crate::storage::serialize(&r).unwrap()).unwrap();
         assert!(dispatch(&mut saved,&bump).unwrap().took_turn);
         assert!(!saved.floor().unwrap().rooms_first_cleansing_rooms.as_ref().unwrap()[&lever].active);
+        assert_eq!(fixture_at(saved.floor().unwrap(), lever).unwrap().0, "/");
         return;
     }
     panic!("No reachable Fire Cleansing lever on sampled native first floors");

@@ -2940,7 +2940,9 @@ mod tests {
             hellfire: if current { f.hellfire.as_ref() } else { f.remembered_hellfire.as_ref() }
                 .and_then(|v|v.get(at)).copied().unwrap_or(false),
             grate: f.grates.as_ref().is_some_and(|v| v.contains(&(at as f64))),
-            cage_lever: current && (corpse_core::monster_cage::lever_at(f,at)||corpse_core::trap_doors::lever_at(f,at)),
+            wall_lever_pulled: if current {
+                corpse_core::hazard_memory::rooms_first_wall_lever_state(f, at)
+            } else { None },
             bridge: f
                 .generation_bridges
                 .as_ref()

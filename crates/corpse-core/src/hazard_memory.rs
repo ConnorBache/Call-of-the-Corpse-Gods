@@ -5,6 +5,22 @@ use crate::{
 };
 use indexmap::IndexMap;
 use std::collections::{HashMap, HashSet};
+/// Existing Mercuria orientation, shared by all wall levers.
+pub fn lever_glyph(pulled: bool) -> &'static str {
+    if pulled { "\\" } else { "/" }
+}
+
+/// Presentation-only state of cage and trap-door levers. Call only on directly
+/// observed physical terrain. A map lookup plus at most four tile reads.
+pub fn rooms_first_wall_lever_state(f: &Floor, at: usize) -> Option<bool> {
+    if f.tiles.get(at).is_none_or(|tile| tile != "wall") { return None; }
+    if let Some(&grate) = f.rooms_first_cages.as_ref().and_then(|map| map.get(&at)) {
+        return f.tiles.get(grate).map(|tile| tile != "grate");
+    }
+    let panels = f.rooms_first_trap_doors.as_ref()?.get(&at)?;
+    Some(panels.iter().any(|&panel| f.tiles.get(panel).is_some_and(|tile| tile == "chasm")))
+}
+
 fn value(v: &Field<Vec<f64>>, i: usize) -> f64 {
     v.as_ref().and_then(|v| v.get(i)).copied().unwrap_or(0.)
 }
@@ -249,7 +265,7 @@ pub fn observed_hazards_with_context(
             && e.lever.as_ref().is_some_and(|p| p.x == x && p.y == y)
         {
             Some((
-                "/",
+                lever_glyph(e.activated.value_or(false)),
                 "#d8be79",
                 "Mercuria’s lever",
                 if e.activated.value_or(false) {

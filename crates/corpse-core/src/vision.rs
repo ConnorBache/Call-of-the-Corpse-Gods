@@ -846,7 +846,7 @@ pub struct ObservedCell {
     pub biome: Option<String>,
     pub flowers: bool,
     pub grate: bool,
-    pub cage_lever: bool,
+    pub wall_lever_pulled: Option<bool>,
     pub bridge: bool,
     /// Persistent floor-one marker, exposed only for known entrance terrain.
     pub entrance: bool,
@@ -1030,8 +1030,9 @@ pub fn observe_terrain(r: &Run) -> Option<TerrainObservation> {
                 } else if remembered {
                     f.remembered_hellfire.as_ref().and_then(|v|v.get(i)).copied().unwrap_or(false)
                 } else { false },
-                cage_lever: current && direct && !dream && f.tiles[i]=="wall"
-                    && (crate::monster_cage::lever_at(f,i)||crate::trap_doors::lever_at(f,i)),
+                wall_lever_pulled: if current && direct && !dream {
+                    crate::hazard_memory::rooms_first_wall_lever_state(f, i)
+                } else { None },
                 grate: (current || remembered)
                     && f.grates.as_ref().is_some_and(|v| v.contains(&(i as f64))),
                 bridge: (current || remembered)
