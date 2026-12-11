@@ -3628,6 +3628,10 @@ mod wall_face_tests {
                 assert_eq!(cell.glyph, glyph);
             }
         }
+        // From this side a second solid wall hides both lever tiles.
+        for y in 0..H {
+            run.floor_mut().unwrap().tiles[y * W + X + 2] = "wall".into();
+        }
         run.player.x = (X + 3) as f64;
         run.player.y = (Y - 2) as f64;
         let view = super::observe(&run);
