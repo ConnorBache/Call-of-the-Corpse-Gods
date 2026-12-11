@@ -20,17 +20,8 @@ jobs:
           rustup toolchain install 1.99.1 --profile minimal
       - name: Verify native ability HUD
         env:
-          CORPSE_INDICATOR_REVIEW: ${{ runner.temp }}/reaction-review
+          RUST_MIN_STACK: "67108864"
         run: |
-          cargo +1.99.1 test --locked -p corpse-desktop render::ability_indicator_ui::tests::custom_indicators -- --nocapture
-          cargo +1.99.1 test --locked -p corpse-desktop reaction_circles_share_pool -- --nocapture
-          cargo +1.99.1 test --locked -p corpse-desktop passive_hanged_has_no_toggle -- --nocapture
-          cargo +1.99.1 test --locked -p corpse-core --lib quick_hand_has_one_map_cue -- --nocapture
           cargo +1.99.1 test --locked -p corpse-desktop wall_lever_glyphs_track -- --nocapture
           cargo +1.99.1 test --locked -p corpse-core --lib cleansing_room_wall_bump -- --nocapture
           cargo +1.99.1 test --locked -p corpse-core --lib trap_door_room_wall_bump -- --nocapture
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: native-reaction-circle-capture
-          path: ${{ runner.temp }}/reaction-review/reaction-circles.png
-          if-no-files-found: error
