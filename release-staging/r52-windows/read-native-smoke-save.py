@@ -64,6 +64,8 @@ print(json.dumps({
     "seed":r["seed"], "depth":r["depth"], "roomsFirstBirth":r.get("roomsFirstBirth"),
     "roomsFirstNativeBirth":r.get("roomsFirstNativeBirth"), "status":r["status"], "session":checkpoint.get("session","core-format"),
     "checkpoint_tick":r["tick"], "tick":tick, "wait_receipts":wait_receipts, "move_receipts":move_receipts,
+    "roomsFirstFeatureDensityBirth":r.get("roomsFirstFeatureDensityBirth"),
+    "floor1_nonvent_features":sum((depth1.get("roomsFirstHistory",{}).get("feature_counts") or {}).values()),
     "floor1_terrain_cells":len(depth1.get("roomsFirstTerrain",[])),
     "save_sha256":hashlib.sha256(raw).hexdigest(),
 }))

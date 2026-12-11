@@ -9,51 +9,12 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: r52-dec11-dungeon-variety-windows-release
   cancel-in-progress: true
 jobs:
-  build:
-    if: github.repository == 'ConnorBache/Call-of-the-Corpse-Gods' && github.ref == 'refs/heads/release-publishing/r52-dec11-dungeon-variety'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-          sparse-checkout: release-staging/r52-windows
-          path: publication
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-          ref: 2f0ca36cc417246fbf0fd436addbe727c7febc53
-          path: game-source
-      - name: Install Linux SDL test library
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libsdl2-dev python3.12-venv
-      - name: Pin Linux rooms-first solver to the shipping versions and generate witnesses
-        run: |
-          python3.12 -m venv "$RUNNER_TEMP/rooms-python"
-          "$RUNNER_TEMP/rooms-python/bin/python" -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: --require-hashes -r publication/release-staging/r52-windows/rooms-first-linux-requirements.txt
-          echo "$RUNNER_TEMP/rooms-python/bin" >> "$GITHUB_PATH"
-          export PATH="$RUNNER_TEMP/rooms-python/bin:$PATH"
-          mkdir -p "$RUNNER_TEMP/corpse-r52-release"
-          python publication/release-staging/r52-windows/rooms-first-witness.py "$RUNNER_TEMP/rooms-python/bin/python" game-source/rooms-first/game_bridge/generate.py "$RUNNER_TEMP/corpse-r52-release/rooms-first-linux.json"
-      - name: Build, test, and verify package
-        env:
-          CORPSE_ROOMS_FIRST_SCRIPT: ${{ github.workspace }}/game-source/rooms-first/game_bridge/generate.py
-          CORPSE_ROOMS_FIRST_PYTHON: ${{ runner.temp }}/rooms-python/bin/python
-        run: bash publication/release-staging/r52-windows/build-and-publish-r52-dec11-dungeon-variety.sh build
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: r52-dec11-dungeon-variety-base-package
-          path: ${{ runner.temp }}/corpse-r52-release/
-          if-no-files-found: error
-          retention-days: 3
-          compression-level: 0
   windows-smoke:
-    needs: build
     runs-on: windows-2022
     timeout-minutes: 24
     steps:
@@ -70,6 +31,8 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: r52-dec11-dungeon-variety-base-package
+          run-id: 48712154721
+          github-token: ${{ github.token }}
           path: ${{ runner.temp }}/base
       - name: Include isolated version-locked interpreter and generator in the Windows package
         shell: pwsh

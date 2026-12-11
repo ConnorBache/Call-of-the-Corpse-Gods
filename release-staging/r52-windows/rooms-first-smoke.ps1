@@ -182,6 +182,7 @@ try {
     if ($saved.session -cne 'genuine' -or $saved.status -cne 'playing') { throw 'New run is not a live genuine save' }
     $actual = $saved.$GeneratorKey
     if ("$actual" -cne $GeneratorValue) { throw "Unexpected generator marker ${GeneratorKey}: $actual" }
+    if ($GeneratorKey -ceq 'roomsFirstFeatureDensityBirth' -and $saved.floor1_nonvent_features -notin @(2,3)) { throw "The new floor 1 did not generate two or three non-vent features: $($saved.floor1_nonvent_features)" }
     if ($saved.floor1_terrain_cells -ne 2291) { throw "Starting floor did not load the 79x29 rooms-first terrain" }
     if (!$process.Responding) { throw 'SDL window stopped responding' }
     Start-Sleep -Milliseconds 500
