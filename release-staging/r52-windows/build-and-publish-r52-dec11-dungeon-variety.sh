@@ -140,7 +140,7 @@ LINKER
   exe=target/x86_64-pc-windows-gnu/release/corpse-desktop.exe
   sed -i -e "s|$source|<checkout>|g" -e "s|$sdk|<windows-sdk>|g" "$evidence/windows-build.log"
   python3 "$packer" record-build --source-snapshot "$evidence/source.json"     --log "$evidence/windows-build.log" --exit-code-file "$evidence/windows-build.exit"     --command "cargo ${build_args[*]}" --binary "$exe" --host 'GitHub Actions Ubuntu 24.04 x86_64'     --environment "SOURCE_GIT_COMMIT=$commit" --environment 'Rust 1.99.1 pinned xz components'     --environment 'MinGW POSIX and SDL2 pinned archives' --output "$evidence/build.json"
-  test_args=(test --locked --offline -p corpse-core --lib)
+  test_args=(test --workspace --locked --offline --lib --bins)
   filters=(depth_feature_target_matches_the_requested_curve least_used_picker_round_trips_and_continues_deterministically tongue_slides_use_native_river_shapes trap_door_rooms_generate_in_dungeon_and_rlyeh cleansing_room_candidates_match_authored_biomes obsidian_wall_generates_only_in_authored_biomes flowers_pollen sphincters_are_installed_through_native_population avatar_starter_policy_survives_save_export_and_rewind)
   (
     unset SDL2_LIB_DIR
