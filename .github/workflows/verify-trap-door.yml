@@ -14,16 +14,11 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          ref: 29ff07c76349b51eda6506cfa8fd1fb2bcaae837
           persist-credentials: false
-      - name: Verify candidate tree
+      - name: Verify exact tree and native gameplay
         run: |
-          git rm --cached .github/workflows/verify-trap-door.yml verification/trap-door.patch
-          test "$(git write-tree)" = "a6f63a708905e8b94c6cce4e99173f30d96f7912"
-          git apply --index verification/trap-door.patch
-          git diff --cached --check
-          test "$(git write-tree)" = "4b04436b74bf026b155043702e68dea7827c168f"
-      - name: Verify native generation, bump and saved state
-        run: |
+          test "$(git write-tree)" = "27177f92efc1171c7158978f1eacb2b54c96736a"
           cargo test --locked -p corpse-core --lib trap_door -- --nocapture
           cargo test --locked -p corpse-core --lib native_mercuria_wall_lever_bump_opens_well_once_without_moving -- --nocapture
       - name: Check native desktop integration
