@@ -432,7 +432,7 @@ pub(super) fn finish_features_with_blizzard(z:Lakes,teeth_disks:bool,waterfall_s
 pub(super) fn finish_features_with_shifting(z:Lakes,teeth_disks:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool)->Option<Lakes>{
     finish_features_with_puddles(z,teeth_disks,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false,None,false,false,false,false,false,None)
 }
-pub(super) fn finish_features_with_puddles(mut z:Lakes,teeth_disks:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool,cleansing:bool,obsidian:bool,pollen:bool,feature_counts:Option<&std::collections::BTreeMap<String,u32>>)->Option<Lakes>{
+pub(super) fn finish_features_with_puddles(mut z:Lakes,teeth_disks:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool,cleansing:bool,obsidian:bool,pollen:bool,feature_counts:Option<super::FeaturePick<'_>>)->Option<Lakes>{
     let walk=|tiles:&BTreeMap<Point,&'static str>,dry:bool|{
         std::array::from_fn::<bool,N,_>(|i|tiles.get(&point(i)).is_some_and(|&t|
             !blocked(t)&&(!dry||t!="deep water")))
