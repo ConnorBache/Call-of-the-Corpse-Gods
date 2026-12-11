@@ -72,12 +72,51 @@ fn dist(a:Point,b:Point,chebyshev:bool)->f64 {let(dx,dy)=((a.x-b.x).abs()as f64,
 /// P<=7 portal pairs, S<=512 source links across <=16 bounded48-cell areas. C is the
 /// supplied clearance-check cost (1 for metrics, up to V for raster checks).
 /// Optical route_filtered deliberately constructs portal-only nodes (K<=16).
+fn metric_transfer(f: &Floor, from: Point, to: Point) -> bool {
+    let Some(from) = cell(f, from.x as f64, from.y as f64) else { return false; };
+    let Some(link) = crate::rooms_first::active_link(f, from) else { return true; };
+    link.to == cell(f, to.x as f64, to.y as f64)
+}
 pub fn route(f:&Floor,from:Point,to:Point,chebyshev:bool,clear:impl Fn(Point,Point)->bool)->Option<Route> {
- route_links(f,from,to,chebyshev,clear,|from,to| {
-    let Some(from)=cell(f,from.x as f64,from.y as f64) else{return false;};
-    let Some(link)=crate::rooms_first::active_link(f,from) else{return true;};
-    link.to==cell(f,to.x as f64,to.y as f64)
- },&links(f))
+    route_links(f, from, to, chebyshev, clear, |a, b| metric_transfer(f, a, b), &links(f))
+}
+
+/// Euclidean disks whose union is this origin's portal-aware radius. Settle the
+/// endpoint graph once (O(K²), O(K) scratch for K endpoints), stopping at radius.
+/// The last leg of any metric route goes directly from one of these anchors.
+pub(crate) fn radius_disks(r: &Run, origin: &Actor, radius: f64) -> Vec<(f64, f64, f64)> {
+    if !enabled(r) {
+        return vec![(origin.x, origin.y, 0.)];
+    }
+    let Some(f) = crate::dreamwalking::floor_for(r, origin) else { return Vec::new(); };
+    let mut nodes = vec![Point { x: origin.x as i32, y: origin.y as i32 }];
+    for (a, b) in links(f) {
+        nodes.push(point(f, a));
+        nodes.push(point(f, b));
+    }
+    let mut disks = Vec::new();
+    let mut costs = vec![f64::INFINITY; nodes.len()];
+    let mut done = vec![false; nodes.len()];
+    costs[0] = 0.;
+    while let Some(i) = (0..nodes.len())
+        .filter(|&i| !done[i] && costs[i] <= radius)
+        .min_by(|&a, &b| costs[a].total_cmp(&costs[b]))
+    {
+        done[i] = true;
+        disks.push((f64::from(nodes[i].x), f64::from(nodes[i].y), costs[i]));
+        for j in 1..nodes.len() {
+            if done[j] { continue; }
+            let paired = i != 0 && (i - 1) / 2 == (j - 1) / 2;
+            let step = if paired {
+                if !metric_transfer(f, nodes[i], nodes[j]) { continue; }
+                0.
+            } else {
+                dist(nodes[i], nodes[j], false)
+            };
+            costs[j] = costs[j].min(costs[i] + step);
+        }
+    }
+    disks
 }
 pub fn route_filtered(f:&Floor,from:Point,to:Point,chebyshev:bool,clear:impl Fn(Point,Point)->bool,transfer:impl Fn(Point,Point)->bool)->Option<Route> {
  let links:Vec<_>=f.portals.as_ref().into_iter().flatten().filter(|p|pair_active(f,p)).map(|p|(p.a,p.b)).collect();

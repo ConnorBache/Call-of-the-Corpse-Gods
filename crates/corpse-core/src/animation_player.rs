@@ -25,18 +25,44 @@ fn protection_band(r:&Run,a:&Actor)->f64 {
  let owner=engine::actor(r,crate::half_here::owner_id(r,a)).unwrap_or(a);
  ((crate::divine_combat::health_from_stats(r,a,&crate::combat::effective_stats(r,a))-owner.hp).max(0.)/10.).ceil()
 }
-/// Outline only the observed portion of the exact portal-aware radius. O(V*(Q+R))
-/// for visibility Q/range R, O(V) temporary mask; four neighbors per known cell.
-fn entropy_boundary(r:&Run)->Vec<EventPoint> {
- let Some(f)=r.floor() else{return Vec::new()};let w=f.width();if w==0{return Vec::new()}
- let known:Vec<_>=(0..f.tiles.len()).map(|i|crate::vision::directly_visible_tile(r,i%w,i/w)
-  && crate::half_here::within_range(r,(i%w)as f64,(i/w)as f64,10.)).collect();
- known.iter().enumerate().filter_map(|(i,&inside)|{
-  if !inside{return None}let(x,y)=(i%w,i/w);
-  let edge=x==0||x+1==w||y==0||i+w>=known.len()
-   || !known[i-1]||!known[i+1]||!known[i-w]||!known[i+w];
-  edge.then_some(EventPoint{x:x as f64,y:y as f64})
- }).collect()
+/// Visibility only runs inside the radius (up to 317 tiles for a single
+/// origin with no links). No simulation effects are changed.
+fn entropy_boundary(r: &Run) -> Vec<EventPoint> {
+    entropy_boundary_with_visibility(r, |x, y| crate::vision::directly_visible_tile(r, x, y))
+}
+
+fn entropy_boundary_with_visibility(r: &Run, mut visible: impl FnMut(usize, usize) -> bool) -> Vec<EventPoint> {
+    const RADIUS: f64 = 10.;
+    let Some(f) = r.floor() else { return Vec::new(); };
+    let (w, h) = (f.width(), f.height());
+    if w == 0 || h == 0 { return Vec::new(); }
+    let mut known = vec![false; f.tiles.len()];
+    for origin in crate::half_here::origins(r) {
+        for (x, y, spent) in crate::portals::radius_disks(r, origin, RADIUS) {
+            let left = ((x - RADIUS).ceil() as isize).max(0);
+            let right = ((x + RADIUS).floor() as isize).min(w as isize - 1);
+            let top = ((y - RADIUS).ceil() as isize).max(0);
+            let bottom = ((y + RADIUS).floor() as isize).min(h as isize - 1);
+            for iy in top..=bottom {
+                for ix in left..=right {
+                    if spent + (x - ix as f64).hypot(y - iy as f64) <= RADIUS {
+                        known[iy as usize * w + ix as usize] = true;
+                    }
+                }
+            }
+        }
+    }
+    // Visit each candidate at most once and retain historical row-major cue order.
+    for (i, inside) in known.iter_mut().enumerate().filter(|(_, inside)| **inside) {
+        *inside = visible(i % w, i / w);
+    }
+    known.iter().enumerate().filter_map(|(i, &inside)| {
+        if !inside { return None; }
+        let (x, y) = (i % w, i / w);
+        let edge = x == 0 || x + 1 == w || y == 0 || i + w >= known.len()
+            || !known[i - 1] || !known[i + 1] || !known[i - w] || !known[i + w];
+        edge.then_some(EventPoint { x: x as f64, y: y as f64 })
+    }).collect()
 }
 fn visible(r:&Run,a:&Actor)->bool {crate::dreamwalking::same_plane(r,&r.player,a) && (a.id==r.player.id || crate::vision::all_seeing(r) || crate::vision::directly_visible_actor(r,a))}
 /// Transition styles only. Acquisition-only inventory feedback is handled separately.
@@ -244,6 +270,37 @@ pub fn shadow_active(r:&Run,a:&Actor)->bool {
    let mut r=room();let snap=Snapshot::capture(&r).unwrap();r.player.conditions.insert(key.into(),1.);events::begin();snap.finish(&r);assert!(styles().is_empty());
    let snap=Snapshot::capture(&r).unwrap();events::begin();snap.finish(&r);assert!(styles().is_empty());
   }
+ }
+ #[test]
+ fn entropy_checks_only_exact_range_and_does_not_repeat_portal_overlap() {
+    let mut r = room();
+    let w = r.floor().unwrap().width();
+    let height = r.floor().unwrap().height();
+    for links in [false, true] {
+        if links {
+            r.player.x = 3.;
+            r.player.y = 4.;
+            r.floor_mut().unwrap().portals = vec![
+                crate::portals_generation::PortalPair { a: 4*w+4, b: (height-4)*w+w-5, color_index: 0 },
+                crate::portals_generation::PortalPair { a: (height-4)*w+w-4, b: 4*w+w-5, color_index: 1 },
+            ].into();
+        }
+        let expected: Vec<_> = (0..w*height).filter(|i|
+            crate::half_here::within_range(&r, (*i % w) as f64, (*i / w) as f64, 10.)
+        ).collect();
+        let mut queried = Vec::new();
+        let boundary = entropy_boundary_with_visibility(&r, |x, y| {
+            queried.push(y*w+x);
+            // Include a visibility hole to ensure it still breaks the outline.
+            x != 6
+        });
+        assert_eq!(queried, expected);
+        assert!(queried.len() < w*height);
+        if !links { assert_eq!(queried.len(), 317); }
+        else { assert!(queried.contains(&(4*w+w-5)), "must reach past the chained portal"); }
+        assert!(boundary.iter().all(|p| p.x != 6.));
+        eprintln!("Reverse Entropy: {} visibility queries vs {} before (links={links})", queried.len(), w*height);
+    }
  }
  #[test] fn entropy_uses_known_boundary_not_interior_and_no_upkeep_replay(){
   let mut r=room();let cells=entropy_boundary(&r);assert!(!cells.is_empty());assert!(!cells.contains(&EventPoint::from(&r.player)));
