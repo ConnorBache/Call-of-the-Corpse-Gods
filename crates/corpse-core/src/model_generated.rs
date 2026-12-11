@@ -1223,6 +1223,8 @@ pub struct Floor {
     pub rooms_first_trap_doors: Field<std::collections::BTreeMap<usize,Vec<usize>>>,
     #[serde(rename="roomsFirstCleansingRooms",default,skip_serializing_if="Field::is_missing")]
     pub rooms_first_cleansing_rooms: Field<std::collections::BTreeMap<usize,crate::cleansing_rooms::Room>>,
+    #[serde(rename="sphincterSchedule",default,skip_serializing_if="Field::is_missing")]
+    pub sphincter_schedule: Field<crate::turn_schedule::Schedule<usize>>,
     #[serde(rename = "roomsFirstShiftingPits", default, skip_serializing_if = "Field::is_missing")]
     pub rooms_first_shifting_pits: Field<Vec<crate::shifting_pit::Pit>>,
     #[serde(rename = "roomsFirstHistory", default, skip_serializing_if = "Field::is_missing")]
@@ -1900,6 +1902,10 @@ pub struct Run {
     pub rooms_first_trap_doors_birth: Field<bool>,
     #[serde(rename="roomsFirstCleansingBirth",default,skip_serializing_if="Field::is_missing")]
     pub rooms_first_cleansing_birth: Field<bool>,
+    #[serde(rename="roomsFirstObsidianBirth",default,skip_serializing_if="Field::is_missing")]
+    pub rooms_first_obsidian_birth: Field<bool>,
+    #[serde(rename="roomsFirstSphinctersBirth",default,skip_serializing_if="Field::is_missing")]
+    pub rooms_first_sphincters_birth: Field<bool>,
     #[serde(rename = "normalAlliesBirth", default, skip_serializing_if = "Field::is_missing")]
     pub normal_allies_birth: Field<bool>,
     #[serde(rename = "apollyonRouteBirth", default, skip_serializing_if = "Field::is_missing")]

@@ -434,10 +434,24 @@ pub(crate) fn install_classified(r: &mut Run, f: &mut Floor, payload: &Value) ->
             blocked.extend(crate::generation::cardinal_neighbors(at,f.width(),f.height()));
         }
     }
+    if r.rooms_first_obsidian_birth.value_or(false) {
+        blocked.extend((0..f.tiles.len()).filter(|&at|crate::obsidian::wall_at(f,at)));
+    }
     install_godbeast(r,f,&mut actors,&mut ground,&mut blocked)?;
     install_nest(r,f,&rooms,&partitions,&mut actors,&mut ground,&blocked)?;
     if r.rooms_first_shifting_pits_birth.value_or(false) {
         reconcile_landmark_doors(f);
+    }
+    if r.rooms_first_sphincters_birth.value_or(false) {
+        let belly_rooms=rooms.iter()
+            .filter(|room|partitions.get(room.part).is_some_and(|p|p=="belly-of-the-beast"))
+            .map(|room|(room.part,room.cells.as_slice()));
+        // Population's blocked set includes every ordinary door. Protect actual
+        // occupants/items here without excluding the very doorways we modify.
+        let w=f.width();
+        let occupied:HashSet<_>=actors.iter().map(|a|a.y as usize*w+a.x as usize)
+            .chain(ground.iter().map(|g|g.y as usize*w+g.x as usize)).collect();
+        crate::sphincters::install(f,&r.seed,r.tick as u64,belly_rooms,&occupied)?;
     }
     let seed = r.seed.clone();
     crate::phantasmii_generation::populate_revision(&seed,f,&mut actors,&mut ground,&mut r.next_id,revision)?;

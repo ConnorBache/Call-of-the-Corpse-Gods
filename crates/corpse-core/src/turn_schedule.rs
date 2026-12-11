@@ -158,6 +158,9 @@ impl<E> Schedule<E> {
         self.pop_at(deadline)
     }
 
+    /// Iterate existing events in scheduled order without editing the queue.
+    pub fn iter(&self) -> impl Iterator<Item=&Scheduled<E>> { self.buckets.values().flat_map(|b|b.values()) }
+
     /// The earliest scheduled logical deadline. O(log D) time, O(1) scratch.
     /// An empty queue is O(1); no search over actors or all event buckets.
     pub fn next_deadline(&self) -> Option<Deadline> {

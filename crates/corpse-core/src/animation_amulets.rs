@@ -27,10 +27,22 @@ pub fn expired_statuses(r:&Run,before:&Actor){
 
 /// Commit the actual collision/portal ray once; animation consumes that detached
 /// receipt, never re-traces it or consumes extra randomness.
-pub(crate) fn control_cast(r:&mut Run,key:Option<&str>,x:f64,y:f64)->crate::projectiles::Landing {
+pub(crate) fn control_cast(r:&mut Run,key:Option<&str>,x:f64,y:f64)->(crate::projectiles::Landing,bool) {
     let source=r.player.clone();
+    // The generic projectile path still belongs to bows and thrown items. Only
+    // a reflected amulet uses this separate, deterministic casting geometry.
+    let ray=crate::revision50_amulet_effects::trace(r,Effect::Iceblast,x,y);
+    if ray.reflected {
+        r.rng=ray.rng as f64;
+        let points:Vec<_>=ray.points.iter().map(|p|EventPoint{x:p.x as f64,y:p.y as f64}).collect();
+        let end=ray.points.last().copied().unwrap_or(crate::movement::Point{x:source.x as i32,y:source.y as i32});
+        if let Some(key)=key {events::travel(r,&source,key,"bolt",&points,events::Delivery::Magic,None);}
+        if ray.fizzled {crate::engine::log(r,"The cast fizzles.","player");}
+        return (crate::projectiles::Landing{x:end.x as f64,y:end.y as f64,
+            actor_id:ray.targets.first().copied(),distance:None},ray.fizzled);
+    }
     let landing=crate::projectiles::trace_committed_from_actor(r,&source,x,y);
     let cells=events::take_path(&source);
     if let Some(key)=key {events::travel(r,&source,key,"bolt",&cells,events::Delivery::Magic,None);}
-    landing
+    (landing,false)
 }

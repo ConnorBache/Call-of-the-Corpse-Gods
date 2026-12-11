@@ -148,6 +148,7 @@ fn lighting(z:Lakes)->Lighting{
     let mut fixtures=vec![];
     let mut occupied:Cells=z.terrain.waterfalls.iter().filter_map(|(_,trace)|trace.first().copied()).collect();
     occupied.extend(z.terrain.features.iter().filter_map(|f|f.trap_lever));
+    occupied.extend(z.terrain.features.iter().flat_map(|f|f.obsidian.iter().copied()));
     for subject in rolled{
         let options=walls(&z,&subject,&occupied);
         let Some(low)=options.keys().map(|&p|light[pos(p)]).min_by(f64::total_cmp)else{continue;};
@@ -272,8 +273,9 @@ fn place_stairs(lighting:Lighting,anchor:Option<Point>,reserved:&Cells,door_cand
     let river_caps:Cells=z.terrain.features.iter().flat_map(|f|f.river_caps.iter().copied()).collect();
     let trap_sites:Cells=z.terrain.features.iter().filter(|f|f.trap_lever.is_some())
         .flat_map(|f|f.tiles.keys().copied().chain(f.trap_lever)).collect();
+    let obsidian:Cells=z.terrain.features.iter().flat_map(|f|f.obsidian.iter().copied()).collect();
     let options:Vec<_>=candidates(z).into_iter().filter(|n|n.sides.iter().copied()
-        .chain([n.middle,n.approach]).all(|p|!reserved.contains(&p)&&!waterfall.contains(&p)&&!trap_sites.contains(&p)&&!(p==n.middle&&river_caps.contains(&p)))).collect();
+        .chain([n.middle,n.approach]).all(|p|!reserved.contains(&p)&&!waterfall.contains(&p)&&!trap_sites.contains(&p)&&!obsidian.contains(&p)&&!(p==n.middle&&river_caps.contains(&p)))).collect();
     let up=options.iter().min_by_key(|s|(l1(anchor,s.middle),s.middle.1,s.middle.0,s.approach))?.clone();
     let mut stairs_reserved:Cells=up.sides.into_iter().chain([up.middle]).collect();
     let down=if f.depth<40 {
@@ -330,10 +332,10 @@ pub(super) fn generate_with_shifting(
     seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,
     admit:impl FnMut(&mut Stairs)->bool,
 )->Option<(Stairs,usize)>{
-    generate_with_puddles(seed,depth,anchor,reserved,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false,None,false,false,false,admit)
+    generate_with_puddles(seed,depth,anchor,reserved,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false,None,false,false,false,false,admit)
 }
 pub(super) fn generate_with_puddles(
-    seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool,cleansing:bool,
+    seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool,cleansing:bool,obsidian:bool,
     mut admit:impl FnMut(&mut Stairs)->bool,
 )->Option<(Stairs,usize)>{
     let mut roll=Random::from_str(&format!("{seed}:{depth}:stair-layout"));
@@ -343,7 +345,7 @@ pub(super) fn generate_with_puddles(
             // All new native starts use the new terrain pipeline; historical
             // seeds keep their exact room-feature-before-lake layout.
             features::bare(f).and_then(|t|lakes::install_before_doors(t,true,shifting_pits))
-                .and_then(|z|lakes::finish_features_with_puddles(z,teeth_disks,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides,trap_doors,cleansing))
+                .and_then(|z|lakes::finish_features_with_puddles(z,teeth_disks,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides,trap_doors,cleansing,obsidian))
         } else {
             features::decorate_with_everdark(f,teeth_disks,false).and_then(|t|lakes::install_current(t,false))
         });
@@ -464,7 +466,7 @@ fn puddles_in_the_native_entry_use_shallows_and_scripted_eels() {
     for (depth,limit) in [(3,18),(9,14),(12,14),(16,14)] {
         for i in 0..limit {
             let seed=format!("puddle-entry-{depth}-{i}");
-            let Some((s,_))=generate_with_puddles(&seed,depth,None,&Cells::new(),true,true,true,true,true,true,true,false,false,false,false,false,None,false,false,false,|_|true) else {continue};
+            let Some((s,_))=generate_with_puddles(&seed,depth,None,&Cells::new(),true,true,true,true,true,true,true,false,false,false,false,false,None,false,false,false,false,|_|true) else {continue};
             let terrain=s.terrain();
             for f in terrain.features.iter().filter(|f|f.kind=="puddle") {
                 let biome=terrain.floor.biomes[terrain.floor.rooms[f.rooms[0]].part];

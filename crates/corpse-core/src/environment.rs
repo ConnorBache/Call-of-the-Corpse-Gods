@@ -185,6 +185,7 @@ pub fn gas_passable(f: &Floor, i: usize) -> bool {
     f.tiles[i] != "wall" && !closed_door(f,i)
 }
 pub fn open_door(f: &mut Floor, i: usize) -> bool {
+    if crate::sphincters::marked(f,i){return false;}
     if let Some(d) = f.doors.as_mut().and_then(|m| m.get_mut(&i.to_string())) {
         if !d.open {
             d.open = true;
@@ -196,9 +197,13 @@ pub fn open_door(f: &mut Floor, i: usize) -> bool {
 }
 pub fn settle_doors(f: &mut Floor, occupied: impl IntoIterator<Item = usize>) {
     let occupied: std::collections::HashSet<_> = occupied.into_iter().collect();
+    let materials=f.rooms_first_materials.as_ref();
     if let Some(doors) = f.doors.as_mut() {
         for (i, d) in doors {
-            if d.open && !occupied.contains(&i.parse().unwrap_or(usize::MAX)) {
+            let at=i.parse().unwrap_or(usize::MAX);
+            let scheduled=materials.and_then(|m|m.get(at)).and_then(Option::as_deref)
+                ==Some(crate::sphincters::MATERIAL);
+            if d.open && !scheduled && !occupied.contains(&at) {
                 d.open = false;
                 f.dirty = true;
             }
@@ -1576,6 +1581,7 @@ pub fn tick_environment_options_with_falls(
     crate::revision50_control_amulets::expire_terrain(r);
     crate::shifting_pit::tick_with_falls(r,pending_falls)?;
     crate::cleansing_rooms::tick(r)?;
+    crate::sphincters::tick(r)?;
     let _timing_environment_stage = crate::timing::span("environment.setup");
     validate_supported_with_falls(r, pending_falls)?;
     crate::corpse_currents::settle_falls(r)?;

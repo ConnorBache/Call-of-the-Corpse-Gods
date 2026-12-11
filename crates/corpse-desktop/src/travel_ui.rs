@@ -241,6 +241,7 @@ struct Knowledge {
     unseen: Vec<bool>,
     doors: Vec<bool>,
     closed: Vec<bool>,
+    sealed: Vec<bool>,
     grates: Vec<bool>,
     ichor: Vec<f64>,
     slime: Vec<bool>,
@@ -303,6 +304,7 @@ impl Knowledge {
             unseen: vec![false; n],
             doors: vec![false; n],
             closed: vec![false; n],
+            sealed: vec![false; n],
             grates: vec![false; n],
             ichor: vec![0.; n],
             slime: vec![false; n],
@@ -395,6 +397,8 @@ impl Knowledge {
             };
             out.doors[i] = door.is_some();
             out.closed[i] = door == Some(false);
+            out.sealed[i] = door == Some(false) && f.rooms_first_materials.as_ref()
+                .and_then(|m|m.get(i)).and_then(Option::as_deref)==Some(corpse_core::sphincters::MATERIAL);
             let observed;
             let h = if current {
                 observed = corpse_core::hazard_memory::observed_hazards_with_context(
@@ -564,7 +568,8 @@ impl Knowledge {
         )
     }
     fn traversable(&self, from: usize, to: usize, airborne: bool) -> bool {
-        ((!matches!(self.tiles[to].as_str(), "wall" | "tree") && !self.grates[to])
+        !self.sealed[to]
+            && ((!matches!(self.tiles[to].as_str(), "wall" | "tree") && !self.grates[to])
             || self.wall_phase)
             && (self.forced || self.diagonal(from, to))
             && (self.forced || (!self.rooted && self.habitat(self.start) && self.habitat(to)))
@@ -1081,6 +1086,9 @@ impl Travel {
                     },
                     ability(p, "Phase Through", true),
                 )
+                || (f.doors.as_ref().and_then(|d|d.get(&at.to_string())).is_some_and(|d|!d.open)
+                    && f.rooms_first_materials.as_ref().and_then(|m|m.get(at))
+                        .and_then(Option::as_deref)==Some(corpse_core::sphincters::MATERIAL))
                 || (!travel::can_traverse(r, p, step.x as f64, step.y as f64)
                     && !f
                         .doors

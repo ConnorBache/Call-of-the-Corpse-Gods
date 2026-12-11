@@ -1134,6 +1134,7 @@ pub fn passable(r: &Run, x: f64, y: f64) -> bool {
     let f = r.floor().unwrap();
     let i = y as usize * f.width() + x as usize;
     f.tiles[i] != "wall"
+        && !crate::sphincters::closed_at(f,i)
         && f.tiles[i] != "tree"
         && f.tiles[i] != "grate"
         && !f.grates.as_ref().is_some_and(|g| g.contains(&(i as f64)))
@@ -1143,7 +1144,8 @@ pub fn actor_passable(r: &Run, a: &Actor, x: f64, y: f64) -> bool {
         && !crate::revision51_stairs::blocked(r,a,x,y)
         && !crate::revision50_terrain::clay_blocks_run(r,a,x,y)
         && !crate::revision50_control_amulets::obstruction_blocks(r,a,x,y)
-        && !r.floor().is_some_and(|f|crate::borge::solid_at(f,x,y) || crate::epidite::solid_at(f,x,y))
+        && !r.floor().is_some_and(|f|crate::borge::solid_at(f,x,y) || crate::epidite::solid_at(f,x,y)
+            || crate::sphincters::closed_at(f,y as usize*f.width()+x as usize))
         && (passable(r, x, y) || a.active.iter().any(|id| id == "etill-phase-through"))
 }
 fn point(a: &Actor) -> Point {
@@ -1680,6 +1682,7 @@ fn path_step_cached(r: &mut Run, id: f64, target: Point, cache: &mut PathCache) 
             !crate::revision50_terrain::clay_blocks_run(r,&a,(i%f.width())as f64,(i/f.width())as f64)
                 && !crate::revision50_control_amulets::obstruction_blocks(r,&a,(i%f.width())as f64,(i/f.width())as f64)
                 && !crate::revision51_stairs::blocked_cell(r,&a,f,i)
+                && !crate::sphincters::closed_at(f,i)
                 && crate::ichor::voluntary_habitat_path_allowed(r, f, &a, i)
                 && (phase || !f.grates.as_ref().is_some_and(|g| g.contains(&(i as f64))))
                 && !bulwark_blocks(r, &a, (i % f.width()) as f64, (i / f.width()) as f64)
@@ -4591,6 +4594,7 @@ fn choose_commitment(r: &mut Run, id: f64) -> Result<(), EngineError> {
             .map(|i| {
                 !f.grates.as_ref().is_some_and(|g| g.contains(&(i as f64)))
                     && !crate::revision51_stairs::blocked_cell(r,&a,f,i)
+                && !crate::sphincters::closed_at(f,i)
                 && crate::ichor::voluntary_habitat_path_allowed(r, f, &a, i)
                     && !bulwark_blocks(r, &a, (i % f.width()) as f64, (i / f.width()) as f64)
             })

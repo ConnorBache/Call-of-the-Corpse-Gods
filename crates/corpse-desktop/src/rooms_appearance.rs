@@ -25,6 +25,9 @@ fn wave(ink: u32, ground: u32) -> Finish {
     Finish { wave: true, ..fixed("~", ink, ground) }
 }
 pub(super) fn at(o: &ObservedCell) -> Option<Finish> {
+    if let Some(open)=o.door_open.filter(|_|o.rooms_first_material.as_deref()==Some(corpse_core::sphincters::MATERIAL)) {
+        return Some(if open {fixed("/",0xe88a9d,0x661b2d)}else{fixed("*",0xffa3ae,0x6f1c34)});
+    }
     if o.door_open.is_some() || o.grate || o.bridge || o.entrance || o.ice || o.puddles || o.hellfire {
         return None;
     }
@@ -57,6 +60,7 @@ pub(super) fn at(o: &ObservedCell) -> Option<Finish> {
     }
     if let Some(material) = o.rooms_first_material.as_deref() {
         let shape = match (tile, material) {
+            ("wall", corpse_core::obsidian::MATERIAL) => fixed("#", 0xffffff, 0x000000),
             ("wall", "Chiseled stone") => fixed("#", 0xaa9b98, 0x292527),
             ("wall", "Rock") => fixed("#", 0x8e8d96, 0x28282d),
             ("wall", "Flesh") => fixed("#", 0xb93443, 0x460d15),

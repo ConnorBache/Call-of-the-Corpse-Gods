@@ -373,6 +373,9 @@ fn rooms_surface(o: &vision::ObservedCell) -> Option<(&'static str, &'static str
             "honey" => ("Honey", "honey"),
             _ => return None,
         },
+        "wall" if o.rooms_first_material.as_deref()==Some(corpse_core::obsidian::MATERIAL) => {
+            ("Obsidian wall", "an obsidian wall")
+        },
         "wall" if !o.hazards.as_ref().is_some_and(|h| h.bloody_wall.value_or(false)) => {
             match o.rooms_first_material.as_deref()? {
                 "Chiseled stone" => ("Chiseled stone wall", "a chiseled stone wall"),
@@ -425,10 +428,9 @@ fn terrain_copy_parts(f: &Floor, o: &vision::ObservedCell) -> TerrainCopy {
     let key = if tile.is_none() {
         ""
     } else if let Some(open) = o.door_open {
-        if open {
-            "open-door"
-        } else {
-            "closed-door"
+        match (open,o.rooms_first_material.as_deref()==Some(corpse_core::sphincters::MATERIAL)) {
+            (true,true)=>"open-sphincter", (false,true)=>"closed-sphincter",
+            (true,false)=>"open-door", (false,false)=>"closed-door",
         }
     } else if o.grate {
         "grate"
@@ -535,6 +537,8 @@ fn terrain_copy_parts(f: &Floor, o: &vision::ObservedCell) -> TerrainCopy {
             "A bottomless pit opens before you. Jump in to win.",
             "the bottomless pit. Jump in to win",
         ),
+        "open-sphincter" => ("Open sphincter","An open sphincter.","an open sphincter"),
+        "closed-sphincter" => ("Closed sphincter","A closed sphincter.","a closed sphincter"),
         "open-door" => (
             "Open door",
             "A wooden door stands open.",
@@ -766,7 +770,9 @@ fn creature_scene(r: &Run, a: &Actor, o: Option<&vision::ObservedCell>) -> Strin
     let ichor = has(|h| &h.ichor);
     let tile = o.tile.as_deref().unwrap_or("");
     let liquid = ichor || matches!(tile, "water" | "shallow-water");
-    let terrain = if o.door_open.is_some() {
+    let terrain = if let Some(open)=o.door_open.filter(|_|o.rooms_first_material.as_deref()==Some(corpse_core::sphincters::MATERIAL)) {
+        if open {"an open sphincter"} else {"a closed sphincter"}
+    } else if o.door_open.is_some() {
         "the threshold"
     } else if o.grate {
         "the grate"
@@ -1303,7 +1309,13 @@ impl<'a> TileStack<'a> {
             }.into(),false);}
         }
         if o.entrance {fixture("the Flesh Entrance".into(),true);}
-        if let Some(open)=o.door_open {fixture(if open {"an open door"} else {"a closed door"}.into(),true);}
+        if let Some(open)=o.door_open {
+            let living=o.rooms_first_material.as_deref()==Some(corpse_core::sphincters::MATERIAL);
+            fixture(match (open,living) {
+                (true,true)=>"an open sphincter", (false,true)=>"a closed sphincter",
+                (true,false)=>"an open door", (false,false)=>"a closed door",
+            }.into(),true);
+        }
         if o.grate {fixture("a grate".into(),true);}
         if o.bridge {fixture("a bridge".into(),true);}
         if o.rooms_waterfall!=0 {fixture("a waterfall".into(),false);}

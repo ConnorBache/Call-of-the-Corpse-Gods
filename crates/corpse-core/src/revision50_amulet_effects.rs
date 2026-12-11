@@ -116,7 +116,7 @@ fn target_valid_with_range(r: &Run, kind: Effect, x: f64, y: f64, blink_range:f6
     if matches!(kind, Effect::Iceblast | Effect::Blinking) {
         if !crate::vision::visible(r, x as usize, y as usize) { return false; }
         let f = crate::dreamwalking::floor_for(r, &r.player).unwrap();
-        if !ray_pass(f, crate::portals::point(f, at)) { return false; }
+        if !ray_pass(f, crate::portals::point(f, at)) && !crate::obsidian::wall_at(f,at) { return false; }
     }
     if kind == Effect::Blinking {
         // R52 selects a direction/endpoint, not a hidden-occupancy probe. Resolve
@@ -157,13 +157,23 @@ pub fn admission(r: &Run, c: &Command) -> Option<Result<ActivationPlan, String>>
 }
 
 #[derive(Debug)]
-struct Ray { points: Vec<Point>, impact: Option<Point>, targets: Vec<f64>, rng: u32 }
+pub(crate) struct Ray { pub points: Vec<Point>, impact: Option<Point>,
+    pub targets: Vec<f64>, pub rng: u32, pub fizzled:bool, pub reflected:bool }
+
+/// Only an observed wall can be selected as an explicit banking target. The
+/// reflected destination can remain unknown; admission must not probe for it.
+pub(crate) fn bank_target(r:&Run,x:f64,y:f64)->bool {
+    r.simulation_revision.value_or(29.)>=52.
+        && coordinates(r,x,y).is_some_and(|at|crate::obsidian::wall_at(
+            crate::dreamwalking::floor_for(r,&r.player).unwrap(),at))
+        && crate::vision::visible(r,x as usize,y as usize)
+}
 /// Uses the existing spatial ray plan and one traversal per linked group. A
 /// 2V-step endpoint extends the selected slope to the floor boundary without a
 /// gameplay range cap. The shared traversal bounds cycles; only committed forks
 /// consume serialized RNG. O(ray-plan + V*A*P + A²), O(V+A) extra memory,
 /// plus existing plane/owner queries. Alias lookup scans bounded link groups.
-fn trace(r: &Run, kind: Effect, x: f64, y: f64) -> Ray {
+pub(crate) fn trace(r: &Run, kind: Effect, x: f64, y: f64) -> Ray {
     let f = crate::dreamwalking::floor_for(r, &r.player).unwrap();
     let from = Point { x:r.player.x as i32, y:r.player.y as i32 };
     let aim = Point { x:x as i32, y:y as i32 };
@@ -177,15 +187,14 @@ fn trace(r: &Run, kind: Effect, x: f64, y: f64) -> Ray {
     }
     let dx = plan.aim.x - plan.origin.x;
     let dy = plan.aim.y - plan.origin.y;
-    let scale = if matches!(kind,Effect::Iceblast|Effect::Blinking) {1}
+    let bank=crate::portals::cell(f,x,y).is_some_and(|at|crate::obsidian::wall_at(f,at));
+    let scale = if kind==Effect::Blinking {if bank {2}else{1}} else if kind==Effect::Iceblast&&!bank {1}
         else {(f.tiles.len().saturating_mul(2).max(1)) as i32};
     let endpoint = Point { x:origin.x + dx*scale, y:origin.y + dy*scale };
     let blocked = std::cell::Cell::new(None);
-    let range_origin = std::cell::Cell::new(origin);
-    let traveled = std::cell::Cell::new(0.0);
     let prior = std::cell::Cell::new(origin);
     let range_stop = std::cell::Cell::new(false);
-    let ray = crate::portals::directed_ray_trace(f, origin, endpoint, |p| {
+    let ray = crate::portals::directed_amulet_ray(f, origin, endpoint, |p| {
         if !pass(p) {
             // Alternative portal exits are checked before the launch lottery.
             // They are not impact cells unless the ray physically entered them.
@@ -197,16 +206,14 @@ fn trace(r: &Run, kind: Effect, x: f64, y: f64) -> Ray {
             return false;
         }
         true
-    }, |options| {
+    }, |at|crate::obsidian::wall_at(f,at), |options| {
         let selected = if options.len()==1 { options[0] } else {
             options[(crate::rng::next_u32(&mut state) as f64/4294967296.*options.len() as f64).floor() as usize]
         };
-        traveled.set(traveled.get()+crate::vision::distance(range_origin.get(),prior.get()));
-        range_origin.set(crate::portals::point(f,selected));
         Some(selected)
-    }, |p| {
+    }, |p,distance| {
         prior.set(p);
-        if kind == Effect::Acid && traveled.get()+crate::vision::distance(range_origin.get(),p) > 8. {
+        if kind == Effect::Acid && distance > 8. {
             range_stop.set(true); return true;
         }
         kind != Effect::Lightning && crate::portals::occupied_at(r,&r.player,p.x as f64,p.y as f64,Some(r.player.id)).is_some()
@@ -223,7 +230,7 @@ fn trace(r: &Run, kind: Effect, x: f64, y: f64) -> Ray {
         }
         if kind != Effect::Lightning && !targets.is_empty() { targets.truncate(1); break; }
     }
-    Ray { points, impact: blocked.get(), targets, rng: state }
+    Ray { points, impact: blocked.get(), targets, rng: state, fizzled:ray.fizzled, reflected:ray.reflected }
 }
 /// Blink keeps the physical ray, then backs up from its first occupant or an
 /// inaccessible landing. O(V*(A*P+M+G)), no RNG beyond the committed ray's forks.
@@ -342,6 +349,11 @@ pub fn command(r: &mut Run, c: &Command) -> Result<Option<bool>,EngineError> {
         Effect::Blinking => {
             let (x,y)=if r.simulation_revision.value_or(29.)>=52. {
                 let ray=trace(r,kind,x,y);r.rng=ray.rng as f64;
+                if ray.fizzled {
+                    crate::animation_amulets::route(r,&source,kind,&ray.points,None);
+                    engine::log(r,"The cast fizzles.","player");
+                    return Ok(Some(plan.consumes_action()));
+                }
                 let landing=blink_landing_with_range(r,&ray,profile.range.unwrap());
                 let end=ray.points.iter().rposition(|p|*p==landing).map_or(0,|i|i+1);
                 crate::animation_amulets::route(r,&source,kind,&ray.points[..end],None);
@@ -361,6 +373,11 @@ pub fn command(r: &mut Run, c: &Command) -> Result<Option<bool>,EngineError> {
         Effect::Iceblast => {
             let (x,y)=if r.simulation_revision.value_or(29.)>=52. {
                 let ray=trace(r,kind,x,y);r.rng=ray.rng as f64;
+                if ray.fizzled {
+                    crate::animation_amulets::route(r,&source,kind,&ray.points,None);
+                    engine::log(r,"The cast fizzles.","player");
+                    return Ok(Some(plan.consumes_action()));
+                }
                 let center=ray.points.last().copied().unwrap_or(Point{x:source.x as i32,y:source.y as i32});
                 crate::animation_amulets::route(r,&source,kind,&ray.points,None);
                 (center.x as f64,center.y as f64)
@@ -370,6 +387,7 @@ pub fn command(r: &mut Run, c: &Command) -> Result<Option<bool>,EngineError> {
         Effect::Firebolt if crate::firebolt_travel::current(r) => {
             let flight=crate::firebolt_travel::launch(r,&source,x,y)?;
             crate::animation_amulets::route(r,&source,kind,&flight.points,flight.impact);
+            if flight.fizzled {engine::log(r,"The cast fizzles.","player");}
             if let Some(id)=flight.target {
                 let before=engine::actor(r,id).unwrap().clone();
                 let packets_before=crate::events::damage_count(id);
@@ -382,6 +400,7 @@ pub fn command(r: &mut Run, c: &Command) -> Result<Option<bool>,EngineError> {
         _ => {
             let ray = trace(r,kind,x,y); r.rng=ray.rng as f64;
             crate::animation_amulets::route(r,&source,kind,&ray.points,ray.impact);
+            if ray.fizzled {engine::log(r,"The cast fizzles.","player");}
             for &id in &ray.targets {
                 if engine::actor(r,id).is_none_or(|a|a.dead.value_or(false)||a.hp<=0.) {continue;}
                 let before=engine::actor(r,id).unwrap().clone();
@@ -432,7 +451,7 @@ fn target_blocker_ui_base(r:&Run,item:&Item,x:f64,y:f64)->Option<&'static str> {
     if !cell.current && !cell.remembered {return Some("Choose a known target tile.")}
     if matches!(kind,Effect::Iceblast|Effect::Blinking) {
         if !cell.current {return Some("Choose a currently visible target tile.")}
-        if matches!(cell.tile.as_deref(),Some("wall"|"tree")) || cell.door_open==Some(false) {
+        if (matches!(cell.tile.as_deref(),Some("wall"|"tree")) || cell.door_open==Some(false)) && !bank_target(r,x,y) {
             return Some("Choose an open target tile.")
         }
     }
@@ -478,7 +497,7 @@ pub fn aim_preview(r:&Run,item:&Item,x:f64,y:f64)->AimPreview {
         out.area=crate::revision50_control_amulets::preview(r,item,x,y);
         let control=crate::revision50_control_amulets::effect(item);
         use crate::revision50_control_amulets::ControlEffect;
-        if crate::amulet_rules::unlimited_control(r) && out.area.is_empty()
+        if crate::amulet_rules::unlimited_control(r) && out.area.is_empty() && !bank_target(r,x,y)
             && matches!(control, Some(ControlEffect::Teleportation | ControlEffect::Roots)) {
             return out;
         }
@@ -576,7 +595,8 @@ pub fn aim_preview(r:&Run,item:&Item,x:f64,y:f64)->AimPreview {
     if plan.origin_fork.len()>1 {
         out.possible_exits=plan.origin_fork.into_iter().filter(|&at|known(at)).map(|at|(at%w,at/w)).collect();return out;
     }
-    let scale=if matches!(kind,Effect::Blinking|Effect::Iceblast){1}else{(floor.tiles.len()*2) as i32};
+    let bank=known(at)&&crate::obsidian::wall_at(&floor,at);
+    let scale=if kind==Effect::Blinking {if bank {2}else{1}} else if kind==Effect::Iceblast&&!bank {1}else{(floor.tiles.len()*2) as i32};
     let aim=Point{x:plan.origin.x+(plan.aim.x-plan.origin.x)*scale,y:plan.origin.y+(plan.aim.y-plan.origin.y)*scale};
     let visible:Vec<_>=r.actors_at(r.depth).iter().filter(|a|!a.dead.value_or(false)&&a.hp>0.
         &&crate::dreamwalking::same_plane(r,&r.player,a)&&crate::vision::visible_actor(r,a)
@@ -586,7 +606,8 @@ pub fn aim_preview(r:&Run,item:&Item,x:f64,y:f64)->AimPreview {
     let impact=std::cell::Cell::new(None);
     let unknown_stop=std::cell::Cell::new(false);
     let forks=std::cell::RefCell::new(vec![]);
-    let ray=crate::portals::directed_ray_trace(&floor,plan.origin,aim,|p| {
+    let range_stop=std::cell::Cell::new(false);
+    let ray=crate::portals::directed_amulet_ray(&floor,plan.origin,aim,|p| {
         let alternative=crate::portals::cell(&floor,prior.get().x as f64,prior.get().y as f64)
             .zip(crate::portals::cell(&floor,p.x as f64,p.y as f64))
             .is_some_and(|(a,b)|a!=b&&crate::portals::exits(&floor,a).contains(&b));
@@ -599,19 +620,18 @@ pub fn aim_preview(r:&Run,item:&Item,x:f64,y:f64)->AimPreview {
             impact.set(Some((p.x as usize,p.y as usize)));
         }
         open
-    },|options| {
+    },|at|known(at)&&crate::obsidian::wall_at(&floor,at),|options| {
         if options.len()==1 {Some(options[0])}else{*forks.borrow_mut()=options.to_vec();None}
-    },|p|{prior.set(p);kind!=Effect::Lightning&&occupied(p)});
-    let mut distance=0.;let mut segment=plan.origin;let mut prior=plan.origin;let mut range_stop=false;
-    for (i,p) in ray.points.iter().enumerate() {
-        if i==0 {if *p!=from {out.delivery.push((p.x as usize,p.y as usize));}continue}
-        let transfer=crate::portals::cell(&floor,prior.x as f64,prior.y as f64).zip(crate::portals::cell(&floor,p.x as f64,p.y as f64))
-            .is_some_and(|(a,b)|a!=b&&crate::portals::exits(&floor,a).contains(&b));
-        if transfer {distance+=crate::vision::distance(segment,prior);segment=*p;}
-        if kind==Effect::Acid&&distance+crate::vision::distance(segment,*p)>8. {range_stop=true;break}
-        out.delivery.push((p.x as usize,p.y as usize));prior=*p;
+    },|p,distance|{
+        prior.set(p);
+        if kind==Effect::Acid&&distance>8. {range_stop.set(true);return true;}
+        kind!=Effect::Lightning&&occupied(p)
+    });
+    let visible_len=ray.points.len().saturating_sub(usize::from(range_stop.get()));
+    for (i,p) in ray.points.iter().take(visible_len).enumerate() {
+        if i!=0||*p!=from {out.delivery.push((p.x as usize,p.y as usize));}
     }
-    if !range_stop {
+    if !range_stop.get() && !ray.fizzled {
         out.impact=impact.get().or_else(||ray.points.last().filter(|p|occupied(**p)).map(|p|(p.x as usize,p.y as usize)));
         out.possible_exits=forks.into_inner().into_iter().filter(|&at|known(at)).map(|at|(at%w,at/w)).collect();
     }
@@ -619,7 +639,7 @@ pub fn aim_preview(r:&Run,item:&Item,x:f64,y:f64)->AimPreview {
     if r.simulation_revision.value_or(29.)>=52. && matches!(kind,Effect::Iceblast|Effect::Blinking) {
         // An unknown prefix/fork is not a promised detonation or landing. Never
         // draw an AoE around the end of incomplete knowledge.
-        let resolved=out.possible_exits.is_empty()&&!unknown_stop.get();
+        let resolved=out.possible_exits.is_empty()&&!unknown_stop.get()&&!ray.fizzled;
         out.impact=None;
         if resolved {
             let endpoint=if kind==Effect::Blinking {
@@ -1105,4 +1125,70 @@ pub fn admission_message(error:crate::revision50_amulets::AdmissionError)->Strin
 #[cfg(test)]mod insufficient_energy_copy_tests {
  use super::*;use crate::revision50_amulets::AdmissionError;
  #[test]fn only_insufficient_energy_uses_short_message(){assert_eq!(admission_message(AdmissionError::InsufficientPlayerEnergy),"Insufficient Energy");assert_eq!(admission_message(AdmissionError::InvalidState),"This amulet cannot activate: InvalidState.");}
+}
+
+#[cfg(test)]
+mod obsidian_bank_tests {
+    use super::*;
+
+    fn chamber() -> Run {
+        let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
+        r.simulation_revision=52.0.into();
+        r.player.x=10.;r.player.y=10.;
+        r.player.stats.perception=300.;
+        r.player.conditions.insert("allSeeingReveal".into(),1.);
+        r.player.conditions.insert("allSeeingDepth".into(),r.depth);
+        r.actors=Default::default();
+        r.ground.clear();
+        let f=r.floor_mut().unwrap();
+        f.tiles.fill("floor".into());f.lights.fill(100.);f.seen.fill(true);
+        f.doors=crate::Field::Missing;f.portals=crate::Field::Missing;
+        f.non_euclidean=crate::Field::Missing;f.speed_up=crate::Field::Missing;
+        let n=f.tiles.len();
+        f.rooms_first_materials=vec![None;n].into();
+        r
+    }
+
+    fn wall(r:&mut Run,x:usize,y:usize) {
+        let f=r.floor_mut().unwrap();let i=y*f.width()+x;
+        f.tiles[i]="wall".into();
+        f.rooms_first_materials.as_mut().unwrap()[i]=Some(crate::obsidian::MATERIAL.into());
+    }
+
+    #[test]
+    fn obsidian_bank_preview_and_launched_firebolt_hit_the_same_creature() {
+        let mut r=chamber();
+        wall(&mut r,13,10);
+        let w=r.floor().unwrap().width();
+        r.floor_mut().unwrap().tiles[14*w+12]="wall".into();
+        let a=Actor{id:1000.,x:12.,y:12.,hp:300.,max_hp:300.,state:"hunting".into(),..Default::default()};
+        let depth=r.depth;
+        r.actors_at_mut(depth).push(a);
+        let item=make_amulet_for_revision(Effect::Firebolt,900.,52.).unwrap();
+        let preview=aim_preview(&r,&item,13.,10.);
+        let source=r.player.clone();
+        let landed=crate::firebolt_travel::launch(&mut r,&source,13.,10.).unwrap();
+        let path:Vec<_>=landed.points.iter().skip(1).map(|p|(p.x as usize,p.y as usize)).collect();
+        assert_eq!(preview.delivery,vec![(11,10),(12,10),(12,11),(12,12)]);
+        assert_eq!(preview.delivery,path);
+        assert_eq!(preview.impact,Some((12,12)));
+        assert_eq!(landed.target,Some(1000.));
+        assert_eq!(crate::projectiles::trace(&r,13.,10.).actor_id,None,"ordinary projectiles do not bounce");
+    }
+
+    #[test]
+    fn obsidian_bank_fizzles_after_a_closed_loop_without_terminal_impact() {
+        let mut r=chamber();
+        for (x,y) in [(13,10),(12,13),(9,12),(10,9)] {wall(&mut r,x,y);}
+        let ray=trace(&r,Effect::Lightning,13.,10.);
+        assert!(ray.fizzled);
+        assert!(ray.reflected);
+        assert_eq!(ray.points.len(),11);
+        assert_eq!(ray.impact,None);
+        let item=make_amulet_for_revision(Effect::Lightning,900.,52.).unwrap();
+        let preview=aim_preview(&r,&item,13.,10.);
+        assert_eq!(preview.impact,None);
+        let path:Vec<_>=ray.points.iter().skip(1).map(|p|(p.x as usize,p.y as usize)).collect();
+        assert_eq!(preview.delivery,path);
+    }
 }

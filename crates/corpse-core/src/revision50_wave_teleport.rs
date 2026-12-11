@@ -191,10 +191,13 @@ fn flood_with_damage(r:&mut Run,x:f64,y:f64,policy:WaterStop,damage:f64)->Result
 }
 pub fn execute(r:&mut Run,teleportation:bool,x:f64,y:f64)->Result<(),EngineError> {execute_with_profile(r,teleportation,x,y,default_range(r,teleportation),20.)}
 pub fn execute_with_profile(r:&mut Run,teleportation:bool,x:f64,y:f64,range:f64,damage:f64)->Result<(),EngineError> {
-    if !target_valid_with_range(r,teleportation,x,y,range){return Err(EngineError("Invalid amulet target.".into()))}
+    let bank=teleportation && crate::revision50_amulet_effects::bank_target(r,x,y)
+        && (r.player.x-x).hypot(r.player.y-y)<=range;
+    if !bank&&!target_valid_with_range(r,teleportation,x,y,range){return Err(EngineError("Invalid amulet target.".into()))}
     if teleportation {
         let id=if r.simulation_revision.value_or(29.)>=52. {
-            let hit=crate::animation_amulets::control_cast(r,Some("A11"),x,y);
+            let (hit,fizzled)=crate::animation_amulets::control_cast(r,Some("A11"),x,y);
+            if fizzled{return Ok(());}
             let Some(a)=hit.actor_id.and_then(|id|engine::actor(r,id)) else{return Ok(())};
             if crate::half_here::owner_id(r,a)==r.player.id || a.hp<=0. || a.dead.value_or(false)
                 || crate::dreamwalking::inert(r,a) || crate::revision50_terrain::is_soldier(a)

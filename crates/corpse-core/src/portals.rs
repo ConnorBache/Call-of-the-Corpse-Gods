@@ -135,6 +135,81 @@ pub fn directed_ray_trace(f:&Floor,from:Point,aim:Point,pass:impl Fn(Point)->boo
  if !crate::non_euclidean_generation::has_links(f){traveled=ray_distance(f,&out)}
  PhysicalRay{points:out,distance:traveled}
 }
+/// Amulet-only integer ray. Reflect outside the wall at the last traversed
+/// square, turning the entire slope 90 degrees clockwise. Rotating each next
+/// Bresenham step preserves the fractional error of non-cardinal slopes.
+pub(crate) struct AmuletSteps {
+    pub at:Point,
+    dx:i32,dy:i32,sx:i32,sy:i32,error:i32,quarter:u8,
+    remaining:usize,
+    seen:Option<std::collections::HashSet<(i32,i32,u8,i32)>>,
+}
+impl AmuletSteps {
+    pub(crate) fn new(from:Point,aim:Point,maximum:usize)->Self {
+        let (vx,vy)=(aim.x-from.x,aim.y-from.y);
+        let (dx,dy)=(vx.abs(),vy.abs());
+        Self{at:from,dx,dy,sx:vx.signum(),sy:vy.signum(),error:dx-dy,quarter:0,
+            remaining:maximum.min(dx.max(dy) as usize),seen:None}
+    }
+    pub(crate) fn next(&mut self)->Option<Point>{
+        self.remaining=self.remaining.checked_sub(1)?;
+        let twice=self.error*2;
+        let (mut dx,mut dy)=(0,0);
+        if twice > -self.dy {self.error-=self.dy;dx=self.sx;}
+        if twice < self.dx {self.error+=self.dx;dy=self.sy;}
+        let (dx,dy)=match self.quarter{0=>(dx,dy),1=>(-dy,dx),2=>(-dx,-dy),_=>(dy,-dx)};
+        Some(Point{x:self.at.x+dx,y:self.at.y+dy})
+    }
+    pub(crate) fn bounce(&mut self)->bool {
+        let state=(self.at.x,self.at.y,self.quarter,self.error);
+        self.quarter=(self.quarter+1)%4;
+        self.seen.get_or_insert_with(Default::default).insert(state)
+    }
+    pub(crate) fn reflected(&self)->bool {self.seen.is_some()}
+}
+
+pub(crate) struct AmuletRay {pub points:Vec<Point>,pub fizzled:bool,pub reflected:bool}
+/// Reflection is exclusively at the physically entered next step. A speculative
+/// portal exit never bounces. The caller supplies its own visibility-safe
+/// reflector and uses the same walker for the released bolt and the cursor.
+pub(crate) fn directed_amulet_ray(f:&Floor,from:Point,aim:Point,
+    pass:impl Fn(Point)->bool,reflect:impl Fn(usize)->bool,
+    mut choose:impl FnMut(&[usize])->Option<usize>,stop:impl Fn(Point,f64)->bool)->AmuletRay {
+    let mut steps=AmuletSteps::new(from,aim,f.tiles.len().saturating_mul(2));
+    let mut segment=from;
+    let mut traveled=0.;
+    let mut points=vec![from];
+    let mut crossed=Vec::new();
+    let mut fizzled=false;
+    while let Some(p)=steps.next(){
+        let Some(at)=cell(f,p.x as f64,p.y as f64)else{break;};
+        if reflect(at) {
+            traveled+=dist(segment,steps.at,false);
+            segment=steps.at;
+            if !steps.bounce(){fizzled=true;break;}
+            continue;
+        }
+        if !pass(p){break;}
+        steps.at=p;
+        points.push(p);
+        if stop(p,traveled+dist(segment,p,false)){break;}
+        let options=exits(f,at);
+        if options.len()!=1||options[0]!=at {
+            let key=*aliases(f,at).iter().min().unwrap();
+            if crossed.contains(&key){break;}
+            crossed.push(key);
+            if options.iter().any(|&other|!pass(point(f,other))){break;}
+            let Some(other)=choose(&options).map(|at|point(f,at))else{break;};
+            traveled+=dist(segment,p,false);
+            segment=other;
+            steps.at=other;
+            points.push(other);
+            if stop(other,traveled){break;}
+        }
+    }
+    AmuletRay{points,fizzled,reflected:steps.reflected()}
+}
+
 /// Pick a straight translated aim that reaches the selected physical target.
 /// O(K²*V + K*V*(K+1)) worst-case bounded search over direct, individual
 /// and shortest physical transforms; no branch enumeration or gameplay RNG.

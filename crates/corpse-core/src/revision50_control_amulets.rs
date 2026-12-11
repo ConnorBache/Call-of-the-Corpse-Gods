@@ -322,6 +322,8 @@ pub fn target_valid_with_profile(r:&Run,kind:ControlEffect,x:f64,y:f64,p:Profile
     if crate::dreamwalking::dream_actor(r,&r.player)!=crate::dreamwalking::context_dream(r) {
         return target_valid_with_profile(&crate::dreamwalking::observation_run(r),kind,x,y,p)
     }
+    if kind!=ControlEffect::Floods && crate::revision50_amulet_effects::bank_target(r,x,y)
+        && (r.player.x-x).hypot(r.player.y-y)<=p.range.unwrap_or(f64::INFINITY) {return true;}
     if matches!(kind,ControlEffect::Beckoning|ControlEffect::Discord|ControlEffect::Roots)
         && visible_target(r,x,y,p.range.unwrap_or(f64::INFINITY))
             .is_some_and(|a|crate::revision50::duel_blocks(r,&r.player,a)) {return false}
@@ -349,7 +351,8 @@ pub fn execute_with_profile(r:&mut Run,kind:ControlEffect,x:f64,y:f64,p:Profile)
         // Beckoning retains the same collision checks. Its round-trip
         // cue is emitted only when a creature was actually pulled.
         let key=match kind {ControlEffect::Beckoning=>None,ControlEffect::Discord=>Some("A08"),ControlEffect::Roots=>Some("A10"),_=>Some("A09")};
-        let hit=crate::animation_amulets::control_cast(r,key,x,y);
+        let (hit,fizzled)=crate::animation_amulets::control_cast(r,key,x,y);
+        if fizzled{return Ok(());}
         x=hit.x;y=hit.y;intercepted=hit.actor_id;
         if kind==ControlEffect::Obstruction {
             // Terrain cannot be erected on the intercepting creature.
@@ -498,6 +501,8 @@ pub fn target_blocker_ui(r:&Run,item:&Item,x:f64,y:f64)->Option<&'static str> {
     if tiers::retired(r,item) {return Some(tiers::RETIRED_MESSAGE);}
     let kind=effect(item)?;
     let p=tiers::profile(r,item)?;
+    if kind!=ControlEffect::Floods && crate::revision50_amulet_effects::bank_target(r,x,y)
+        && (r.player.x-x).hypot(r.player.y-y)<=p.range.unwrap_or(f64::INFINITY) {return None;}
     if matches!(kind,ControlEffect::Teleportation|ControlEffect::Floods) {return crate::revision50_wave_teleport::target_blocker_ui_with_range(r,kind==ControlEffect::Teleportation,x,y,p.range.unwrap_or(f64::INFINITY))}
     if kind!=ControlEffect::Obstruction {
         let range=p.range.unwrap_or(f64::INFINITY);

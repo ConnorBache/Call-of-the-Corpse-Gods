@@ -77,6 +77,7 @@ pub fn passable(r: &Run, a: &Actor, x: f64, y: f64) -> bool {
     let at = y as usize * f.width() + x as usize;
     let phase = ability(a, "Phase Through", true);
     !crate::revision50_terrain::clay_blocks_run(r,a,x,y)
+        && !crate::sphincters::closed_at(f,at)
         && !crate::revision50_control_amulets::obstruction_blocks(r,a,x,y)
         && (!["wall", "tree", "grate"].contains(&f.tiles[at].as_str()) || phase)
         && (!f.grates.as_ref().is_some_and(|v| v.contains(&(at as f64))) || phase)

@@ -33,6 +33,7 @@ pub(crate) struct Flight {
     pub impact: Option<Point>,
     pub target: Option<f64>,
     pub bursts: Vec<crate::fire_adapter::Burst>,
+    pub fizzled:bool,
 }
 /// A collision is decided before damage, so immunity or death cannot make the
 /// bolt pierce. Underwater occupants do not receive the direct packet or stop it.
@@ -76,25 +77,23 @@ pub(crate) fn launch(r: &mut Run, source: &Actor, x: f64, y: f64) -> Result<Flig
         origin=crate::portals::point(r.floor().unwrap(),plan.origin_fork[selected]);
     }
     let (dx,dy)=(plan.aim.x-plan.origin.x,plan.aim.y-plan.origin.y);
-    let (mut x,mut y)=(origin.x,origin.y);
-    let (mut tx,mut ty)=(x+dx*limit as i32,y+dy*limit as i32);
-    let (dx,dy)=((tx-x).abs(),(ty-y).abs());
-    let (sx,sy)=((tx-x).signum(),(ty-y).signum());
-    let mut error=dx-dy;
+    let aim=Point{x:origin.x+dx*limit as i32,y:origin.y+dy*limit as i32};
+    let mut steps=crate::portals::AmuletSteps::new(origin,aim,limit);
     let frozen=crate::environment::frozen_environment(r);
     let mut adapter=crate::fire_adapter::FireAdapter::new(r,frozen).map_err(EngineError)?;
-    let mut flight=Flight{points:vec![from],impact:None,target:None,bursts:vec![]};
+    let mut flight=Flight{points:vec![from],impact:None,target:None,bursts:vec![],fizzled:false};
     let mut crossed=std::collections::HashSet::new();
     let start_open=origin==from || enter(&mut adapter,&mut flight,source,origin);
-    if start_open {for _ in 0..limit {
-        if x==tx && y==ty {break;}
-        let twice=error*2;
-        if twice > -dy {error-=dy;x+=sx;}
-        if twice < dx {error+=dx;y+=sy;}
-        let p=Point{x,y};
+    if start_open {while let Some(p)=steps.next() {
+        if adapter.run.floor().and_then(|f|crate::portals::cell(f,p.x as f64,p.y as f64)
+            .map(|at|crate::obsidian::wall_at(f,at)))==Some(true) {
+            if !steps.bounce() {flight.fizzled=true;break;}
+            continue;
+        }
         if !enter(&mut adapter,&mut flight,source,p) {break;}
+        steps.at=p;
         let f=adapter.run.floor().unwrap();
-        let at=crate::portals::cell(f,x as f64,y as f64).unwrap();
+        let at=crate::portals::cell(f,p.x as f64,p.y as f64).unwrap();
         let options=crate::portals::exits(f,at);
         if options.len()!=1 || options[0]!=at {
             let key=*crate::portals::aliases(f,at).iter().min().unwrap();
@@ -104,7 +103,7 @@ pub(crate) fn launch(r: &mut Run, source: &Actor, x: f64, y: f64) -> Result<Flig
             if options.iter().any(|&at|!pass(adapter.run,crate::portals::point(f,at))) {break;}
             let selected=if options.len()==1 {0} else {(crate::rng::random(adapter.run)*options.len() as f64).floor() as usize};
             let other=crate::portals::point(adapter.run.floor().unwrap(),options[selected]);
-            tx+=other.x-x;ty+=other.y-y;x=other.x;y=other.y;
+            steps.at=other;
             if !enter(&mut adapter,&mut flight,source,other) {break;}
         }
     }}
