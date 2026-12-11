@@ -1,0 +1,30 @@
+name: Verify Trap Door rooms and Mercuria wall levers
+on:
+  push:
+    branches: [qa/r52-trap-door-wall-lever-20261211]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    env:
+      RUST_MIN_STACK: "33554432"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify candidate tree
+        run: |
+          git rm --cached .github/workflows/verify-trap-door.yml verification/trap-door.patch
+          test "$(git write-tree)" = "a6f63a708905e8b94c6cce4e99173f30d96f7912"
+          git apply --index verification/trap-door.patch
+          git diff --cached --check
+          test "$(git write-tree)" = "4b04436b74bf026b155043702e68dea7827c168f"
+      - name: Verify native generation, bump and saved state
+        run: |
+          cargo test --locked -p corpse-core --lib trap_door -- --nocapture
+          cargo test --locked -p corpse-core --lib native_mercuria_wall_lever_bump_opens_well_once_without_moving -- --nocapture
+      - name: Check native desktop integration
+        run: cargo check --locked -p corpse-desktop
