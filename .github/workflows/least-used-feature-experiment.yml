@@ -1,0 +1,105 @@
+name: Compare least-used-first dungeon features
+on:
+  push:
+    branches: [qa/r52-least-used-first-20261211]
+permissions:
+  contents: read
+jobs:
+  census:
+    name: census (${{ matrix.offset }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        offset: [0, 40, 80, 120]
+    env:
+      CORPSE_TERRAIN_CENSUS: "1"
+      RUST_MIN_STACK: "33554432"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 191b0e41111513d849417ac23619ea95d93076d8
+          persist-credentials: false
+      - name: Add read-only census instrumentation
+        run: |
+          test "$(git write-tree)" = "8270dbbcdc2ef64c839ec9f8615e65c82e3fca3f"
+          mkdir -p crates/corpse-core/examples tools
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          p=Path("crates/corpse-core/src/rooms_first/native/mod.rs")
+          s=p.read_text()
+          a='    let anchor=history.and_then(|h|h.next_up_anchor)'
+          assert s.count(a)==1
+          s=s.replace(a,'    if depth==1 && history.is_none(){ features::reset_least_used(); }\n'+a)
+          a="if accept(&payload)? {return Ok(payload);}"
+          assert s.count(a)==1
+          p.write_text(s.replace(a,'if accept(&payload)? { wire::survey(seed,&pre,&payload); return Ok(payload); }'))
+          p=Path("crates/corpse-core/src/rooms_first/native/features.rs")
+          s=p.read_text()
+          a='fn decorate_inner('
+          assert s.count(a)==1
+          s=s.replace(a,'// Experiment-only state. Each generator invocation runs on the seed\'s thread.\nthread_local! {\n    static LEAST_USED: std::cell::RefCell<BTreeMap<&\'static str,u32>>\n        = std::cell::RefCell::new(BTreeMap::new());\n}\npub(super) fn reset_least_used(){LEAST_USED.with(|usage|usage.borrow_mut().clear());}\nfn standalone_vent(kind:&str)->bool{matches!(kind,"ground vent"|"wall vent"|"everdark vent")}\npub(super) fn record_least_used(kind:&\'static str){\n    if !standalone_vent(kind){LEAST_USED.with(|usage|*usage.borrow_mut().entry(kind).or_default()+=1);}\n}\nfn least_for_rooms(\n    s:&Features<\'_>, ids:&[usize], everdark:bool, teeth_disks:bool,\n    may_pair:impl Fn(usize,usize)->bool+Copy, may_place:impl Fn(usize,&str)->bool,\n    rng:&mut Random, fallback:Option<Feature>,\n)->Option<Feature>{\n    let mut counts=LEAST_USED.with(|usage|usage.borrow().clone());\n    for feat in &s.features {if !standalone_vent(feat.kind){*counts.entry(feat.kind).or_default()+=1;}}\n    let by_room:Vec<_>=ids.iter().map(|&i|(i,s.options(i,everdark))).collect();\n    let mut kinds:Vec<_>=by_room.iter().flat_map(|(_,kinds)|kinds.iter().copied())\n        .filter(|&k|!standalone_vent(k)).collect::<BTreeSet<_>>().into_iter().collect();\n    rng.shuffle(&mut kinds); // Stable sort preserves a seeded random tie-break.\n    kinds.sort_by_key(|k|counts.get(k).copied().unwrap_or(0));\n    for kind in kinds {\n        for (i,options) in &by_room {\n            if options.contains(&kind)&&may_place(*i,kind) {\n                if let Some(f)=s.fixture(*i,kind,teeth_disks,may_pair,rng){return Some(f);}\n            }\n        }\n        if fallback.as_ref().is_some_and(|x|x.kind==kind) {return fallback;}\n    }\n    fallback\n}\n\n' + a)
+          a='            if let Some(feature)=found{'
+          assert s.count(a)==1
+          s=s.replace(a,'            // Keep ordinary vent winner selection on the baseline rules.\n            if found.as_ref().is_none_or(|f|!standalone_vent(f.kind)) {\n                let mut choice=Random::from_str(&format!("{}:{}:{g}:{}:least-used",\n                    f.seed,f.depth,s.features.len()));\n                found=least_for_rooms(&s,&ids,everdark,teeth_disks,may_pair,|_,_|true,&mut choice,found);\n            }\n' + a)
+          a='                    if let Some(feature)=s.fixture(i,kind,teeth_disks,|a,b|admits(&[a,b]),&mut rng){'
+          assert s.count(a)==1
+          s=s.replace(a,'                    if let Some(mut feature)=s.fixture(i,kind,teeth_disks,|a,b|admits(&[a,b]),&mut rng){\n                        if !standalone_vent(feature.kind) {\n                            let open:Vec<_>=ids.iter().copied().filter(|&i|\n                                admits(&[i])&&(!stacking||actual[i]>0)).collect();\n                            let mut choice=Random::from_str(&format!("{}:{}:least-used-milestone",f.seed,f.depth));\n                            feature=least_for_rooms(&s,&open,everdark,teeth_disks,\n                                |a,b|admits(&[a,b]),|i,k|k!="waterfall"||actual[i]==0,&mut choice,Some(feature)).unwrap();\n                        }')
+          p.write_text(s)
+          PYCODE
+          cat >> crates/corpse-core/src/rooms_first/native/wire.rs <<'END_CENSUS'
+
+          pub(super) fn survey(seed:&str,pre:&Prepared,v:&Value){
+              let s=&pre.stairs;
+              let z=&s.lighting.lakes;
+              let f=&z.terrain.floor;
+              let feats:Vec<_>=z.terrain.features.iter().enumerate().map(|(i,a)|{
+                  let eel = a.kind=="puddle" && v["mobs"].as_array().unwrap().iter().any(
+                      |m| m["species"]=="eel" && m["at"]==json!(a.anchor) && m["scripted"]==true);
+                  let surviving=match a.kind{
+                      "hemogoblin outpost"|"pale outpost"|"corn outpost"|"witch coven"=>v["loot"].as_array().unwrap().iter().any(|item| item["at"]==json!(a.anchor) && item["guard_room"]==json!(a.rooms[0])),
+                      "caged monster"=>a.cage.is_some_and(|(lever,grate)| v["cages"].as_array().is_some_and(|cells| cells.contains(&json!([lever,grate]))) && v["mobs"].as_array().unwrap().iter().any(|m| m["at"]==json!(a.anchor) && m["caged"]==true)),
+                      "obsidian wall"=>!a.obsidian.is_empty() && a.obsidian.iter().all(|&at|
+                          v["tiles"][pos(at)]=="wall" && v["materials"][pos(at)]==crate::obsidian::MATERIAL),
+                      "trap door"=>a.trap_lever.is_some_and(|lever|v["trap_doors"].as_array().is_some_and(|x|
+                          x.iter().any(|entry|entry[0]==json!(pos(lever))))),
+                      "dark cleansing room"|"fire cleansing room"|"acid cleansing room"=>a.trap_lever.is_some_and(|lever|
+                          v["cleansing_rooms"].as_array().is_some_and(|x|x.iter().any(|site|site["lever"]==json!(pos(lever))))),
+                      "puddle"=>!a.tiles.is_empty() && a.tiles.keys().all(|&p|s.tile_at(p)=="shallow water"),
+                      "shifting pit"=>pre.shifting_pits.iter().any(|(center, _)| *center==pos(a.anchor)),
+                      "portal"=>a.destinations.iter().all(|(&p,&q)|s.tile_at(p)=="portal" && s.tile_at(q)=="portal"),
+                      "ground vent"|"wall vent"|"everdark vent"|"torture pit"=>a.tiles.iter().all(|(&p,&t)|s.tile_at(p)==t),
+                      "corpse fungus"=>v["mobs"].as_array().unwrap().iter().any(|m|m["species"]=="bastidion"&&m["at"]==json!(a.anchor)&&m["scripted"]==true),
+                      "waterfall"=>pre.waterfalls.iter().any(|(p,mark)|a.waterfall.first()==Some(p)
+                          && mark&crate::rooms_first::WATERFALL_SOURCE!=0),
+                      "blizzard"=>v["blizzards"].as_array().is_some_and(|cells|a.blizzard.iter().any(|&p|cells.contains(&json!(pos(p))))),
+                      "man eating plant grove"=>v["mobs"].as_array().unwrap().iter().any(|m|m["species"]=="man-eating-plant"
+                          && a.plants.iter().any(|&p|m["at"]==json!(p))),
+                      _=>a.tiles.iter().any(|(&p,&t)|t==if a.kind=="river"{"deep water"}else{a.kind}
+                          &&!z.overlay.contains_key(&p)&&s.tile_at(p)==t)
+                  };
+                  if surviving {super::features::record_least_used(a.kind);}
+                  json!([a.kind,surviving,z.terrain.milestone==Some(i),biome_id(f.biomes[f.rooms[a.rooms[0]].part]),eel,if super::features::is_outpost(a.kind){a.garrison.iter().map(|&(_,species)|species).collect::<Vec<_>>()}else{vec![]}])
+              }).collect();
+              let waterfalls=pre.waterfalls.iter().filter(|(_,mark)|mark&crate::rooms_first::WATERFALL_SOURCE!=0).count();
+              let lakes:Vec<_>=z.lakes.iter().filter(|l|l.tiles.iter().any(|(&p,&t)|s.tile_at(p)==t)).map(|l|json!([l.liquid,l.tiles.len(),biome_id(f.biomes[l.part])])).collect();
+              println!("CENSUS {}",json!({"seed":seed,"d":f.depth,"f":feats,"l":lakes,
+                  "b":v["partitions"],"retry":v["geometry_retry"],"sphinx":pre.sphinx.is_some(),"waterfalls":waterfalls,"magick":v["loot"].as_array().unwrap().iter().filter(|i|i["kind"]=="potion"&&i["id"]=="magick").count()}));
+          }
+          END_CENSUS
+          cat > crates/corpse-core/examples/terrain_census.rs <<'END_CENSUS'
+          use corpse_core::startup;
+          fn main(){
+              let offset:usize=std::env::args().nth(1).unwrap().parse().unwrap();
+              let n:usize=std::env::args().nth(2).unwrap().parse().unwrap();
+              std::thread::scope(|s|{
+                  for lane in 0..4 {
+                      s.spawn(move|| {
+                          for i in (offset+lane..offset+n).step_by(4) {
+                              let seed=format!("terrain-census-r52-{i:04}");
+                              let result=startup::create_avatar_run_rooms_first_native(&seed)
+                                  .and_then(|mut r| { assert!(r.rooms_first_pale_outposts_birth.value_or(false) && r.rooms_first_corn_outposts_birth.value_or(false)); startup::ensure_floors(&mut r,40)?;
+                                      assert!(r.rooms_first_caged_monsters_birth.value_or(false) && r.rooms_first_bee_outposts_birth.value_or(false));
+                                      let bees:Vec<_>=r.floors.iter().filter_map(|f| corpse_core::pocket_biomes::nest(f).map(|_|f.depth as u32)).collect();
+                                      let cages:usize=r.floors.iter().filter_map(|f|f.rooms_first_cages.as_ref()).map(|m|m
