@@ -1,0 +1,1550 @@
+diff --git a/crates/corpse-core/src/animation_amulets.rs b/crates/corpse-core/src/animation_amulets.rs
+index 435cbf1..e1ebe32 100644
+--- a/crates/corpse-core/src/animation_amulets.rs
++++ b/crates/corpse-core/src/animation_amulets.rs
+@@ -27,10 +27,22 @@ pub fn expired_statuses(r:&Run,before:&Actor){
+ 
+ /// Commit the actual collision/portal ray once; animation consumes that detached
+ /// receipt, never re-traces it or consumes extra randomness.
+-pub(crate) fn control_cast(r:&mut Run,key:Option<&str>,x:f64,y:f64)->crate::projectiles::Landing {
++pub(crate) fn control_cast(r:&mut Run,key:Option<&str>,x:f64,y:f64)->(crate::projectiles::Landing,bool) {
+     let source=r.player.clone();
++    // The generic projectile path still belongs to bows and thrown items. Only
++    // a reflected amulet uses this separate, deterministic casting geometry.
++    let ray=crate::revision50_amulet_effects::trace(r,Effect::Iceblast,x,y);
++    if ray.reflected {
++        r.rng=ray.rng as f64;
++        let points:Vec<_>=ray.points.iter().map(|p|EventPoint{x:p.x as f64,y:p.y as f64}).collect();
++        let end=ray.points.last().copied().unwrap_or(crate::movement::Point{x:source.x as i32,y:source.y as i32});
++        if let Some(key)=key {events::travel(r,&source,key,"bolt",&points,events::Delivery::Magic,None);}
++        if ray.fizzled {crate::engine::log(r,"The cast fizzles.","player");}
++        return (crate::projectiles::Landing{x:end.x as f64,y:end.y as f64,
++            actor_id:ray.targets.first().copied(),distance:None},ray.fizzled);
++    }
+     let landing=crate::projectiles::trace_committed_from_actor(r,&source,x,y);
+     let cells=events::take_path(&source);
+     if let Some(key)=key {events::travel(r,&source,key,"bolt",&cells,events::Delivery::Magic,None);}
+-    landing
++    (landing,false)
+ }
+diff --git a/crates/corpse-core/src/engine.rs b/crates/corpse-core/src/engine.rs
+index d31a62b..eac8c90 100644
+--- a/crates/corpse-core/src/engine.rs
++++ b/crates/corpse-core/src/engine.rs
+@@ -1134,6 +1134,7 @@ pub fn passable(r: &Run, x: f64, y: f64) -> bool {
+     let f = r.floor().unwrap();
+     let i = y as usize * f.width() + x as usize;
+     f.tiles[i] != "wall"
++        && !crate::sphincters::closed_at(f,i)
+         && f.tiles[i] != "tree"
+         && f.tiles[i] != "grate"
+         && !f.grates.as_ref().is_some_and(|g| g.contains(&(i as f64)))
+@@ -1143,7 +1144,8 @@ pub fn actor_passable(r: &Run, a: &Actor, x: f64, y: f64) -> bool {
+         && !crate::revision51_stairs::blocked(r,a,x,y)
+         && !crate::revision50_terrain::clay_blocks_run(r,a,x,y)
+         && !crate::revision50_control_amulets::obstruction_blocks(r,a,x,y)
+-        && !r.floor().is_some_and(|f|crate::borge::solid_at(f,x,y) || crate::epidite::solid_at(f,x,y))
++        && !r.floor().is_some_and(|f|crate::borge::solid_at(f,x,y) || crate::epidite::solid_at(f,x,y)
++            || crate::sphincters::closed_at(f,y as usize*f.width()+x as usize))
+         && (passable(r, x, y) || a.active.iter().any(|id| id == "etill-phase-through"))
+ }
+ fn point(a: &Actor) -> Point {
+@@ -1680,6 +1682,7 @@ fn path_step_cached(r: &mut Run, id: f64, target: Point, cache: &mut PathCache)
+             !crate::revision50_terrain::clay_blocks_run(r,&a,(i%f.width())as f64,(i/f.width())as f64)
+                 && !crate::revision50_control_amulets::obstruction_blocks(r,&a,(i%f.width())as f64,(i/f.width())as f64)
+                 && !crate::revision51_stairs::blocked_cell(r,&a,f,i)
++                && !crate::sphincters::closed_at(f,i)
+                 && crate::ichor::voluntary_habitat_path_allowed(r, f, &a, i)
+                 && (phase || !f.grates.as_ref().is_some_and(|g| g.contains(&(i as f64))))
+                 && !bulwark_blocks(r, &a, (i % f.width()) as f64, (i / f.width()) as f64)
+@@ -4591,6 +4594,7 @@ fn choose_commitment(r: &mut Run, id: f64) -> Result<(), EngineError> {
+             .map(|i| {
+                 !f.grates.as_ref().is_some_and(|g| g.contains(&(i as f64)))
+                     && !crate::revision51_stairs::blocked_cell(r,&a,f,i)
++                && !crate::sphincters::closed_at(f,i)
+                 && crate::ichor::voluntary_habitat_path_allowed(r, f, &a, i)
+                     && !bulwark_blocks(r, &a, (i % f.width()) as f64, (i / f.width()) as f64)
+             })
+diff --git a/crates/corpse-core/src/environment.rs b/crates/corpse-core/src/environment.rs
+index 9dd9b66..323cb7e 100644
+--- a/crates/corpse-core/src/environment.rs
++++ b/crates/corpse-core/src/environment.rs
+@@ -185,6 +185,7 @@ pub fn gas_passable(f: &Floor, i: usize) -> bool {
+     f.tiles[i] != "wall" && !closed_door(f,i)
+ }
+ pub fn open_door(f: &mut Floor, i: usize) -> bool {
++    if crate::sphincters::marked(f,i){return false;}
+     if let Some(d) = f.doors.as_mut().and_then(|m| m.get_mut(&i.to_string())) {
+         if !d.open {
+             d.open = true;
+@@ -196,9 +197,13 @@ pub fn open_door(f: &mut Floor, i: usize) -> bool {
+ }
+ pub fn settle_doors(f: &mut Floor, occupied: impl IntoIterator<Item = usize>) {
+     let occupied: std::collections::HashSet<_> = occupied.into_iter().collect();
++    let materials=f.rooms_first_materials.as_ref();
+     if let Some(doors) = f.doors.as_mut() {
+         for (i, d) in doors {
+-            if d.open && !occupied.contains(&i.parse().unwrap_or(usize::MAX)) {
++            let at=i.parse().unwrap_or(usize::MAX);
++            let scheduled=materials.and_then(|m|m.get(at)).and_then(Option::as_deref)
++                ==Some(crate::sphincters::MATERIAL);
++            if d.open && !scheduled && !occupied.contains(&at) {
+                 d.open = false;
+                 f.dirty = true;
+             }
+@@ -1576,6 +1581,7 @@ pub fn tick_environment_options_with_falls(
+     crate::revision50_control_amulets::expire_terrain(r);
+     crate::shifting_pit::tick_with_falls(r,pending_falls)?;
+     crate::cleansing_rooms::tick(r)?;
++    crate::sphincters::tick(r)?;
+     let _timing_environment_stage = crate::timing::span("environment.setup");
+     validate_supported_with_falls(r, pending_falls)?;
+     crate::corpse_currents::settle_falls(r)?;
+diff --git a/crates/corpse-core/src/firebolt_travel.rs b/crates/corpse-core/src/firebolt_travel.rs
+index a713c38..c3626c6 100644
+--- a/crates/corpse-core/src/firebolt_travel.rs
++++ b/crates/corpse-core/src/firebolt_travel.rs
+@@ -33,6 +33,7 @@ pub(crate) struct Flight {
+     pub impact: Option<Point>,
+     pub target: Option<f64>,
+     pub bursts: Vec<crate::fire_adapter::Burst>,
++    pub fizzled:bool,
+ }
+ /// A collision is decided before damage, so immunity or death cannot make the
+ /// bolt pierce. Underwater occupants do not receive the direct packet or stop it.
+@@ -76,25 +77,23 @@ pub(crate) fn launch(r: &mut Run, source: &Actor, x: f64, y: f64) -> Result<Flig
+         origin=crate::portals::point(r.floor().unwrap(),plan.origin_fork[selected]);
+     }
+     let (dx,dy)=(plan.aim.x-plan.origin.x,plan.aim.y-plan.origin.y);
+-    let (mut x,mut y)=(origin.x,origin.y);
+-    let (mut tx,mut ty)=(x+dx*limit as i32,y+dy*limit as i32);
+-    let (dx,dy)=((tx-x).abs(),(ty-y).abs());
+-    let (sx,sy)=((tx-x).signum(),(ty-y).signum());
+-    let mut error=dx-dy;
++    let aim=Point{x:origin.x+dx*limit as i32,y:origin.y+dy*limit as i32};
++    let mut steps=crate::portals::AmuletSteps::new(origin,aim,limit);
+     let frozen=crate::environment::frozen_environment(r);
+     let mut adapter=crate::fire_adapter::FireAdapter::new(r,frozen).map_err(EngineError)?;
+-    let mut flight=Flight{points:vec![from],impact:None,target:None,bursts:vec![]};
++    let mut flight=Flight{points:vec![from],impact:None,target:None,bursts:vec![],fizzled:false};
+     let mut crossed=std::collections::HashSet::new();
+     let start_open=origin==from || enter(&mut adapter,&mut flight,source,origin);
+-    if start_open {for _ in 0..limit {
+-        if x==tx && y==ty {break;}
+-        let twice=error*2;
+-        if twice > -dy {error-=dy;x+=sx;}
+-        if twice < dx {error+=dx;y+=sy;}
+-        let p=Point{x,y};
++    if start_open {while let Some(p)=steps.next() {
++        if adapter.run.floor().and_then(|f|crate::portals::cell(f,p.x as f64,p.y as f64)
++            .map(|at|crate::obsidian::wall_at(f,at)))==Some(true) {
++            if !steps.bounce() {flight.fizzled=true;break;}
++            continue;
++        }
+         if !enter(&mut adapter,&mut flight,source,p) {break;}
++        steps.at=p;
+         let f=adapter.run.floor().unwrap();
+-        let at=crate::portals::cell(f,x as f64,y as f64).unwrap();
++        let at=crate::portals::cell(f,p.x as f64,p.y as f64).unwrap();
+         let options=crate::portals::exits(f,at);
+         if options.len()!=1 || options[0]!=at {
+             let key=*crate::portals::aliases(f,at).iter().min().unwrap();
+@@ -104,7 +103,7 @@ pub(crate) fn launch(r: &mut Run, source: &Actor, x: f64, y: f64) -> Result<Flig
+             if options.iter().any(|&at|!pass(adapter.run,crate::portals::point(f,at))) {break;}
+             let selected=if options.len()==1 {0} else {(crate::rng::random(adapter.run)*options.len() as f64).floor() as usize};
+             let other=crate::portals::point(adapter.run.floor().unwrap(),options[selected]);
+-            tx+=other.x-x;ty+=other.y-y;x=other.x;y=other.y;
++            steps.at=other;
+             if !enter(&mut adapter,&mut flight,source,other) {break;}
+         }
+     }}
+diff --git a/crates/corpse-core/src/future_anchor_clone.rs b/crates/corpse-core/src/future_anchor_clone.rs
+index 1d79832..62d652d 100644
+--- a/crates/corpse-core/src/future_anchor_clone.rs
++++ b/crates/corpse-core/src/future_anchor_clone.rs
+@@ -128,6 +128,8 @@ fn clone_anchor_state(run:&Run)->Run {
+         rooms_first_tongue_slides_birth: run.rooms_first_tongue_slides_birth.clone(),
+         rooms_first_trap_doors_birth: run.rooms_first_trap_doors_birth.clone(),
+         rooms_first_cleansing_birth: run.rooms_first_cleansing_birth.clone(),
++        rooms_first_obsidian_birth: run.rooms_first_obsidian_birth.clone(),
++        rooms_first_sphincters_birth: run.rooms_first_sphincters_birth.clone(),
+             unspeak_cooldowns_birth: run.unspeak_cooldowns_birth.clone(),
+             encounter_density_birth: run.encounter_density_birth.clone(),
+             apollyon_route_birth: run.apollyon_route_birth.clone(),
+diff --git a/crates/corpse-core/src/lib.rs b/crates/corpse-core/src/lib.rs
+index dcab73b..10d3181 100644
+--- a/crates/corpse-core/src/lib.rs
++++ b/crates/corpse-core/src/lib.rs
+@@ -184,9 +184,11 @@ pub mod saidribee_queen;
+ pub mod pocket_biomes;
+ pub mod monster_cage;
+ pub mod trap_doors;
++pub mod obsidian;
+ pub mod cleansing_rooms;
+ mod cleansing_acid;
+ mod cleansing_gas;
++pub mod sphincters;
+ pub mod royal_honey;
+ pub mod zillennia_ground;
+ 
+diff --git a/crates/corpse-core/src/model_generated.rs b/crates/corpse-core/src/model_generated.rs
+index 848fe30..fa233ca 100644
+--- a/crates/corpse-core/src/model_generated.rs
++++ b/crates/corpse-core/src/model_generated.rs
+@@ -1223,6 +1223,8 @@ pub struct Floor {
+     pub rooms_first_trap_doors: Field<std::collections::BTreeMap<usize,Vec<usize>>>,
+     #[serde(rename="roomsFirstCleansingRooms",default,skip_serializing_if="Field::is_missing")]
+     pub rooms_first_cleansing_rooms: Field<std::collections::BTreeMap<usize,crate::cleansing_rooms::Room>>,
++    #[serde(rename="sphincterSchedule",default,skip_serializing_if="Field::is_missing")]
++    pub sphincter_schedule: Field<crate::turn_schedule::Schedule<usize>>,
+     #[serde(rename = "roomsFirstShiftingPits", default, skip_serializing_if = "Field::is_missing")]
+     pub rooms_first_shifting_pits: Field<Vec<crate::shifting_pit::Pit>>,
+     #[serde(rename = "roomsFirstHistory", default, skip_serializing_if = "Field::is_missing")]
+@@ -1900,6 +1902,10 @@ pub struct Run {
+     pub rooms_first_trap_doors_birth: Field<bool>,
+     #[serde(rename="roomsFirstCleansingBirth",default,skip_serializing_if="Field::is_missing")]
+     pub rooms_first_cleansing_birth: Field<bool>,
++    #[serde(rename="roomsFirstObsidianBirth",default,skip_serializing_if="Field::is_missing")]
++    pub rooms_first_obsidian_birth: Field<bool>,
++    #[serde(rename="roomsFirstSphinctersBirth",default,skip_serializing_if="Field::is_missing")]
++    pub rooms_first_sphincters_birth: Field<bool>,
+     #[serde(rename = "normalAlliesBirth", default, skip_serializing_if = "Field::is_missing")]
+     pub normal_allies_birth: Field<bool>,
+     #[serde(rename = "apollyonRouteBirth", default, skip_serializing_if = "Field::is_missing")]
+diff --git a/crates/corpse-core/src/obsidian.rs b/crates/corpse-core/src/obsidian.rs
+new file mode 100644
+index 0000000..5473920
+--- /dev/null
++++ b/crates/corpse-core/src/obsidian.rs
+@@ -0,0 +1,22 @@
++//! Obsidian is an authored wall finish, not a different passability class.
++use crate::Floor;
++
++pub const MATERIAL: &str="Obsidian";
++
++pub fn wall_at(f:&Floor, at:usize)->bool {
++    f.tiles.get(at).is_some_and(|t|t=="wall")
++        && f.rooms_first_materials.as_ref().and_then(|m|m.get(at))
++            .and_then(Option::as_deref)==Some(MATERIAL)
++}
++
++pub(crate) fn eligible(biome:usize)->bool {matches!(biome,10|12|13)}
++
++#[test]
++fn obsidian_finish_is_not_a_wall_after_it_is_destroyed() {
++    let mut floor=Floor {tiles:vec!["wall".into(),"wall".into()], ..Default::default()};
++    floor.rooms_first_materials=vec![Some(MATERIAL.into()),None].into();
++    assert!(wall_at(&floor,0));
++    assert!(!wall_at(&floor,1));
++    floor.tiles[0]="floor".into();
++    assert!(!wall_at(&floor,0));
++}
+diff --git a/crates/corpse-core/src/offscreen.rs b/crates/corpse-core/src/offscreen.rs
+index b8f9b2b..184781e 100644
+--- a/crates/corpse-core/src/offscreen.rs
++++ b/crates/corpse-core/src/offscreen.rs
+@@ -14,7 +14,7 @@ fn has_clay(r:&Run,depth:f64)->bool {
+             .any(|m|m.kind==crate::revision50_terrain::Kind::ClaySoldier))
+ }
+ fn dynamic(r: &Run, f: &Floor) -> bool {
+-    if crate::shifting_pit::active(f) || crate::cleansing_rooms::dynamic(f) { return true; }
++    if crate::shifting_pit::active(f) || crate::cleansing_rooms::dynamic(f) || crate::sphincters::dynamic(f) { return true; }
+     let _timing_function = crate::timing::span("offscreen.dynamic_guard");
+     if has_clay(r,f.depth) || crate::stone_seal_rules::pending(r,f.depth) {return true;}
+     if crate::corpse_currents::has_activity(r, f) {return true;}
+diff --git a/crates/corpse-core/src/portals.rs b/crates/corpse-core/src/portals.rs
+index a321c17..ea74a4d 100644
+--- a/crates/corpse-core/src/portals.rs
++++ b/crates/corpse-core/src/portals.rs
+@@ -135,6 +135,81 @@ pub fn directed_ray_trace(f:&Floor,from:Point,aim:Point,pass:impl Fn(Point)->boo
+  if !crate::non_euclidean_generation::has_links(f){traveled=ray_distance(f,&out)}
+  PhysicalRay{points:out,distance:traveled}
+ }
++/// Amulet-only integer ray. Reflect outside the wall at the last traversed
++/// square, turning the entire slope 90 degrees clockwise. Rotating each next
++/// Bresenham step preserves the fractional error of non-cardinal slopes.
++pub(crate) struct AmuletSteps {
++    pub at:Point,
++    dx:i32,dy:i32,sx:i32,sy:i32,error:i32,quarter:u8,
++    remaining:usize,
++    seen:Option<std::collections::HashSet<(i32,i32,u8,i32)>>,
++}
++impl AmuletSteps {
++    pub(crate) fn new(from:Point,aim:Point,maximum:usize)->Self {
++        let (vx,vy)=(aim.x-from.x,aim.y-from.y);
++        let (dx,dy)=(vx.abs(),vy.abs());
++        Self{at:from,dx,dy,sx:vx.signum(),sy:vy.signum(),error:dx-dy,quarter:0,
++            remaining:maximum.min(dx.max(dy) as usize),seen:None}
++    }
++    pub(crate) fn next(&mut self)->Option<Point>{
++        self.remaining=self.remaining.checked_sub(1)?;
++        let twice=self.error*2;
++        let (mut dx,mut dy)=(0,0);
++        if twice > -self.dy {self.error-=self.dy;dx=self.sx;}
++        if twice < self.dx {self.error+=self.dx;dy=self.sy;}
++        let (dx,dy)=match self.quarter{0=>(dx,dy),1=>(-dy,dx),2=>(-dx,-dy),_=>(dy,-dx)};
++        Some(Point{x:self.at.x+dx,y:self.at.y+dy})
++    }
++    pub(crate) fn bounce(&mut self)->bool {
++        let state=(self.at.x,self.at.y,self.quarter,self.error);
++        self.quarter=(self.quarter+1)%4;
++        self.seen.get_or_insert_with(Default::default).insert(state)
++    }
++    pub(crate) fn reflected(&self)->bool {self.seen.is_some()}
++}
++
++pub(crate) struct AmuletRay {pub points:Vec<Point>,pub fizzled:bool,pub reflected:bool}
++/// Reflection is exclusively at the physically entered next step. A speculative
++/// portal exit never bounces. The caller supplies its own visibility-safe
++/// reflector and uses the same walker for the released bolt and the cursor.
++pub(crate) fn directed_amulet_ray(f:&Floor,from:Point,aim:Point,
++    pass:impl Fn(Point)->bool,reflect:impl Fn(usize)->bool,
++    mut choose:impl FnMut(&[usize])->Option<usize>,stop:impl Fn(Point,f64)->bool)->AmuletRay {
++    let mut steps=AmuletSteps::new(from,aim,f.tiles.len().saturating_mul(2));
++    let mut segment=from;
++    let mut traveled=0.;
++    let mut points=vec![from];
++    let mut crossed=Vec::new();
++    let mut fizzled=false;
++    while let Some(p)=steps.next(){
++        let Some(at)=cell(f,p.x as f64,p.y as f64)else{break;};
++        if reflect(at) {
++            traveled+=dist(segment,steps.at,false);
++            segment=steps.at;
++            if !steps.bounce(){fizzled=true;break;}
++            continue;
++        }
++        if !pass(p){break;}
++        steps.at=p;
++        points.push(p);
++        if stop(p,traveled+dist(segment,p,false)){break;}
++        let options=exits(f,at);
++        if options.len()!=1||options[0]!=at {
++            let key=*aliases(f,at).iter().min().unwrap();
++            if crossed.contains(&key){break;}
++            crossed.push(key);
++            if options.iter().any(|&other|!pass(point(f,other))){break;}
++            let Some(other)=choose(&options).map(|at|point(f,at))else{break;};
++            traveled+=dist(segment,p,false);
++            segment=other;
++            steps.at=other;
++            points.push(other);
++            if stop(other,traveled){break;}
++        }
++    }
++    AmuletRay{points,fizzled,reflected:steps.reflected()}
++}
++
+ /// Pick a straight translated aim that reaches the selected physical target.
+ /// O(K²*V + K*V*(K+1)) worst-case bounded search over direct, individual
+ /// and shortest physical transforms; no branch enumeration or gameplay RNG.
+diff --git a/crates/corpse-core/src/replay.rs b/crates/corpse-core/src/replay.rs
+index ab0657f..76f28bf 100644
+--- a/crates/corpse-core/src/replay.rs
++++ b/crates/corpse-core/src/replay.rs
+@@ -174,6 +174,10 @@ pub struct ReplayRecord {
+     pub rooms_first_trap_doors_birth: Field<bool>,
+     #[serde(rename="roomsFirstCleansingBirth",default,skip_serializing_if="Field::is_missing")]
+     pub rooms_first_cleansing_birth: Field<bool>,
++    #[serde(rename="roomsFirstObsidianBirth",default,skip_serializing_if="Field::is_missing")]
++    pub rooms_first_obsidian_birth: Field<bool>,
++    #[serde(rename="roomsFirstSphinctersBirth",default,skip_serializing_if="Field::is_missing")]
++    pub rooms_first_sphincters_birth: Field<bool>,
+     #[serde(rename = "normalAlliesBirth", default, skip_serializing_if = "Field::is_missing")]
+     pub normal_allies_birth: Field<bool>,
+     #[serde(rename = "apollyonRouteBirth", default, skip_serializing_if = "Field::is_missing")]
+@@ -356,6 +360,8 @@ impl ReplayRecord {
+         rooms_first_tongue_slides_birth: run.rooms_first_tongue_slides_birth.clone(),
+         rooms_first_trap_doors_birth: run.rooms_first_trap_doors_birth.clone(),
+         rooms_first_cleansing_birth: run.rooms_first_cleansing_birth.clone(),
++        rooms_first_obsidian_birth: run.rooms_first_obsidian_birth.clone(),
++        rooms_first_sphincters_birth: run.rooms_first_sphincters_birth.clone(),
+             unspeak_cooldowns_birth: run.unspeak_cooldowns_birth.clone(),
+             encounter_density_birth: run.encounter_density_birth.clone(),
+             apollyon_route_birth: run.apollyon_route_birth.clone(),
+@@ -691,9 +697,15 @@ impl ReplayRecord {
+             && self.rooms_first_everdark_birth == Field::Value(true)) {
+             return Err(StorageError("Invalid Man Eating Plant grove generation policy".into()));
+         }
++        if !self.rooms_first_obsidian_birth.is_missing() && !(self.rooms_first_obsidian_birth == crate::Field::Value(true) && self.rooms_first_cleansing_birth.value_or(false)) {
++            return Err(StorageError("Invalid Obsidian Wall generation policy".into()));
++        }
+         if !self.rooms_first_cleansing_birth.is_missing() && !(self.rooms_first_cleansing_birth == crate::Field::Value(true) && self.rooms_first_trap_doors_birth.value_or(false)) {
+             return Err(StorageError("Invalid Cleansing Room generation policy".into()));
+         }
++        if !self.rooms_first_sphincters_birth.is_missing() && !(self.rooms_first_sphincters_birth == crate::Field::Value(true) && self.rooms_first_trap_doors_birth.value_or(false)) {
++            return Err(StorageError("Invalid Sphincter generation policy".into()));
++        }
+         if !self.rooms_first_trap_doors_birth.is_missing() && !(self.rooms_first_trap_doors_birth == crate::Field::Value(true) && self.rooms_first_tongue_slides_birth.value_or(false)) {
+             return Err(StorageError("Invalid Trap Door generation policy".into()));
+         }
+@@ -1270,7 +1282,7 @@ impl ReplaySession {
+ fn create_initial(record: &ReplayRecord) -> Result<Run, String> {
+     // A live zero-command upgrade did not generate its starting floors with shards.
+     let birth = if record.phantasmii_birth_shards.value_or(false) { &record.phantasmii_blessings_from } else { &Field::Missing };
+-    if record.compressed_depths.value_or(false) { return crate::startup::create_avatar_run_replay_policies(&record.seed, &record.amulet_rules_from, &record.potion_rules_from, &record.potion_retirements_from, &record.ring_rules_from, &record.gas_rules_from, &record.future_floor_rules_from, birth, &record.dream_shards_from, &record.avatar_starter_policy, &record.loot_redesign_birth, &record.encounter_cycle_birth, &record.apollyon_route_birth, &record.enemy_energy_v1, &record.hemomancer_split_birth, &record.gasser_cooldown_birth, &record.child_ruin_birth, &record.pale_spitter_plain_birth, &record.screamer_twenty_birth, &record.birther_twins_birth, &record.zillennia_ruin_birth, &record.witch_cooldowns_birth, &record.long_enemy_casts_birth, &record.bombardier_cooldown_birth, &record.greater_chomper_plain_birth, &record.greater_spitter_cooldown_birth, &record.greater_gasser_cooldown_birth, &record.greater_screamer_cooldown_birth, &record.greater_birther_twins_birth, &record.river_drake_jet_birth, &record.tricorn_spells_birth, &record.pentacorn_spells_birth, &record.valta_moonbeam_birth, &record.heptacorn_spells_birth, &record.dragon_flight_cooldown_birth, &record.heartless_summons_birth, &record.no_enemy_energy_birth, &record.strong_power_potions_birth, &record.encounter_density_birth, &record.unspeak_cooldowns_birth, &record.small_power_potions_birth, &record.normal_allies_birth, &record.whole_power_potions_birth, &record.power_rings_birth, &record.no_water_stamps_birth, &record.first_sight_grace_birth, &record.danger_hearts_birth, &record.composite_bow_upgrade_birth, &record.linear_amulet_damage_birth, &record.enemy_offense_tuning_birth, &record.chimera_offense_tuning_birth, &record.rooms_first_birth, &record.rooms_first_fungus_feasts_birth, &record.rooms_first_cyclic_vents_birth, &record.rooms_first_native_birth, &record.rooms_first_everdark_birth, &record.rooms_first_linked_mechs_birth, &record.rooms_first_waterfall_slots_birth, &record.rooms_first_plant_groves_birth, &record.rooms_first_blizzard_birth, &record.rooms_first_shifting_pits_birth, &record.rooms_first_puddles_birth, &record.rooms_first_outposts_birth, &record.rooms_first_corn_outposts_birth, &record.rooms_first_pale_outposts_birth, &record.rooms_first_bee_outposts_birth, &record.rooms_first_caged_monsters_birth, &record.rooms_first_coven_outposts_birth, &record.rooms_first_loot_pacing_birth, &record.rooms_first_tongue_slides_birth, &record.rooms_first_trap_doors_birth, &record.rooms_first_cleansing_birth, &record.collapse_landing_and_teeth_from); }
++    if record.compressed_depths.value_or(false) { return crate::startup::create_avatar_run_replay_policies(&record.seed, &record.amulet_rules_from, &record.potion_rules_from, &record.potion_retirements_from, &record.ring_rules_from, &record.gas_rules_from, &record.future_floor_rules_from, birth, &record.dream_shards_from, &record.avatar_starter_policy, &record.loot_redesign_birth, &record.encounter_cycle_birth, &record.apollyon_route_birth, &record.enemy_energy_v1, &record.hemomancer_split_birth, &record.gasser_cooldown_birth, &record.child_ruin_birth, &record.pale_spitter_plain_birth, &record.screamer_twenty_birth, &record.birther_twins_birth, &record.zillennia_ruin_birth, &record.witch_cooldowns_birth, &record.long_enemy_casts_birth, &record.bombardier_cooldown_birth, &record.greater_chomper_plain_birth, &record.greater_spitter_cooldown_birth, &record.greater_gasser_cooldown_birth, &record.greater_screamer_cooldown_birth, &record.greater_birther_twins_birth, &record.river_drake_jet_birth, &record.tricorn_spells_birth, &record.pentacorn_spells_birth, &record.valta_moonbeam_birth, &record.heptacorn_spells_birth, &record.dragon_flight_cooldown_birth, &record.heartless_summons_birth, &record.no_enemy_energy_birth, &record.strong_power_potions_birth, &record.encounter_density_birth, &record.unspeak_cooldowns_birth, &record.small_power_potions_birth, &record.normal_allies_birth, &record.whole_power_potions_birth, &record.power_rings_birth, &record.no_water_stamps_birth, &record.first_sight_grace_birth, &record.danger_hearts_birth, &record.composite_bow_upgrade_birth, &record.linear_amulet_damage_birth, &record.enemy_offense_tuning_birth, &record.chimera_offense_tuning_birth, &record.rooms_first_birth, &record.rooms_first_fungus_feasts_birth, &record.rooms_first_cyclic_vents_birth, &record.rooms_first_native_birth, &record.rooms_first_everdark_birth, &record.rooms_first_linked_mechs_birth, &record.rooms_first_waterfall_slots_birth, &record.rooms_first_plant_groves_birth, &record.rooms_first_blizzard_birth, &record.rooms_first_shifting_pits_birth, &record.rooms_first_puddles_birth, &record.rooms_first_outposts_birth, &record.rooms_first_corn_outposts_birth, &record.rooms_first_pale_outposts_birth, &record.rooms_first_bee_outposts_birth, &record.rooms_first_caged_monsters_birth, &record.rooms_first_coven_outposts_birth, &record.rooms_first_loot_pacing_birth, &record.rooms_first_tongue_slides_birth, &record.rooms_first_trap_doors_birth, &record.rooms_first_cleansing_birth, &record.rooms_first_obsidian_birth, &record.rooms_first_sphincters_birth, &record.collapse_landing_and_teeth_from); }
+     if record.fast_mode.value_or(false) { return crate::startup::create_avatar_run_fast_replay_policies(&record.seed, &record.amulet_rules_from, &record.potion_rules_from, &record.potion_retirements_from, &record.ring_rules_from, &record.gas_rules_from, &record.future_floor_rules_from, birth, &record.dream_shards_from, &record.avatar_starter_policy); }
+     if let Some(p) = record.playtest.as_ref() {
+         if p.version == 2 {return Err("DEBUG loadout edits are not command-ledger replayable; use the saved session instead.".into());}
+diff --git a/crates/corpse-core/src/revision50_amulet_effects.rs b/crates/corpse-core/src/revision50_amulet_effects.rs
+index 7a76fc7..ad171d4 100644
+--- a/crates/corpse-core/src/revision50_amulet_effects.rs
++++ b/crates/corpse-core/src/revision50_amulet_effects.rs
+@@ -116,7 +116,7 @@ fn target_valid_with_range(r: &Run, kind: Effect, x: f64, y: f64, blink_range:f6
+     if matches!(kind, Effect::Iceblast | Effect::Blinking) {
+         if !crate::vision::visible(r, x as usize, y as usize) { return false; }
+         let f = crate::dreamwalking::floor_for(r, &r.player).unwrap();
+-        if !ray_pass(f, crate::portals::point(f, at)) { return false; }
++        if !ray_pass(f, crate::portals::point(f, at)) && !crate::obsidian::wall_at(f,at) { return false; }
+     }
+     if kind == Effect::Blinking {
+         // R52 selects a direction/endpoint, not a hidden-occupancy probe. Resolve
+@@ -157,13 +157,23 @@ pub fn admission(r: &Run, c: &Command) -> Option<Result<ActivationPlan, String>>
+ }
+ 
+ #[derive(Debug)]
+-struct Ray { points: Vec<Point>, impact: Option<Point>, targets: Vec<f64>, rng: u32 }
++pub(crate) struct Ray { pub points: Vec<Point>, impact: Option<Point>,
++    pub targets: Vec<f64>, pub rng: u32, pub fizzled:bool, pub reflected:bool }
++
++/// Only an observed wall can be selected as an explicit banking target. The
++/// reflected destination can remain unknown; admission must not probe for it.
++pub(crate) fn bank_target(r:&Run,x:f64,y:f64)->bool {
++    r.simulation_revision.value_or(29.)>=52.
++        && coordinates(r,x,y).is_some_and(|at|crate::obsidian::wall_at(
++            crate::dreamwalking::floor_for(r,&r.player).unwrap(),at))
++        && crate::vision::visible(r,x as usize,y as usize)
++}
+ /// Uses the existing spatial ray plan and one traversal per linked group. A
+ /// 2V-step endpoint extends the selected slope to the floor boundary without a
+ /// gameplay range cap. The shared traversal bounds cycles; only committed forks
+ /// consume serialized RNG. O(ray-plan + V*A*P + A²), O(V+A) extra memory,
+ /// plus existing plane/owner queries. Alias lookup scans bounded link groups.
+-fn trace(r: &Run, kind: Effect, x: f64, y: f64) -> Ray {
++pub(crate) fn trace(r: &Run, kind: Effect, x: f64, y: f64) -> Ray {
+     let f = crate::dreamwalking::floor_for(r, &r.player).unwrap();
+     let from = Point { x:r.player.x as i32, y:r.player.y as i32 };
+     let aim = Point { x:x as i32, y:y as i32 };
+@@ -177,15 +187,14 @@ fn trace(r: &Run, kind: Effect, x: f64, y: f64) -> Ray {
+     }
+     let dx = plan.aim.x - plan.origin.x;
+     let dy = plan.aim.y - plan.origin.y;
+-    let scale = if matches!(kind,Effect::Iceblast|Effect::Blinking) {1}
++    let bank=crate::portals::cell(f,x,y).is_some_and(|at|crate::obsidian::wall_at(f,at));
++    let scale = if kind==Effect::Blinking {if bank {2}else{1}} else if kind==Effect::Iceblast&&!bank {1}
+         else {(f.tiles.len().saturating_mul(2).max(1)) as i32};
+     let endpoint = Point { x:origin.x + dx*scale, y:origin.y + dy*scale };
+     let blocked = std::cell::Cell::new(None);
+-    let range_origin = std::cell::Cell::new(origin);
+-    let traveled = std::cell::Cell::new(0.0);
+     let prior = std::cell::Cell::new(origin);
+     let range_stop = std::cell::Cell::new(false);
+-    let ray = crate::portals::directed_ray_trace(f, origin, endpoint, |p| {
++    let ray = crate::portals::directed_amulet_ray(f, origin, endpoint, |p| {
+         if !pass(p) {
+             // Alternative portal exits are checked before the launch lottery.
+             // They are not impact cells unless the ray physically entered them.
+@@ -197,16 +206,14 @@ fn trace(r: &Run, kind: Effect, x: f64, y: f64) -> Ray {
+             return false;
+         }
+         true
+-    }, |options| {
++    }, |at|crate::obsidian::wall_at(f,at), |options| {
+         let selected = if options.len()==1 { options[0] } else {
+             options[(crate::rng::next_u32(&mut state) as f64/4294967296.*options.len() as f64).floor() as usize]
+         };
+-        traveled.set(traveled.get()+crate::vision::distance(range_origin.get(),prior.get()));
+-        range_origin.set(crate::portals::point(f,selected));
+         Some(selected)
+-    }, |p| {
++    }, |p,distance| {
+         prior.set(p);
+-        if kind == Effect::Acid && traveled.get()+crate::vision::distance(range_origin.get(),p) > 8. {
++        if kind == Effect::Acid && distance > 8. {
+             range_stop.set(true); return true;
+         }
+         kind != Effect::Lightning && crate::portals::occupied_at(r,&r.player,p.x as f64,p.y as f64,Some(r.player.id)).is_some()
+@@ -223,7 +230,7 @@ fn trace(r: &Run, kind: Effect, x: f64, y: f64) -> Ray {
+         }
+         if kind != Effect::Lightning && !targets.is_empty() { targets.truncate(1); break; }
+     }
+-    Ray { points, impact: blocked.get(), targets, rng: state }
++    Ray { points, impact: blocked.get(), targets, rng: state, fizzled:ray.fizzled, reflected:ray.reflected }
+ }
+ /// Blink keeps the physical ray, then backs up from its first occupant or an
+ /// inaccessible landing. O(V*(A*P+M+G)), no RNG beyond the committed ray's forks.
+@@ -342,6 +349,11 @@ pub fn command(r: &mut Run, c: &Command) -> Result<Option<bool>,EngineError> {
+         Effect::Blinking => {
+             let (x,y)=if r.simulation_revision.value_or(29.)>=52. {
+                 let ray=trace(r,kind,x,y);r.rng=ray.rng as f64;
++                if ray.fizzled {
++                    crate::animation_amulets::route(r,&source,kind,&ray.points,None);
++                    engine::log(r,"The cast fizzles.","player");
++                    return Ok(Some(plan.consumes_action()));
++                }
+                 let landing=blink_landing_with_range(r,&ray,profile.range.unwrap());
+                 let end=ray.points.iter().rposition(|p|*p==landing).map_or(0,|i|i+1);
+                 crate::animation_amulets::route(r,&source,kind,&ray.points[..end],None);
+@@ -361,6 +373,11 @@ pub fn command(r: &mut Run, c: &Command) -> Result<Option<bool>,EngineError> {
+         Effect::Iceblast => {
+             let (x,y)=if r.simulation_revision.value_or(29.)>=52. {
+                 let ray=trace(r,kind,x,y);r.rng=ray.rng as f64;
++                if ray.fizzled {
++                    crate::animation_amulets::route(r,&source,kind,&ray.points,None);
++                    engine::log(r,"The cast fizzles.","player");
++                    return Ok(Some(plan.consumes_action()));
++                }
+                 let center=ray.points.last().copied().unwrap_or(Point{x:source.x as i32,y:source.y as i32});
+                 crate::animation_amulets::route(r,&source,kind,&ray.points,None);
+                 (center.x as f64,center.y as f64)
+@@ -370,6 +387,7 @@ pub fn command(r: &mut Run, c: &Command) -> Result<Option<bool>,EngineError> {
+         Effect::Firebolt if crate::firebolt_travel::current(r) => {
+             let flight=crate::firebolt_travel::launch(r,&source,x,y)?;
+             crate::animation_amulets::route(r,&source,kind,&flight.points,flight.impact);
++            if flight.fizzled {engine::log(r,"The cast fizzles.","player");}
+             if let Some(id)=flight.target {
+                 let before=engine::actor(r,id).unwrap().clone();
+                 let packets_before=crate::events::damage_count(id);
+@@ -382,6 +400,7 @@ pub fn command(r: &mut Run, c: &Command) -> Result<Option<bool>,EngineError> {
+         _ => {
+             let ray = trace(r,kind,x,y); r.rng=ray.rng as f64;
+             crate::animation_amulets::route(r,&source,kind,&ray.points,ray.impact);
++            if ray.fizzled {engine::log(r,"The cast fizzles.","player");}
+             for &id in &ray.targets {
+                 if engine::actor(r,id).is_none_or(|a|a.dead.value_or(false)||a.hp<=0.) {continue;}
+                 let before=engine::actor(r,id).unwrap().clone();
+@@ -432,7 +451,7 @@ fn target_blocker_ui_base(r:&Run,item:&Item,x:f64,y:f64)->Option<&'static str> {
+     if !cell.current && !cell.remembered {return Some("Choose a known target tile.")}
+     if matches!(kind,Effect::Iceblast|Effect::Blinking) {
+         if !cell.current {return Some("Choose a currently visible target tile.")}
+-        if matches!(cell.tile.as_deref(),Some("wall"|"tree")) || cell.door_open==Some(false) {
++        if (matches!(cell.tile.as_deref(),Some("wall"|"tree")) || cell.door_open==Some(false)) && !bank_target(r,x,y) {
+             return Some("Choose an open target tile.")
+         }
+     }
+@@ -478,7 +497,7 @@ pub fn aim_preview(r:&Run,item:&Item,x:f64,y:f64)->AimPreview {
+         out.area=crate::revision50_control_amulets::preview(r,item,x,y);
+         let control=crate::revision50_control_amulets::effect(item);
+         use crate::revision50_control_amulets::ControlEffect;
+-        if crate::amulet_rules::unlimited_control(r) && out.area.is_empty()
++        if crate::amulet_rules::unlimited_control(r) && out.area.is_empty() && !bank_target(r,x,y)
+             && matches!(control, Some(ControlEffect::Teleportation | ControlEffect::Roots)) {
+             return out;
+         }
+@@ -576,7 +595,8 @@ pub fn aim_preview(r:&Run,item:&Item,x:f64,y:f64)->AimPreview {
+     if plan.origin_fork.len()>1 {
+         out.possible_exits=plan.origin_fork.into_iter().filter(|&at|known(at)).map(|at|(at%w,at/w)).collect();return out;
+     }
+-    let scale=if matches!(kind,Effect::Blinking|Effect::Iceblast){1}else{(floor.tiles.len()*2) as i32};
++    let bank=known(at)&&crate::obsidian::wall_at(&floor,at);
++    let scale=if kind==Effect::Blinking {if bank {2}else{1}} else if kind==Effect::Iceblast&&!bank {1}else{(floor.tiles.len()*2) as i32};
+     let aim=Point{x:plan.origin.x+(plan.aim.x-plan.origin.x)*scale,y:plan.origin.y+(plan.aim.y-plan.origin.y)*scale};
+     let visible:Vec<_>=r.actors_at(r.depth).iter().filter(|a|!a.dead.value_or(false)&&a.hp>0.
+         &&crate::dreamwalking::same_plane(r,&r.player,a)&&crate::vision::visible_actor(r,a)
+@@ -586,7 +606,8 @@ pub fn aim_preview(r:&Run,item:&Item,x:f64,y:f64)->AimPreview {
+     let impact=std::cell::Cell::new(None);
+     let unknown_stop=std::cell::Cell::new(false);
+     let forks=std::cell::RefCell::new(vec![]);
+-    let ray=crate::portals::directed_ray_trace(&floor,plan.origin,aim,|p| {
++    let range_stop=std::cell::Cell::new(false);
++    let ray=crate::portals::directed_amulet_ray(&floor,plan.origin,aim,|p| {
+         let alternative=crate::portals::cell(&floor,prior.get().x as f64,prior.get().y as f64)
+             .zip(crate::portals::cell(&floor,p.x as f64,p.y as f64))
+             .is_some_and(|(a,b)|a!=b&&crate::portals::exits(&floor,a).contains(&b));
+@@ -599,19 +620,18 @@ pub fn aim_preview(r:&Run,item:&Item,x:f64,y:f64)->AimPreview {
+             impact.set(Some((p.x as usize,p.y as usize)));
+         }
+         open
+-    },|options| {
++    },|at|known(at)&&crate::obsidian::wall_at(&floor,at),|options| {
+         if options.len()==1 {Some(options[0])}else{*forks.borrow_mut()=options.to_vec();None}
+-    },|p|{prior.set(p);kind!=Effect::Lightning&&occupied(p)});
+-    let mut distance=0.;let mut segment=plan.origin;let mut prior=plan.origin;let mut range_stop=false;
+-    for (i,p) in ray.points.iter().enumerate() {
+-        if i==0 {if *p!=from {out.delivery.push((p.x as usize,p.y as usize));}continue}
+-        let transfer=crate::portals::cell(&floor,prior.x as f64,prior.y as f64).zip(crate::portals::cell(&floor,p.x as f64,p.y as f64))
+-            .is_some_and(|(a,b)|a!=b&&crate::portals::exits(&floor,a).contains(&b));
+-        if transfer {distance+=crate::vision::distance(segment,prior);segment=*p;}
+-        if kind==Effect::Acid&&distance+crate::vision::distance(segment,*p)>8. {range_stop=true;break}
+-        out.delivery.push((p.x as usize,p.y as usize));prior=*p;
++    },|p,distance|{
++        prior.set(p);
++        if kind==Effect::Acid&&distance>8. {range_stop.set(true);return true;}
++        kind!=Effect::Lightning&&occupied(p)
++    });
++    let visible_len=ray.points.len().saturating_sub(usize::from(range_stop.get()));
++    for (i,p) in ray.points.iter().take(visible_len).enumerate() {
++        if i!=0||*p!=from {out.delivery.push((p.x as usize,p.y as usize));}
+     }
+-    if !range_stop {
++    if !range_stop.get() && !ray.fizzled {
+         out.impact=impact.get().or_else(||ray.points.last().filter(|p|occupied(**p)).map(|p|(p.x as usize,p.y as usize)));
+         out.possible_exits=forks.into_inner().into_iter().filter(|&at|known(at)).map(|at|(at%w,at/w)).collect();
+     }
+@@ -619,7 +639,7 @@ pub fn aim_preview(r:&Run,item:&Item,x:f64,y:f64)->AimPreview {
+     if r.simulation_revision.value_or(29.)>=52. && matches!(kind,Effect::Iceblast|Effect::Blinking) {
+         // An unknown prefix/fork is not a promised detonation or landing. Never
+         // draw an AoE around the end of incomplete knowledge.
+-        let resolved=out.possible_exits.is_empty()&&!unknown_stop.get();
++        let resolved=out.possible_exits.is_empty()&&!unknown_stop.get()&&!ray.fizzled;
+         out.impact=None;
+         if resolved {
+             let endpoint=if kind==Effect::Blinking {
+@@ -1106,3 +1126,69 @@ pub fn admission_message(error:crate::revision50_amulets::AdmissionError)->Strin
+  use super::*;use crate::revision50_amulets::AdmissionError;
+  #[test]fn only_insufficient_energy_uses_short_message(){assert_eq!(admission_message(AdmissionError::InsufficientPlayerEnergy),"Insufficient Energy");assert_eq!(admission_message(AdmissionError::InvalidState),"This amulet cannot activate: InvalidState.");}
+ }
++
++#[cfg(test)]
++mod obsidian_bank_tests {
++    use super::*;
++
++    fn chamber() -> Run {
++        let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
++        r.simulation_revision=52.0.into();
++        r.player.x=10.;r.player.y=10.;
++        r.player.stats.perception=300.;
++        r.player.conditions.insert("allSeeingReveal".into(),1.);
++        r.player.conditions.insert("allSeeingDepth".into(),r.depth);
++        r.actors=Default::default();
++        r.ground.clear();
++        let f=r.floor_mut().unwrap();
++        f.tiles.fill("floor".into());f.lights.fill(100.);f.seen.fill(true);
++        f.doors=crate::Field::Missing;f.portals=crate::Field::Missing;
++        f.non_euclidean=crate::Field::Missing;f.speed_up=crate::Field::Missing;
++        let n=f.tiles.len();
++        f.rooms_first_materials=vec![None;n].into();
++        r
++    }
++
++    fn wall(r:&mut Run,x:usize,y:usize) {
++        let f=r.floor_mut().unwrap();let i=y*f.width()+x;
++        f.tiles[i]="wall".into();
++        f.rooms_first_materials.as_mut().unwrap()[i]=Some(crate::obsidian::MATERIAL.into());
++    }
++
++    #[test]
++    fn obsidian_bank_preview_and_launched_firebolt_hit_the_same_creature() {
++        let mut r=chamber();
++        wall(&mut r,13,10);
++        let w=r.floor().unwrap().width();
++        r.floor_mut().unwrap().tiles[14*w+12]="wall".into();
++        let a=Actor{id:1000.,x:12.,y:12.,hp:300.,max_hp:300.,state:"hunting".into(),..Default::default()};
++        let depth=r.depth;
++        r.actors_at_mut(depth).push(a);
++        let item=make_amulet_for_revision(Effect::Firebolt,900.,52.).unwrap();
++        let preview=aim_preview(&r,&item,13.,10.);
++        let source=r.player.clone();
++        let landed=crate::firebolt_travel::launch(&mut r,&source,13.,10.).unwrap();
++        let path:Vec<_>=landed.points.iter().skip(1).map(|p|(p.x as usize,p.y as usize)).collect();
++        assert_eq!(preview.delivery,vec![(11,10),(12,10),(12,11),(12,12)]);
++        assert_eq!(preview.delivery,path);
++        assert_eq!(preview.impact,Some((12,12)));
++        assert_eq!(landed.target,Some(1000.));
++        assert_eq!(crate::projectiles::trace(&r,13.,10.).actor_id,None,"ordinary projectiles do not bounce");
++    }
++
++    #[test]
++    fn obsidian_bank_fizzles_after_a_closed_loop_without_terminal_impact() {
++        let mut r=chamber();
++        for (x,y) in [(13,10),(12,13),(9,12),(10,9)] {wall(&mut r,x,y);}
++        let ray=trace(&r,Effect::Lightning,13.,10.);
++        assert!(ray.fizzled);
++        assert!(ray.reflected);
++        assert_eq!(ray.points.len(),11);
++        assert_eq!(ray.impact,None);
++        let item=make_amulet_for_revision(Effect::Lightning,900.,52.).unwrap();
++        let preview=aim_preview(&r,&item,13.,10.);
++        assert_eq!(preview.impact,None);
++        let path:Vec<_>=ray.points.iter().skip(1).map(|p|(p.x as usize,p.y as usize)).collect();
++        assert_eq!(preview.delivery,path);
++    }
++}
+diff --git a/crates/corpse-core/src/revision50_control_amulets.rs b/crates/corpse-core/src/revision50_control_amulets.rs
+index fb8832b..3031724 100644
+--- a/crates/corpse-core/src/revision50_control_amulets.rs
++++ b/crates/corpse-core/src/revision50_control_amulets.rs
+@@ -322,6 +322,8 @@ pub fn target_valid_with_profile(r:&Run,kind:ControlEffect,x:f64,y:f64,p:Profile
+     if crate::dreamwalking::dream_actor(r,&r.player)!=crate::dreamwalking::context_dream(r) {
+         return target_valid_with_profile(&crate::dreamwalking::observation_run(r),kind,x,y,p)
+     }
++    if kind!=ControlEffect::Floods && crate::revision50_amulet_effects::bank_target(r,x,y)
++        && (r.player.x-x).hypot(r.player.y-y)<=p.range.unwrap_or(f64::INFINITY) {return true;}
+     if matches!(kind,ControlEffect::Beckoning|ControlEffect::Discord|ControlEffect::Roots)
+         && visible_target(r,x,y,p.range.unwrap_or(f64::INFINITY))
+             .is_some_and(|a|crate::revision50::duel_blocks(r,&r.player,a)) {return false}
+@@ -349,7 +351,8 @@ pub fn execute_with_profile(r:&mut Run,kind:ControlEffect,x:f64,y:f64,p:Profile)
+         // Beckoning retains the same collision checks. Its round-trip
+         // cue is emitted only when a creature was actually pulled.
+         let key=match kind {ControlEffect::Beckoning=>None,ControlEffect::Discord=>Some("A08"),ControlEffect::Roots=>Some("A10"),_=>Some("A09")};
+-        let hit=crate::animation_amulets::control_cast(r,key,x,y);
++        let (hit,fizzled)=crate::animation_amulets::control_cast(r,key,x,y);
++        if fizzled{return Ok(());}
+         x=hit.x;y=hit.y;intercepted=hit.actor_id;
+         if kind==ControlEffect::Obstruction {
+             // Terrain cannot be erected on the intercepting creature.
+@@ -498,6 +501,8 @@ pub fn target_blocker_ui(r:&Run,item:&Item,x:f64,y:f64)->Option<&'static str> {
+     if tiers::retired(r,item) {return Some(tiers::RETIRED_MESSAGE);}
+     let kind=effect(item)?;
+     let p=tiers::profile(r,item)?;
++    if kind!=ControlEffect::Floods && crate::revision50_amulet_effects::bank_target(r,x,y)
++        && (r.player.x-x).hypot(r.player.y-y)<=p.range.unwrap_or(f64::INFINITY) {return None;}
+     if matches!(kind,ControlEffect::Teleportation|ControlEffect::Floods) {return crate::revision50_wave_teleport::target_blocker_ui_with_range(r,kind==ControlEffect::Teleportation,x,y,p.range.unwrap_or(f64::INFINITY))}
+     if kind!=ControlEffect::Obstruction {
+         let range=p.range.unwrap_or(f64::INFINITY);
+diff --git a/crates/corpse-core/src/revision50_wave_teleport.rs b/crates/corpse-core/src/revision50_wave_teleport.rs
+index 5ec9772..04f924d 100644
+--- a/crates/corpse-core/src/revision50_wave_teleport.rs
++++ b/crates/corpse-core/src/revision50_wave_teleport.rs
+@@ -191,10 +191,13 @@ fn flood_with_damage(r:&mut Run,x:f64,y:f64,policy:WaterStop,damage:f64)->Result
+ }
+ pub fn execute(r:&mut Run,teleportation:bool,x:f64,y:f64)->Result<(),EngineError> {execute_with_profile(r,teleportation,x,y,default_range(r,teleportation),20.)}
+ pub fn execute_with_profile(r:&mut Run,teleportation:bool,x:f64,y:f64,range:f64,damage:f64)->Result<(),EngineError> {
+-    if !target_valid_with_range(r,teleportation,x,y,range){return Err(EngineError("Invalid amulet target.".into()))}
++    let bank=teleportation && crate::revision50_amulet_effects::bank_target(r,x,y)
++        && (r.player.x-x).hypot(r.player.y-y)<=range;
++    if !bank&&!target_valid_with_range(r,teleportation,x,y,range){return Err(EngineError("Invalid amulet target.".into()))}
+     if teleportation {
+         let id=if r.simulation_revision.value_or(29.)>=52. {
+-            let hit=crate::animation_amulets::control_cast(r,Some("A11"),x,y);
++            let (hit,fizzled)=crate::animation_amulets::control_cast(r,Some("A11"),x,y);
++            if fizzled{return Ok(());}
+             let Some(a)=hit.actor_id.and_then(|id|engine::actor(r,id)) else{return Ok(())};
+             if crate::half_here::owner_id(r,a)==r.player.id || a.hp<=0. || a.dead.value_or(false)
+                 || crate::dreamwalking::inert(r,a) || crate::revision50_terrain::is_soldier(a)
+diff --git a/crates/corpse-core/src/rooms_first/native/features.rs b/crates/corpse-core/src/rooms_first/native/features.rs
+index d90a0eb..3d1139f 100644
+--- a/crates/corpse-core/src/rooms_first/native/features.rs
++++ b/crates/corpse-core/src/rooms_first/native/features.rs
+@@ -126,6 +126,7 @@ pub(super) struct Feature{
+     /// Wall-mounted lever and the one grate that seals the recess.
+     pub cage:Option<(Point,Point)>,
+     pub trap_lever:Option<Point>,
++    pub obsidian:Cells,
+     pub cleansing:Option<(crate::cleansing_rooms::Kind,Point,Option<Point>,usize)>,
+     pub plants:Cells,
+     pub garrison:Vec<(Point,&'static str)>,
+@@ -301,7 +302,7 @@ struct Features<'a>{
+     blizzards:bool,
+     shifting_pits:bool,
+     puddles:bool,
+-    outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool,cleansing:bool,
++    outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool,cleansing:bool,obsidian:bool,
+     blizzard_shapes:std::cell::OnceCell<Vec<super::lakes::Blob>>,
+     waterfall_exits:Cells,
+     count:Vec<usize>,
+@@ -313,6 +314,7 @@ impl Features<'_>{
+     fn options(&self,i:usize,everdark:bool)->Vec<&'static str>{
+         let biome=self.biome(i);
+         let mut list=options(biome).to_vec();
++        if self.obsidian && crate::obsidian::eligible(biome) {list.push("obsidian wall");}
+         if self.cleansing {list.extend(crate::cleansing_rooms::kinds(biome).iter().map(|k|k.label()));}
+         if self.trap_doors && matches!(biome,0|12) {list.push(TRAP_DOOR);}
+         if self.caged_monsters && biome==0 && self.f.depth<=35 {list.push(CAGE);}
+@@ -410,6 +412,21 @@ impl Features<'_>{
+         let pick=|xs:&Cells,r:&mut Random|xs.iter().nth(r.below(xs.len())).copied().unwrap();
+         let gas_roll=|r:&mut Random|{ let gas=["caustic","paralysis","flammable"][r.below(3)];r.below(12);gas };
+         match kind {
++            "obsidian wall"=>{
++                let shore=self.shore.as_ref()?;
++                let masonry:Cells=free.iter().flat_map(|&p|neighbors(p)).filter(|&p|
++                    geometry::inner(p)&&rock(&p)&&!shore.protects(&p)
++                        &&!shore.tiles.contains_key(&p)).collect();
++                if masonry.is_empty(){return None;}
++                let p=pick(&masonry,rng);
++                let mut slab=Cells::from([p]);
++                for _ in 0..2 {
++                    let edges:Cells=ring(&slab).intersection(&masonry).copied().collect();
++                    if edges.is_empty(){break;}
++                    slab.insert(pick(&edges,rng));
++                }
++                Some(Feature{obsidian:slab,..new(BTreeMap::new(),p)})
++            },
+             name if crate::cleansing_rooms::Kind::from_label(name).is_some() => {
+                 let kind=crate::cleansing_rooms::Kind::from_label(name)?;
+                 let shore=self.shore.as_ref()?;
+@@ -762,6 +779,7 @@ impl Features<'_>{
+         self.fixed.extend(f.blizzard.iter().copied());
+         self.fixed.extend(f.river_caps.iter().copied());
+         self.fixed.extend(f.trap_lever);
++        self.fixed.extend(f.obsidian.iter().copied());
+         if f.kind=="shifting pit" {self.fixed.extend(std::iter::once(f.anchor).chain(neighbors(f.anchor)));}
+         if let Some((lever,grate))=f.cage {
+             // Keep later wall carving away from the seals, lever and approach.
+@@ -787,7 +805,7 @@ impl Features<'_>{
+ pub(super) fn decorate(f:Floor)->Option<Terrain>{decorate_with_everdark(f,false,false)}
+ 
+ pub(super) fn decorate_with_everdark(f:Floor,teeth_disks:bool,everdark:bool)->Option<Terrain>{
+-    decorate_inner(f,teeth_disks,everdark,None,false,false,false,false,false,false,false,false,false,false,None,false,false,false)
++    decorate_inner(f,teeth_disks,everdark,None,false,false,false,false,false,false,false,false,false,false,None,false,false,false,false)
+ }
+ pub(super) fn bare(floor:Floor)->Option<Terrain>{
+     let extra=BTreeMap::new();
+@@ -795,10 +813,10 @@ pub(super) fn bare(floor:Floor)->Option<Terrain>{
+     Some(Terrain{floor,control,extra,features:vec![],waterfalls:vec![],goal:vec![],blank:BTreeSet::new(),graph:vec![],
+         kept_free:Cells::new(),removed_doors:Cells::new(),paint:BTreeMap::new(),actors:BTreeMap::new(),milestone:None})
+ }
+-pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool,cleansing:bool)->Option<Terrain>{
+-    decorate_inner(f,teeth_disks,true,Some(shore),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides,trap_doors,cleansing)
++pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool,cleansing:bool,obsidian:bool)->Option<Terrain>{
++    decorate_inner(f,teeth_disks,true,Some(shore),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides,trap_doors,cleansing,obsidian)
+ }
+-fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool,cleansing:bool)->Option<Terrain>{
++fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool,cleansing:bool,obsidian:bool)->Option<Terrain>{
+     let mut rng=Random::from_str(&format!("{}:{}:meaningful-terrain",f.seed,f.depth));
+     let (graph,by_room,chains)=geometry(&f);
+     let goal:Vec<_>=f.biomes.iter().map(|_|1+rng.below(2)).collect();
+@@ -812,7 +830,7 @@ fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>
+     if let Some(z)=&shore {fixed.extend(z.waterline.keys().chain(z.diagonal_repairs.keys()).copied());}
+     let mut s=Features{f:&f,shore,features:vec![],blank:BTreeSet::new(),graph,by_room,chains,fixed,
+         removed_doors:Cells::new(),paint:BTreeMap::new(),extra:BTreeMap::new(),actors:BTreeMap::new(),
+-        used:BTreeSet::new(),waterfall_rooms:BTreeSet::new(),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides,trap_doors,cleansing,blizzard_shapes:Default::default(),waterfall_exits,count:vec![0;goal.len()],goal,milestone:None};
++        used:BTreeSet::new(),waterfall_rooms:BTreeSet::new(),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides,trap_doors,cleansing,obsidian,blizzard_shapes:Default::default(),waterfall_exits,count:vec![0;goal.len()],goal,milestone:None};
+     let mut order:Vec<_>=(0..f.biomes.len()).collect();
+     rng.shuffle(&mut order);
+     for _ in 0..2{
+@@ -1166,7 +1184,7 @@ fn ground_arms_generation_respects_real_post_lake_placement(){
+         for seed in 260..350{
+             let Some(f)=biomes::build(seed,26,Some(vec![b;3]))else{continue;};
+             let Some(base)=bare(f).and_then(|t|super::lakes::install_before_doors(t,true,true))else{continue;};
+-            let Some(z)=super::lakes::finish_features_with_puddles(base,true,true,true,true,true,false,false,false,false,true,false,None,false,false,false)else{continue;};
++            let Some(z)=super::lakes::finish_features_with_puddles(base,true,true,true,true,true,false,false,false,false,true,false,None,false,false,false,false)else{continue;};
+             for arms in z.terrain.features.iter().filter(|f|f.kind==GROUND_ARMS){
+                 found=true;
+                 let area=arms.tiles.len();
+@@ -1229,7 +1247,7 @@ fn tongue_slides_use_native_river_shapes_in_each_authored_biome() {
+         let target=10+n as usize%3;
+         let Some(f)=biomes::build(n as u64,depth,Some(vec![target;3]))else{continue;};
+         let Some(z)=bare(f).and_then(|m|super::lakes::install_current(m,true))
+-            .and_then(|m|super::lakes::finish_features_with_puddles(m,true,true,true,true,true,true,true,true,true,true,true,Some(10),true,false,false))else{continue;};
++            .and_then(|m|super::lakes::finish_features_with_puddles(m,true,true,true,true,true,true,true,true,true,true,true,Some(10),true,false,false,false))else{continue;};
+         for f in z.terrain.features.iter().filter(|f|f.kind==TONGUE_SLIDE){
+             let biome=z.terrain.floor.biomes[z.terrain.floor.rooms[f.rooms[0]].part];
+             assert!(matches!(biome,10..=12));
+@@ -1255,7 +1273,7 @@ fn trap_door_rooms_generate_in_dungeon_and_rlyeh() {
+         let Some(layout)=biomes::build(n,18,Some(vec![target;3])) else{continue;};
+         let Some(terrain)=bare(layout).and_then(|m|super::lakes::install_current(m,true))
+             .and_then(|m|super::lakes::finish_features_with_puddles(m,true,true,true,true,true,
+-                true,true,true,true,true,true,Some(10),true,true,false)) else{continue;};
++                true,true,true,true,true,true,Some(10),true,true,false,false)) else{continue;};
+         for feature in terrain.terrain.features.iter().filter(|f|f.kind==TRAP_DOOR) {
+             let room=&terrain.terrain.floor.rooms[feature.rooms[0]];
+             assert_eq!(terrain.terrain.floor.biomes[room.part],target);
+@@ -1285,7 +1303,7 @@ fn cleansing_room_candidates_match_authored_biomes() {
+             let Some(layout)=biomes::build(seed,25,Some(vec![biome;3])) else{continue;};
+             let Some(z)=bare(layout).and_then(|m|super::lakes::install_current(m,true))
+                 .and_then(|m|super::lakes::finish_features_with_puddles(m,true,true,true,true,true,
+-                    true,true,true,true,true,true,Some(10),true,true,true))else{continue;};
++                    true,true,true,true,true,true,Some(10),true,true,true,false))else{continue;};
+             for f in &z.terrain.features {
+                 if let Some((kind,source,ignition,area))=f.cleansing {
+                     assert!(kinds(biome).contains(&kind));
+@@ -1303,3 +1321,29 @@ fn cleansing_room_candidates_match_authored_biomes() {
+         assert_eq!(observed.len(),kinds(biome).len(),"Missing kind for biome {biome}: {observed:?}");
+     }
+ }
++
++#[test]
++fn obsidian_wall_generates_only_in_authored_biomes_as_solid_rock() {
++    for biome in 0..14 {
++        assert_eq!(crate::obsidian::eligible(biome),matches!(biome,10|12|13));
++    }
++    for biome in [10,12,13] {
++        let mut found=false;
++        for seed in 0..36 {
++            let Some(layout)=biomes::build(seed,28,Some(vec![biome;3])) else{continue;};
++            let Some(z)=bare(layout).and_then(|m|super::lakes::install_current(m,true))
++                .and_then(|m|super::lakes::finish_features_with_puddles(m,true,true,true,true,true,
++                    true,true,true,true,true,true,Some(10),true,true,true,true))else{continue;};
++            for f in z.terrain.features.iter().filter(|f|f.kind=="obsidian wall") {
++                let room=&z.terrain.floor.rooms[f.rooms[0]];
++                assert_eq!(z.terrain.floor.biomes[room.part],biome);
++                assert!((1..=3).contains(&f.obsidian.len()));
++                assert!(f.obsidian.iter().all(|p|!z.tiles.contains_key(p)
++                    &&neighbors(*p).into_iter().any(|q|room.tiles.contains(&q))));
++                found=true;
++            }
++            if found{break;}
++        }
++        assert!(found,"No obsidian found for biome {biome}");
++    }
++}
+diff --git a/crates/corpse-core/src/rooms_first/native/lakes.rs b/crates/corpse-core/src/rooms_first/native/lakes.rs
+index 0bdd2d8..4b90c7d 100644
+--- a/crates/corpse-core/src/rooms_first/native/lakes.rs
++++ b/crates/corpse-core/src/rooms_first/native/lakes.rs
+@@ -430,16 +430,16 @@ pub(super) fn finish_features_with_blizzard(z:Lakes,teeth_disks:bool,waterfall_s
+     finish_features_with_shifting(z,teeth_disks,waterfall_slots,plant_groves,blizzards,false)
+ }
+ pub(super) fn finish_features_with_shifting(z:Lakes,teeth_disks:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool)->Option<Lakes>{
+-    finish_features_with_puddles(z,teeth_disks,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false,None,false,false,false)
++    finish_features_with_puddles(z,teeth_disks,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false,None,false,false,false,false)
+ }
+-pub(super) fn finish_features_with_puddles(mut z:Lakes,teeth_disks:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool,cleansing:bool)->Option<Lakes>{
++pub(super) fn finish_features_with_puddles(mut z:Lakes,teeth_disks:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool,cleansing:bool,obsidian:bool)->Option<Lakes>{
+     let walk=|tiles:&BTreeMap<Point,&'static str>,dry:bool|{
+         std::array::from_fn::<bool,N,_>(|i|tiles.get(&point(i)).is_some_and(|&t|
+             !blocked(t)&&(!dry||t!="deep water")))
+     };
+     let before= [false,true].map(|dry|reach_pairs(&components(&walk(&z.tiles,dry),&z.terrain)));
+     let m=super::features::decorate_on_lakes(z.terrain.floor,teeth_disks,
+-        super::features::Shore{tiles:&z.tiles,waterline:&z.overlay,diagonal_repairs:&z.opened_diagonals,trees:&z.trees},waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides,trap_doors,cleansing)?;
++        super::features::Shore{tiles:&z.tiles,waterline:&z.overlay,diagonal_repairs:&z.opened_diagonals,trees:&z.trees},waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides,trap_doors,cleansing,obsidian)?;
+     if m.paint.keys().chain(m.actors.keys()).any(|p|z.overlay.contains_key(p)||z.opened_diagonals.contains_key(p)){return None;}
+     z.terrain=m;
+     z.tiles.extend(z.terrain.paint.iter().map(|(&p,&t)|(p,t)));
+@@ -448,7 +448,7 @@ pub(super) fn finish_features_with_puddles(mut z:Lakes,teeth_disks:bool,waterfal
+         !matches!(z.tiles[&point(i)],"wall"|"tree"|"grate"|"wall vent"));
+     let protected=z.terrain.paint.keys().chain(z.terrain.actors.keys())
+         .chain(z.overlay.keys()).chain(z.opened_diagonals.keys())
+-        .chain(z.terrain.features.iter().flat_map(|f|f.river_caps.iter().chain(f.trap_lever.iter())))
++        .chain(z.terrain.features.iter().flat_map(|f|f.river_caps.iter().chain(f.trap_lever.iter()).chain(f.obsidian.iter())))
+         .chain(z.terrain.waterfalls.iter().flat_map(|(_,trace)|trace)).copied().collect();
+     let frames=z.doors.iter().filter(|_|!shifting_pits).flat_map(|p|z.terrain.floor.routes.doors[p]).collect();
+     let diagonals=open_diagonals(opened,&mut z.tiles,|p|corner_ground(&z.terrain,p),&protected,&frames)?;
+diff --git a/crates/corpse-core/src/rooms_first/native/mod.rs b/crates/corpse-core/src/rooms_first/native/mod.rs
+index a2af452..309e179 100644
+--- a/crates/corpse-core/src/rooms_first/native/mod.rs
++++ b/crates/corpse-core/src/rooms_first/native/mod.rs
+@@ -44,16 +44,16 @@ pub(super) fn generate_with_population_check_and_blizzard(seed:&str,depth:u32,hi
+ }
+ pub(super) fn generate_with_population_check_and_shifting(seed:&str,depth:u32,history:Option<&History>,extras:&[Value],
+     teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,accept:impl FnMut(&Value)->Result<bool,String>)->Result<Value,String>{
+-    generate_with_population_check_and_puddles(seed,depth,history,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false,false,false,false,false,false,accept)
++    generate_with_population_check_and_puddles(seed,depth,history,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false,false,false,false,false,false,false,accept)
+ }
+ pub(super) fn generate_with_population_check_and_puddles(seed:&str,depth:u32,history:Option<&History>,extras:&[Value],
+-    teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_outposts:bool,loot_pacing:bool,tongue_slides:bool,trap_doors:bool,cleansing:bool,mut accept:impl FnMut(&Value)->Result<bool,String>)->Result<Value,String>{
++    teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_outposts:bool,loot_pacing:bool,tongue_slides:bool,trap_doors:bool,cleansing:bool,obsidian:bool,mut accept:impl FnMut(&Value)->Result<bool,String>)->Result<Value,String>{
+     let anchor=history.and_then(|h|h.next_up_anchor).map(|[x,y]|(x as i16,y as i16));
+     let first=history.and_then(|h|h.sphinx_first_depth);
+     let mut failures=Vec::new();
+     for attempt in 0..16 {
+         let terrain_seed=if attempt==0{seed.into()}else{format!("{seed}:horde-layout-retry:{attempt}")};
+-        let Some(pre)=wire::prepare_with_puddles(seed,&terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_outposts.then_some(if loot_pacing { 10 } else { 20 }),loot_pacing,tongue_slides,trap_doors,cleansing)else{
++        let Some(pre)=wire::prepare_with_puddles(seed,&terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_outposts.then_some(if loot_pacing { 10 } else { 20 }),loot_pacing,tongue_slides,trap_doors,cleansing,obsidian)else{
+             failures.push("no compatible layout, objective or loot placement".to_owned());
+             continue;
+         };
+@@ -183,7 +183,7 @@ fn corn_outpost_uses_highest_eligible_even_corn_and_next_odd_corn(){
+     let [even,odd]=hordes::corn_guard_pair(depth).unwrap();
+     for i in 0..48{
+         let seed=format!("corn-outpost-{i}");
+-        let Ok(p)=generate_with_population_check_and_puddles(&seed,depth,None,&[],true,true,true,true,true,true,true,true,true,false,false,false,false,false,false,false,false,|_|Ok(true))else{continue};
++        let Ok(p)=generate_with_population_check_and_puddles(&seed,depth,None,&[],true,true,true,true,true,true,true,true,true,false,false,false,false,false,false,false,false,false,|_|Ok(true))else{continue};
+         let sites=p["loot"].as_array().unwrap().iter().filter(|x|x["id"]==crate::outpost::ELIXIR).collect::<Vec<_>>();
+         if sites.is_empty(){continue;}
+         for site in sites {
+@@ -208,7 +208,7 @@ pub(super) fn is_cage_candidate(depth:u32,kind:&str)->bool {
+ #[test]
+ fn magick_pacing_and_floor_ten_coven_reach_native_payload() {
+     let generate_at = |seed: &str, depth| generate_with_population_check_and_puddles(
+-        seed,depth,None,&[],true,true,true,true,true,true,true,true,true,true,true,true,true,true,false,false,false,|_|Ok(true));
++        seed,depth,None,&[],true,true,true,true,true,true,true,true,true,true,true,true,true,true,false,false,false,false,|_|Ok(true));
+     let seed = "magick-native-trio";
+     let count_at = |depth| {
+         let payload = generate_at(seed, depth).unwrap();
+diff --git a/crates/corpse-core/src/rooms_first/native/stairs.rs b/crates/corpse-core/src/rooms_first/native/stairs.rs
+index 032f82c..bcf440b 100644
+--- a/crates/corpse-core/src/rooms_first/native/stairs.rs
++++ b/crates/corpse-core/src/rooms_first/native/stairs.rs
+@@ -148,6 +148,7 @@ fn lighting(z:Lakes)->Lighting{
+     let mut fixtures=vec![];
+     let mut occupied:Cells=z.terrain.waterfalls.iter().filter_map(|(_,trace)|trace.first().copied()).collect();
+     occupied.extend(z.terrain.features.iter().filter_map(|f|f.trap_lever));
++    occupied.extend(z.terrain.features.iter().flat_map(|f|f.obsidian.iter().copied()));
+     for subject in rolled{
+         let options=walls(&z,&subject,&occupied);
+         let Some(low)=options.keys().map(|&p|light[pos(p)]).min_by(f64::total_cmp)else{continue;};
+@@ -272,8 +273,9 @@ fn place_stairs(lighting:Lighting,anchor:Option<Point>,reserved:&Cells,door_cand
+     let river_caps:Cells=z.terrain.features.iter().flat_map(|f|f.river_caps.iter().copied()).collect();
+     let trap_sites:Cells=z.terrain.features.iter().filter(|f|f.trap_lever.is_some())
+         .flat_map(|f|f.tiles.keys().copied().chain(f.trap_lever)).collect();
++    let obsidian:Cells=z.terrain.features.iter().flat_map(|f|f.obsidian.iter().copied()).collect();
+     let options:Vec<_>=candidates(z).into_iter().filter(|n|n.sides.iter().copied()
+-        .chain([n.middle,n.approach]).all(|p|!reserved.contains(&p)&&!waterfall.contains(&p)&&!trap_sites.contains(&p)&&!(p==n.middle&&river_caps.contains(&p)))).collect();
++        .chain([n.middle,n.approach]).all(|p|!reserved.contains(&p)&&!waterfall.contains(&p)&&!trap_sites.contains(&p)&&!obsidian.contains(&p)&&!(p==n.middle&&river_caps.contains(&p)))).collect();
+     let up=options.iter().min_by_key(|s|(l1(anchor,s.middle),s.middle.1,s.middle.0,s.approach))?.clone();
+     let mut stairs_reserved:Cells=up.sides.into_iter().chain([up.middle]).collect();
+     let down=if f.depth<40 {
+@@ -330,10 +332,10 @@ pub(super) fn generate_with_shifting(
+     seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,
+     admit:impl FnMut(&mut Stairs)->bool,
+ )->Option<(Stairs,usize)>{
+-    generate_with_puddles(seed,depth,anchor,reserved,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false,None,false,false,false,admit)
++    generate_with_puddles(seed,depth,anchor,reserved,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false,None,false,false,false,false,admit)
+ }
+ pub(super) fn generate_with_puddles(
+-    seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool,cleansing:bool,
++    seed:&str,depth:u32,anchor:Option<Point>,reserved:&Cells,teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool,cleansing:bool,obsidian:bool,
+     mut admit:impl FnMut(&mut Stairs)->bool,
+ )->Option<(Stairs,usize)>{
+     let mut roll=Random::from_str(&format!("{seed}:{depth}:stair-layout"));
+@@ -343,7 +345,7 @@ pub(super) fn generate_with_puddles(
+             // All new native starts use the new terrain pipeline; historical
+             // seeds keep their exact room-feature-before-lake layout.
+             features::bare(f).and_then(|t|lakes::install_before_doors(t,true,shifting_pits))
+-                .and_then(|z|lakes::finish_features_with_puddles(z,teeth_disks,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides,trap_doors,cleansing))
++                .and_then(|z|lakes::finish_features_with_puddles(z,teeth_disks,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides,trap_doors,cleansing,obsidian))
+         } else {
+             features::decorate_with_everdark(f,teeth_disks,false).and_then(|t|lakes::install_current(t,false))
+         });
+@@ -464,7 +466,7 @@ fn puddles_in_the_native_entry_use_shallows_and_scripted_eels() {
+     for (depth,limit) in [(3,18),(9,14),(12,14),(16,14)] {
+         for i in 0..limit {
+             let seed=format!("puddle-entry-{depth}-{i}");
+-            let Some((s,_))=generate_with_puddles(&seed,depth,None,&Cells::new(),true,true,true,true,true,true,true,false,false,false,false,false,None,false,false,false,|_|true) else {continue};
++            let Some((s,_))=generate_with_puddles(&seed,depth,None,&Cells::new(),true,true,true,true,true,true,true,false,false,false,false,false,None,false,false,false,false,|_|true) else {continue};
+             let terrain=s.terrain();
+             for f in terrain.features.iter().filter(|f|f.kind=="puddle") {
+                 let biome=terrain.floor.biomes[terrain.floor.rooms[f.rooms[0]].part];
+diff --git a/crates/corpse-core/src/rooms_first/native/wire.rs b/crates/corpse-core/src/rooms_first/native/wire.rs
+index 6fc7b2d..6609feb 100644
+--- a/crates/corpse-core/src/rooms_first/native/wire.rs
++++ b/crates/corpse-core/src/rooms_first/native/wire.rs
+@@ -174,11 +174,11 @@ pub(super) fn prepare_with_terrain_options(seed:&str,terrain_seed:&str,depth:u32
+     prepare_with_shifting(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,false)
+ }
+ pub(super) fn prepare_with_shifting(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool)->Option<Prepared>{
+-    prepare_with_puddles(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false,None,false,false,false,false)
++    prepare_with_puddles(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false,None,false,false,false,false,false)
+ }
+-pub(super) fn prepare_with_puddles(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,loot_pacing:bool,tongue_slides:bool,trap_doors:bool,cleansing:bool)->Option<Prepared>{
++pub(super) fn prepare_with_puddles(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,loot_pacing:bool,tongue_slides:bool,trap_doors:bool,cleansing:bool,obsidian:bool)->Option<Prepared>{
+     let mut primary=None;
+-    let (stairs,_inner_attempt)=stairs::generate_with_puddles(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides,trap_doors,cleansing,|s|match objectives::primary(s){
++    let (stairs,_inner_attempt)=stairs::generate_with_puddles(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides,trap_doors,cleansing,obsidian,|s|match objectives::primary(s){
+         Ok(obj)=>{primary=obj;true}
+         Err(())=>false,
+     })?;
+@@ -238,6 +238,7 @@ pub(super) fn express(pre:&Prepared,outer_attempt:usize,extras:&[Value],mut mobs
+     let stairs=&pre.stairs;
+     let m=stairs.terrain();
+     let f=&m.floor;
++    let obsidian:Cells=m.features.iter().flat_map(|f|f.obsidian.iter().copied()).collect();
+     let mut slide_facings=BTreeMap::new();
+     for feature in m.features.iter().filter(|f|f.kind==super::features::TONGUE_SLIDE) {
+         for (&p,&d) in &feature.flow {
+@@ -261,7 +262,8 @@ pub(super) fn express(pre:&Prepared,outer_attempt:usize,extras:&[Value],mut mobs
+             else{old};
+         tiles.push(tile);
+         ground.push(base);
+-        materials.push(slide_facings.get(&p).copied().or_else(||material(tile,b)));
++        materials.push(if tile=="wall"&&obsidian.contains(&p){Some(crate::obsidian::MATERIAL)}
++            else{slide_facings.get(&p).copied().or_else(||material(tile,b))});
+         biomes.push(biome_id(b));
+     }
+     let mut feature_actors:Vec<_>=m.actors.iter().collect();
+diff --git a/crates/corpse-core/src/rooms_first.rs b/crates/corpse-core/src/rooms_first.rs
+index 45f0850..3b5cc12 100644
+--- a/crates/corpse-core/src/rooms_first.rs
++++ b/crates/corpse-core/src/rooms_first.rs
+@@ -105,7 +105,7 @@ struct Plan {
+ 
+ fn planner(r: &Run, depth: u32, history: Option<&History>) -> Result<Value, String> {
+     if r.rooms_first_native_birth.value_or(false) {
+-        return native::generate_with_population_check_and_puddles(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false), r.rooms_first_waterfall_slots_birth.value_or(false), r.rooms_first_plant_groves_birth.value_or(false), r.rooms_first_blizzard_birth.value_or(false),r.rooms_first_shifting_pits_birth.value_or(false),r.rooms_first_puddles_birth.value_or(false),r.rooms_first_outposts_birth.value_or(false),r.rooms_first_corn_outposts_birth.value_or(false),r.rooms_first_pale_outposts_birth.value_or(false),r.rooms_first_bee_outposts_birth.value_or(false),r.rooms_first_caged_monsters_birth.value_or(false),r.rooms_first_coven_outposts_birth.value_or(false),r.rooms_first_loot_pacing_birth.value_or(false),r.rooms_first_tongue_slides_birth.value_or(false),r.rooms_first_trap_doors_birth.value_or(false),r.rooms_first_cleansing_birth.value_or(false),|_|Ok(true));
++        return native::generate_with_population_check_and_puddles(&r.seed, depth, history, &crate::rooms_population::extras(r, depth), crate::finale::landing_and_teeth_current(r), r.rooms_first_everdark_birth.value_or(false), r.rooms_first_waterfall_slots_birth.value_or(false), r.rooms_first_plant_groves_birth.value_or(false), r.rooms_first_blizzard_birth.value_or(false),r.rooms_first_shifting_pits_birth.value_or(false),r.rooms_first_puddles_birth.value_or(false),r.rooms_first_outposts_birth.value_or(false),r.rooms_first_corn_outposts_birth.value_or(false),r.rooms_first_pale_outposts_birth.value_or(false),r.rooms_first_bee_outposts_birth.value_or(false),r.rooms_first_caged_monsters_birth.value_or(false),r.rooms_first_coven_outposts_birth.value_or(false),r.rooms_first_loot_pacing_birth.value_or(false),r.rooms_first_tongue_slides_birth.value_or(false),r.rooms_first_trap_doors_birth.value_or(false),r.rooms_first_cleansing_birth.value_or(false),r.rooms_first_obsidian_birth.value_or(false),|_|Ok(true));
+     }
+ 
+     let location = std::env::current_exe().map_err(|e| e.to_string())?;
+@@ -453,7 +453,7 @@ fn populate_borge(draft:&Run,depth:u32)->Result<(Run,Floor),String>{
+     native::generate_with_population_check_and_puddles(&draft.seed,depth,
+         draft.floors.last().and_then(|f|f.rooms_first_history.as_ref()),&crate::rooms_population::extras(draft,depth),
+         crate::finale::landing_and_teeth_current(draft),draft.rooms_first_everdark_birth.value_or(false),
+-        true,draft.rooms_first_plant_groves_birth.value_or(false),draft.rooms_first_blizzard_birth.value_or(false),draft.rooms_first_shifting_pits_birth.value_or(false),draft.rooms_first_puddles_birth.value_or(false),draft.rooms_first_outposts_birth.value_or(false),draft.rooms_first_corn_outposts_birth.value_or(false),draft.rooms_first_pale_outposts_birth.value_or(false),draft.rooms_first_bee_outposts_birth.value_or(false),draft.rooms_first_caged_monsters_birth.value_or(false),draft.rooms_first_coven_outposts_birth.value_or(false),draft.rooms_first_loot_pacing_birth.value_or(false),draft.rooms_first_tongue_slides_birth.value_or(false),draft.rooms_first_trap_doors_birth.value_or(false),draft.rooms_first_cleansing_birth.value_or(false),|payload|{
++        true,draft.rooms_first_plant_groves_birth.value_or(false),draft.rooms_first_blizzard_birth.value_or(false),draft.rooms_first_shifting_pits_birth.value_or(false),draft.rooms_first_puddles_birth.value_or(false),draft.rooms_first_outposts_birth.value_or(false),draft.rooms_first_corn_outposts_birth.value_or(false),draft.rooms_first_pale_outposts_birth.value_or(false),draft.rooms_first_bee_outposts_birth.value_or(false),draft.rooms_first_caged_monsters_birth.value_or(false),draft.rooms_first_coven_outposts_birth.value_or(false),draft.rooms_first_loot_pacing_birth.value_or(false),draft.rooms_first_tongue_slides_birth.value_or(false),draft.rooms_first_trap_doors_birth.value_or(false),draft.rooms_first_cleansing_birth.value_or(false),draft.rooms_first_obsidian_birth.value_or(false),|payload|{
+             let mut floor=floor_from_payload(draft,depth,payload)?;
+             let mut trial=draft.clone();
+             match crate::rooms_population::install_classified(&mut trial,&mut floor,payload) {
+@@ -585,7 +585,7 @@ pub(crate) fn valid_shifting_substrate(tile:&str)->bool {
+ }
+ 
+ pub(crate) fn validate(r:&Run) -> bool {
+-    if r.rooms_first_birth.is_missing() { return r.floors.iter().all(|f| f.rooms_first_history.is_missing()&&f.rooms_first_waterfalls.is_missing()&&f.rooms_first_blizzards.is_missing()&&f.rooms_first_shifting_pits.is_missing()&&f.rooms_first_cages.is_missing()&&f.rooms_first_trap_doors.is_missing()&&f.rooms_first_cleansing_rooms.is_missing()); }
++    if r.rooms_first_birth.is_missing() { return r.floors.iter().all(|f| f.rooms_first_history.is_missing()&&f.rooms_first_waterfalls.is_missing()&&f.rooms_first_blizzards.is_missing()&&f.rooms_first_shifting_pits.is_missing()&&f.rooms_first_cages.is_missing()&&f.rooms_first_trap_doors.is_missing()&&f.rooms_first_cleansing_rooms.is_missing()&&f.sphincter_schedule.is_missing()); }
+     if r.rooms_first_birth != Field::Value(true) || !crate::apollyon::current(r) || r.floors.is_empty() { return false; }
+     r.floors.iter().enumerate().all(|(d,f)| {
+         let depth=d as u32+1;
+@@ -598,6 +598,7 @@ pub(crate) fn validate(r:&Run) -> bool {
+         && (f.rooms_first_blizzards.is_missing()||f.rooms_first_blizzards.as_ref().is_some_and(|v|
+             !v.is_empty()&&valid_blizzard_tiles(v,f.rooms_first_terrain.as_ref().unwrap())))
+         && crate::cleansing_rooms::validate(f,r.rooms_first_cleansing_birth.value_or(false))
++        && crate::sphincters::validate(f,r.rooms_first_sphincters_birth.value_or(false))
+         && crate::trap_doors::validate(f,r.rooms_first_trap_doors_birth.value_or(false))
+         && crate::monster_cage::validate(f,r.rooms_first_caged_monsters_birth.value_or(false))
+         && crate::shifting_pit::validate(f,r.rooms_first_shifting_pits_birth.value_or(false))
+diff --git a/crates/corpse-core/src/rooms_population.rs b/crates/corpse-core/src/rooms_population.rs
+index 9346239..738cc78 100644
+--- a/crates/corpse-core/src/rooms_population.rs
++++ b/crates/corpse-core/src/rooms_population.rs
+@@ -434,11 +434,25 @@ pub(crate) fn install_classified(r: &mut Run, f: &mut Floor, payload: &Value) ->
+             blocked.extend(crate::generation::cardinal_neighbors(at,f.width(),f.height()));
+         }
+     }
++    if r.rooms_first_obsidian_birth.value_or(false) {
++        blocked.extend((0..f.tiles.len()).filter(|&at|crate::obsidian::wall_at(f,at)));
++    }
+     install_godbeast(r,f,&mut actors,&mut ground,&mut blocked)?;
+     install_nest(r,f,&rooms,&partitions,&mut actors,&mut ground,&blocked)?;
+     if r.rooms_first_shifting_pits_birth.value_or(false) {
+         reconcile_landmark_doors(f);
+     }
++    if r.rooms_first_sphincters_birth.value_or(false) {
++        let belly_rooms=rooms.iter()
++            .filter(|room|partitions.get(room.part).is_some_and(|p|p=="belly-of-the-beast"))
++            .map(|room|(room.part,room.cells.as_slice()));
++        // Population's blocked set includes every ordinary door. Protect actual
++        // occupants/items here without excluding the very doorways we modify.
++        let w=f.width();
++        let occupied:HashSet<_>=actors.iter().map(|a|a.y as usize*w+a.x as usize)
++            .chain(ground.iter().map(|g|g.y as usize*w+g.x as usize)).collect();
++        crate::sphincters::install(f,&r.seed,r.tick as u64,belly_rooms,&occupied)?;
++    }
+     let seed = r.seed.clone();
+     crate::phantasmii_generation::populate_revision(&seed,f,&mut actors,&mut ground,&mut r.next_id,revision)?;
+     if crate::phantasmii_blessing_rules::current(r) {
+diff --git a/crates/corpse-core/src/snapshot_clone.rs b/crates/corpse-core/src/snapshot_clone.rs
+index 7288807..462f637 100644
+--- a/crates/corpse-core/src/snapshot_clone.rs
++++ b/crates/corpse-core/src/snapshot_clone.rs
+@@ -126,6 +126,8 @@ fn clone_snapshot_state(run:&Run)->Run {
+         rooms_first_tongue_slides_birth: run.rooms_first_tongue_slides_birth.clone(),
+         rooms_first_trap_doors_birth: run.rooms_first_trap_doors_birth.clone(),
+         rooms_first_cleansing_birth: run.rooms_first_cleansing_birth.clone(),
++        rooms_first_obsidian_birth: run.rooms_first_obsidian_birth.clone(),
++        rooms_first_sphincters_birth: run.rooms_first_sphincters_birth.clone(),
+             unspeak_cooldowns_birth: run.unspeak_cooldowns_birth.clone(),
+             encounter_density_birth: run.encounter_density_birth.clone(),
+             apollyon_route_birth: run.apollyon_route_birth.clone(),
+diff --git a/crates/corpse-core/src/sphincters.rs b/crates/corpse-core/src/sphincters.rs
+new file mode 100644
+index 0000000..18fb65f
+--- /dev/null
++++ b/crates/corpse-core/src/sphincters.rs
+@@ -0,0 +1,189 @@
++//! Living doors keep one serialized future event each and otherwise use
++//! normal door collision, lighting, gas, vision and memory.
++use crate::{Floor, Run};
++use crate::turn_schedule::{Deadline, EventKey, Schedule};
++use std::collections::{BTreeMap, BTreeSet, HashSet};
++
++pub const MATERIAL: &str = "Sphincter";
++const EVENT: u32 = 1;
++const PHASE: u16 = 0;
++fn key(at: usize) -> EventKey {
++    EventKey { scope: 0, owner: at as u64, kind: EVENT, channel: 0 }
++}
++fn deadline(tick: u64) -> Deadline { Deadline { tick, phase: PHASE } }
++fn interval(seed: &str, depth: u64, at: usize, tick: u64) -> u64 {
++    20 + u64::from(crate::rng::seed_hash(&format!("{seed}:{depth}:{at}:{tick}:sphincter"))) % 11
++}
++fn schedule(queue: &mut Schedule<usize>, at: usize, due: u64) -> Result<(), String> {
++    queue.schedule(key(at), deadline(due), at as u64, at)
++        .map(|_| ()).map_err(|_| "Sphincter event counter exhausted".into())
++}
++pub(crate) fn marked(f: &Floor, at: usize) -> bool {
++    f.rooms_first_materials.as_ref().and_then(|m|m.get(at))
++        .and_then(Option::as_deref)==Some(MATERIAL)
++}
++pub(crate) fn closed_at(f: &Floor, at: usize) -> bool {
++    marked(f, at) && f.doors.as_ref().and_then(|ds|ds.get(&at.to_string())).is_some_and(|d|!d.open)
++}
++pub(crate) fn dynamic(f: &Floor) -> bool {
++    f.sphincter_schedule.as_ref().is_some_and(|q|!q.is_empty())
++}
++/// Post-pass after landmark reconciliation: at most one surviving,
++/// unoccupied room mouth per Belly partition. Seed-local and RNG-neutral.
++pub(crate) fn install<'a>(
++    f: &mut Floor, seed: &str, now: u64,
++    rooms: impl IntoIterator<Item=(usize, &'a [[usize; 2]])>,
++    blocked: &HashSet<usize>,
++) -> Result<(), String> {
++    let Some(doors)=f.doors.as_ref() else{return Ok(());};
++    if doors.is_empty(){return Ok(());}
++    let w=f.width();
++    let mut by_partition: BTreeMap<usize,BTreeSet<usize>> = BTreeMap::new();
++    for (partition,cells) in rooms {
++        for &[x,y] in cells {
++            if x>=w || y>=f.height(){return Err("Belly room cell outside floor".into());}
++            let at=y*w+x;
++            for candidate in std::iter::once(at).chain(crate::generation::cardinal_neighbors(at,w,f.height())) {
++                if !blocked.contains(&candidate) && doors.contains_key(&candidate.to_string()) {
++                    by_partition.entry(partition).or_default().insert(candidate);
++                }
++            }
++        }
++    }
++    let mut selected = BTreeSet::new();
++    for (partition,candidates) in by_partition {
++        let remaining:Vec<_>=candidates.difference(&selected).copied().collect();
++        if !remaining.is_empty() {
++            let roll=crate::rng::seed_hash(&format!("{seed}:{}:{partition}:sphincter-mouth",f.depth)) as usize;
++            selected.insert(remaining[roll%remaining.len()]);
++        }
++    }
++    if selected.is_empty(){return Ok(());}
++    let materials=f.rooms_first_materials.as_mut().ok_or("Missing Rooms First material map")?;
++    let doors=f.doors.as_mut().unwrap();
++    let mut queue=Schedule::default();
++    for at in selected {
++        materials[at]=Some(MATERIAL.into());
++        doors[&at.to_string()].open=true;
++        schedule(&mut queue,at,now+interval(seed,f.depth as u64,at,now))?;
++    }
++    f.sphincter_schedule=queue.into();
++    f.dirty=true;
++    Ok(())
++}
++pub(crate) fn validate(f: &Floor, enabled: bool) -> bool {
++    if f.sphincter_schedule.is_missing(){return true;}
++    f.sphincter_schedule.as_ref().is_some_and(|q| enabled && q.iter().all(|e|
++        e.handle.key==key(e.payload) && e.order==e.payload as u64
++        && e.deadline.phase==PHASE && e.deadline.tick>=20 && marked(f,e.payload)))
++}
++/// No-due cached deadline check O(1); only a closing door with a due event
++/// examines occupants. Occupied mouths defer one turn without rolling. An
++/// actual transition immediately commits its new 20–30-turn deadline.
++pub(crate) fn tick(r: &mut Run) -> Result<(), String> {
++    if crate::dreamwalking::context_dream(r){return Ok(());}
++    let now=r.tick as u64;
++    if !r.floor().and_then(|f|f.sphincter_schedule.as_ref())
++        .and_then(|q|q.next_deadline()).is_some_and(|d|d.tick<=now) {return Ok(());}
++    loop {
++        let Some(event)=r.floor_mut().unwrap().sphincter_schedule.as_mut().unwrap()
++            .pop_through(deadline(now)) else{break;};
++        let at=event.payload;
++        let f=r.floor().unwrap();
++        let cell=at.to_string();
++        let Some(open)=f.doors.as_ref().and_then(|m|m.get(&cell)).map(|d|d.open) else{continue;};
++        let occupied=open && std::iter::once(&r.player).chain(r.actors_at(r.depth))
++            .any(|a| a.hp>0. && !a.dead.value_or(false) && crate::dreamwalking::contact_plane(r,a)
++                && crate::portals::cell(f,a.x,a.y)==Some(at));
++        let due=if occupied {now+1} else {now+interval(&r.seed,r.depth as u64,at,now)};
++        let f=r.floor_mut().unwrap();
++        if !occupied {
++            f.doors.as_mut().unwrap()[&cell].open=!open;
++            f.dirty=true;
++        }
++        schedule(f.sphincter_schedule.as_mut().unwrap(),at,due)?;
++    }
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn living_event_preserves_deadline_then_blocks_and_reopens() {
++        let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
++        let (px,py)=(r.player.x,r.player.y);
++        let (x,y)=(px+1.,py);
++        let at=crate::portals::cell(r.floor().unwrap(),x,y).unwrap();
++        {
++            let f=r.floor_mut().unwrap();f.tiles[at]="floor".into();
++            f.doors.get_or_insert_with(Default::default).insert(at.to_string(),Default::default());
++            f.rooms_first_materials=vec![None;f.tiles.len()].into();
++            install(f,"test",0,[(4,&[[x as usize,y as usize]][..])],&HashSet::new()).unwrap();
++            assert!(marked(f,at) && !closed_at(f,at));
++            crate::environment::settle_doors(f,[]);
++            assert!(!closed_at(f,at));
++        }
++        let next=|r:&Run|r.floor().unwrap().sphincter_schedule.as_ref().unwrap().next_deadline().unwrap().tick;
++        let first=next(&r);
++        assert!((20..=30).contains(&first));
++        r.tick=(first-1)as f64;
++        tick(&mut r).unwrap();
++        assert!(!closed_at(r.floor().unwrap(),at));
++        let mut r:Run=serde_json::from_str(&serde_json::to_string(&r).unwrap()).unwrap();
++        assert_eq!(next(&r),first);
++        r.tick=first as f64;
++        r.player.x=x;r.player.y=y;
++        tick(&mut r).unwrap();
++        assert!(!closed_at(r.floor().unwrap(),at));
++        assert_eq!(next(&r),first+1);
++        r.player.x=px;r.player.y=py;
++        r.tick+=1.;
++        tick(&mut r).unwrap();
++        assert!(closed_at(r.floor().unwrap(),at));
++        assert!(!crate::engine::actor_passable(&r,&r.player,x,y));
++        assert!(!crate::travel::passable(&r,&r.player,x,y));
++        assert!(!crate::environment::open_door(r.floor_mut().unwrap(),at));
++        let second=next(&r);
++        assert!((20..=30).contains(&(second-first-1)));
++        r.tick=second as f64;
++        tick(&mut r).unwrap();
++        assert!(!closed_at(r.floor().unwrap(),at));
++        assert!(crate::engine::actor_passable(&r,&r.player,x,y));
++    }
++
++    #[test]
++    fn living_generation_limits_each_belly_partition() {
++        let mut r:Run=serde_json::from_str(include_str!("../../../fixtures/avatar-room-v1.json")).unwrap();
++        let f=r.floor_mut().unwrap(); let w=f.width();
++        let candidate=[(3,3),(5,3),(6,6),(9,6)];
++        for (x,y) in candidate { f.doors.get_or_insert_with(Default::default)
++            .insert((x+y*w).to_string(),Default::default()); }
++        f.rooms_first_materials=vec![None;f.tiles.len()].into();
++        let a=[[3,3],[5,3]];let b=[[6,6]];
++        install(f,"test",10,[(2,&a[..]),(4,&b[..])],&HashSet::new()).unwrap();
++        assert_eq!(f.sphincter_schedule.as_ref().unwrap().len(),2);
++        assert!(marked(f,6+6*w));
++        assert!(!marked(f,9+6*w));
++        assert!(validate(f,true));
++    }
++}
++
++#[cfg(test)]
++#[test]
++fn sphincters_are_installed_through_native_population() {
++    for n in 0..6 {
++        let Ok(mut r)=crate::startup::create_avatar_run_rooms_first_native(&format!("sphincter-native-{n}"))
++            else {continue;};
++        if crate::startup::ensure_floors(&mut r,27).is_err(){continue;}
++        assert!(r.rooms_first_sphincters_birth.value_or(false));
++        for f in &r.floors {
++            let Some(q)=f.sphincter_schedule.as_ref().filter(|q|!q.is_empty())else{continue;};
++            assert!(validate(f,true));
++            assert!(q.iter().all(|e|!closed_at(f,e.payload)
++                &&f.doors.as_ref().unwrap()[&e.payload.to_string()].open));
++            return;
++        }
++    }
++    panic!("No populated sphincters in sampled native Belly partitions");
++}
+diff --git a/crates/corpse-core/src/startup.rs b/crates/corpse-core/src/startup.rs
+index b2ec22c..3314cf6 100644
+--- a/crates/corpse-core/src/startup.rs
++++ b/crates/corpse-core/src/startup.rs
+@@ -664,6 +664,8 @@ pub(crate) fn new_run_shell_revision_policy(seed: &str, mode: &str, dev: bool, r
+         rooms_first_tongue_slides_birth: crate::Field::Missing,
+         rooms_first_trap_doors_birth: crate::Field::Missing,
+         rooms_first_cleansing_birth: crate::Field::Missing,
++        rooms_first_obsidian_birth: crate::Field::Missing,
++        rooms_first_sphincters_birth: crate::Field::Missing,
+         unspeak_cooldowns_birth: crate::Field::Missing,
+         encounter_density_birth: crate::Field::Missing,
+         apollyon_route_birth: crate::Field::Missing,
+@@ -967,14 +969,14 @@ pub(crate) fn create_avatar_run_previous_cycle(seed:&str)->Result<Run,String> {
+     create_avatar_run_live_route(seed,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing,&crate::Field::Missing, &crate::Field::Missing, &crate::Field::Missing, &crate::Field::Missing, &crate::Field::Missing, &crate::Field::Missing, &crate::Field::Missing, &crate::Field::Missing, &crate::Field::Missing, &crate::Field::Missing,&crate::Field::Missing)
+ }
+ fn create_avatar_run_live_route(seed: &str, rooms_first_birth:&crate::Field<bool>, apollyon_birth:&crate::Field<bool>, enemy_energy_v1:&crate::Field<bool>, hemomancer_split_birth:&crate::Field<bool>, gasser_cooldown_birth:&crate::Field<bool>, child_ruin_birth:&crate::Field<bool>, pale_spitter_plain_birth:&crate::Field<bool>, screamer_twenty_birth:&crate::Field<bool>, birther_twins_birth:&crate::Field<bool>, zillennia_ruin_birth:&crate::Field<bool>, witch_cooldowns_birth:&crate::Field<bool>, long_enemy_casts_birth:&crate::Field<bool>, bombardier_cooldown_birth:&crate::Field<bool>, greater_chomper_plain_birth:&crate::Field<bool>, greater_spitter_cooldown_birth:&crate::Field<bool>, greater_gasser_cooldown_birth:&crate::Field<bool>, greater_screamer_cooldown_birth:&crate::Field<bool>, greater_birther_twins_birth:&crate::Field<bool>, river_drake_jet_birth:&crate::Field<bool>, tricorn_spells_birth:&crate::Field<bool>, pentacorn_spells_birth:&crate::Field<bool>, valta_moonbeam_birth:&crate::Field<bool>, heptacorn_spells_birth:&crate::Field<bool>, dragon_flight_cooldown_birth:&crate::Field<bool>, heartless_summons_birth:&crate::Field<bool>, no_enemy_energy_birth:&crate::Field<bool>, strong_power_potions_birth:&crate::Field<bool>, encounter_density_birth:&crate::Field<bool>, unspeak_cooldowns_birth:&crate::Field<bool>, small_power_potions_birth:&crate::Field<bool>, normal_allies_birth:&crate::Field<bool>, whole_power_potions_birth:&crate::Field<bool>, power_rings_birth:&crate::Field<bool>, no_water_stamps_birth:&crate::Field<bool>, first_sight_grace_birth:&crate::Field<bool>, danger_hearts_birth:&crate::Field<bool>, composite_bow_upgrade_birth:&crate::Field<bool>, linear_amulet_damage_birth:&crate::Field<bool>, enemy_offense_tuning_birth:&crate::Field<bool>, chimera_offense_tuning_birth:&crate::Field<bool>, rooms_first_native_birth:&crate::Field<bool>) -> Result<Run, String> {
+-    let mut r = create_avatar_run_replay_policies(seed, &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &crate::Field::Value(crate::avatar_starters::LIVE_POLICY), &true.into(), &true.into(), apollyon_birth, enemy_energy_v1, hemomancer_split_birth, gasser_cooldown_birth, child_ruin_birth, pale_spitter_plain_birth, screamer_twenty_birth, birther_twins_birth, zillennia_ruin_birth, witch_cooldowns_birth, long_enemy_casts_birth, bombardier_cooldown_birth, greater_chomper_plain_birth, greater_spitter_cooldown_birth, greater_gasser_cooldown_birth, greater_screamer_cooldown_birth, greater_birther_twins_birth, river_drake_jet_birth, tricorn_spells_birth, pentacorn_spells_birth, valta_moonbeam_birth, heptacorn_spells_birth, dragon_flight_cooldown_birth, heartless_summons_birth, no_enemy_energy_birth, strong_power_potions_birth, encounter_density_birth, unspeak_cooldowns_birth, small_power_potions_birth, normal_allies_birth, whole_power_potions_birth, power_rings_birth, no_water_stamps_birth, first_sight_grace_birth, danger_hearts_birth, composite_bow_upgrade_birth, linear_amulet_damage_birth, enemy_offense_tuning_birth, chimera_offense_tuning_birth, rooms_first_birth, rooms_first_birth, rooms_first_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, &if rooms_first_native_birth.value_or(false) { 0usize.into() } else { crate::Field::Missing })?;
++    let mut r = create_avatar_run_replay_policies(seed, &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &0usize.into(), &crate::Field::Value(crate::avatar_starters::LIVE_POLICY), &true.into(), &true.into(), apollyon_birth, enemy_energy_v1, hemomancer_split_birth, gasser_cooldown_birth, child_ruin_birth, pale_spitter_plain_birth, screamer_twenty_birth, birther_twins_birth, zillennia_ruin_birth, witch_cooldowns_birth, long_enemy_casts_birth, bombardier_cooldown_birth, greater_chomper_plain_birth, greater_spitter_cooldown_birth, greater_gasser_cooldown_birth, greater_screamer_cooldown_birth, greater_birther_twins_birth, river_drake_jet_birth, tricorn_spells_birth, pentacorn_spells_birth, valta_moonbeam_birth, heptacorn_spells_birth, dragon_flight_cooldown_birth, heartless_summons_birth, no_enemy_energy_birth, strong_power_potions_birth, encounter_density_birth, unspeak_cooldowns_birth, small_power_potions_birth, normal_allies_birth, whole_power_potions_birth, power_rings_birth, no_water_stamps_birth, first_sight_grace_birth, danger_hearts_birth, composite_bow_upgrade_birth, linear_amulet_damage_birth, enemy_offense_tuning_birth, chimera_offense_tuning_birth, rooms_first_birth, rooms_first_birth, rooms_first_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, rooms_first_native_birth, &if rooms_first_native_birth.value_or(false) { 0usize.into() } else { crate::Field::Missing })?;
+     if r.rooms_first_cyclic_vents_birth.value_or(false) { r.vent_dispersion_from = 0usize.into(); }
+     crate::combat_pack_rules::admit(&mut r)?;
+     r.soul_stone_from = 0usize.into();
+     r.soul_stone_overflow_from = 0usize.into();
+     Ok(r)
+ }
+-pub(crate) fn create_avatar_run_replay_policies(seed: &str, policy: &crate::Field<usize>, potion_policy: &crate::Field<usize>, retirement_policy: &crate::Field<usize>, ring_policy: &crate::Field<usize>, gas_policy: &crate::Field<usize>, future_policy: &crate::Field<usize>, phantasmii_policy: &crate::Field<usize>, dream_shards_policy: &crate::Field<usize>, starter_policy: &crate::Field<u8>, loot_birth: &crate::Field<bool>, encounter_birth: &crate::Field<bool>, apollyon_birth: &crate::Field<bool>, enemy_energy_v1:&crate::Field<bool>, hemomancer_split_birth:&crate::Field<bool>, gasser_cooldown_birth:&crate::Field<bool>, child_ruin_birth:&crate::Field<bool>, pale_spitter_plain_birth:&crate::Field<bool>, screamer_twenty_birth:&crate::Field<bool>, birther_twins_birth:&crate::Field<bool>, zillennia_ruin_birth:&crate::Field<bool>, witch_cooldowns_birth:&crate::Field<bool>, long_enemy_casts_birth:&crate::Field<bool>, bombardier_cooldown_birth:&crate::Field<bool>, greater_chomper_plain_birth:&crate::Field<bool>, greater_spitter_cooldown_birth:&crate::Field<bool>, greater_gasser_cooldown_birth:&crate::Field<bool>, greater_screamer_cooldown_birth:&crate::Field<bool>, greater_birther_twins_birth:&crate::Field<bool>, river_drake_jet_birth:&crate::Field<bool>, tricorn_spells_birth:&crate::Field<bool>, pentacorn_spells_birth:&crate::Field<bool>, valta_moonbeam_birth:&crate::Field<bool>, heptacorn_spells_birth:&crate::Field<bool>, dragon_flight_cooldown_birth:&crate::Field<bool>, heartless_summons_birth:&crate::Field<bool>, no_enemy_energy_birth:&crate::Field<bool>, strong_power_potions_birth:&crate::Field<bool>, encounter_density_birth:&crate::Field<bool>, unspeak_cooldowns_birth:&crate::Field<bool>, small_power_potions_birth:&crate::Field<bool>, normal_allies_birth:&crate::Field<bool>, whole_power_potions_birth:&crate::Field<bool>, power_rings_birth:&crate::Field<bool>, no_water_stamps_birth:&crate::Field<bool>, first_sight_grace_birth:&crate::Field<bool>, danger_hearts_birth:&crate::Field<bool>, composite_bow_upgrade_birth:&crate::Field<bool>, linear_amulet_damage_birth:&crate::Field<bool>, enemy_offense_tuning_birth:&crate::Field<bool>, chimera_offense_tuning_birth:&crate::Field<bool>, rooms_first_birth:&crate::Field<bool>, rooms_first_fungus_feasts_birth:&crate::Field<bool>, rooms_first_cyclic_vents_birth:&crate::Field<bool>, rooms_first_native_birth:&crate::Field<bool>, rooms_first_everdark_birth:&crate::Field<bool>, rooms_first_linked_mechs_birth:&crate::Field<bool>, rooms_first_waterfall_slots_birth:&crate::Field<bool>, rooms_first_plant_groves_birth:&crate::Field<bool>, rooms_first_blizzard_birth:&crate::Field<bool>, rooms_first_shifting_pits_birth:&crate::Field<bool>, rooms_first_puddles_birth:&crate::Field<bool>, rooms_first_outposts_birth:&crate::Field<bool>, rooms_first_corn_outposts_birth:&crate::Field<bool>, rooms_first_pale_outposts_birth:&crate::Field<bool>, rooms_first_bee_outposts_birth:&crate::Field<bool>, rooms_first_caged_monsters_birth:&crate::Field<bool>, rooms_first_coven_outposts_birth:&crate::Field<bool>, rooms_first_loot_pacing_birth:&crate::Field<bool>, rooms_first_tongue_slides_birth:&crate::Field<bool>, rooms_first_trap_doors_birth:&crate::Field<bool>, rooms_first_cleansing_birth:&crate::Field<bool>, collapse_landing_and_teeth_from:&crate::Field<usize>) -> Result<Run, String> {
++pub(crate) fn create_avatar_run_replay_policies(seed: &str, policy: &crate::Field<usize>, potion_policy: &crate::Field<usize>, retirement_policy: &crate::Field<usize>, ring_policy: &crate::Field<usize>, gas_policy: &crate::Field<usize>, future_policy: &crate::Field<usize>, phantasmii_policy: &crate::Field<usize>, dream_shards_policy: &crate::Field<usize>, starter_policy: &crate::Field<u8>, loot_birth: &crate::Field<bool>, encounter_birth: &crate::Field<bool>, apollyon_birth: &crate::Field<bool>, enemy_energy_v1:&crate::Field<bool>, hemomancer_split_birth:&crate::Field<bool>, gasser_cooldown_birth:&crate::Field<bool>, child_ruin_birth:&crate::Field<bool>, pale_spitter_plain_birth:&crate::Field<bool>, screamer_twenty_birth:&crate::Field<bool>, birther_twins_birth:&crate::Field<bool>, zillennia_ruin_birth:&crate::Field<bool>, witch_cooldowns_birth:&crate::Field<bool>, long_enemy_casts_birth:&crate::Field<bool>, bombardier_cooldown_birth:&crate::Field<bool>, greater_chomper_plain_birth:&crate::Field<bool>, greater_spitter_cooldown_birth:&crate::Field<bool>, greater_gasser_cooldown_birth:&crate::Field<bool>, greater_screamer_cooldown_birth:&crate::Field<bool>, greater_birther_twins_birth:&crate::Field<bool>, river_drake_jet_birth:&crate::Field<bool>, tricorn_spells_birth:&crate::Field<bool>, pentacorn_spells_birth:&crate::Field<bool>, valta_moonbeam_birth:&crate::Field<bool>, heptacorn_spells_birth:&crate::Field<bool>, dragon_flight_cooldown_birth:&crate::Field<bool>, heartless_summons_birth:&crate::Field<bool>, no_enemy_energy_birth:&crate::Field<bool>, strong_power_potions_birth:&crate::Field<bool>, encounter_density_birth:&crate::Field<bool>, unspeak_cooldowns_birth:&crate::Field<bool>, small_power_potions_birth:&crate::Field<bool>, normal_allies_birth:&crate::Field<bool>, whole_power_potions_birth:&crate::Field<bool>, power_rings_birth:&crate::Field<bool>, no_water_stamps_birth:&crate::Field<bool>, first_sight_grace_birth:&crate::Field<bool>, danger_hearts_birth:&crate::Field<bool>, composite_bow_upgrade_birth:&crate::Field<bool>, linear_amulet_damage_birth:&crate::Field<bool>, enemy_offense_tuning_birth:&crate::Field<bool>, chimera_offense_tuning_birth:&crate::Field<bool>, rooms_first_birth:&crate::Field<bool>, rooms_first_fungus_feasts_birth:&crate::Field<bool>, rooms_first_cyclic_vents_birth:&crate::Field<bool>, rooms_first_native_birth:&crate::Field<bool>, rooms_first_everdark_birth:&crate::Field<bool>, rooms_first_linked_mechs_birth:&crate::Field<bool>, rooms_first_waterfall_slots_birth:&crate::Field<bool>, rooms_first_plant_groves_birth:&crate::Field<bool>, rooms_first_blizzard_birth:&crate::Field<bool>, rooms_first_shifting_pits_birth:&crate::Field<bool>, rooms_first_puddles_birth:&crate::Field<bool>, rooms_first_outposts_birth:&crate::Field<bool>, rooms_first_corn_outposts_birth:&crate::Field<bool>, rooms_first_pale_outposts_birth:&crate::Field<bool>, rooms_first_bee_outposts_birth:&crate::Field<bool>, rooms_first_caged_monsters_birth:&crate::Field<bool>, rooms_first_coven_outposts_birth:&crate::Field<bool>, rooms_first_loot_pacing_birth:&crate::Field<bool>, rooms_first_tongue_slides_birth:&crate::Field<bool>, rooms_first_trap_doors_birth:&crate::Field<bool>, rooms_first_cleansing_birth:&crate::Field<bool>, rooms_first_obsidian_birth:&crate::Field<bool>, rooms_first_sphincters_birth:&crate::Field<bool>, collapse_landing_and_teeth_from:&crate::Field<usize>) -> Result<Run, String> {
+     let mut r = new_run_shell_revision_policy(seed, "Avatar", false, 52., starter_policy)?;
+     r.loot_redesign_birth = loot_birth.clone();
+     r.encounter_cycle_birth = encounter_birth.clone();
+@@ -1010,6 +1012,8 @@ pub(crate) fn create_avatar_run_replay_policies(seed: &str, policy: &crate::Fiel
+     r.rooms_first_tongue_slides_birth = rooms_first_tongue_slides_birth.clone();
+     r.rooms_first_trap_doors_birth = rooms_first_trap_doors_birth.clone();
+     r.rooms_first_cleansing_birth = rooms_first_cleansing_birth.clone();
++    r.rooms_first_obsidian_birth = rooms_first_obsidian_birth.clone();
++    r.rooms_first_sphincters_birth = rooms_first_sphincters_birth.clone();
+     crate::finale::apply_landing_policy(&mut r, collapse_landing_and_teeth_from, 0);
+     r.unspeak_cooldowns_birth = unspeak_cooldowns_birth.clone();
+     r.encounter_density_birth = encounter_density_birth.clone();
+diff --git a/crates/corpse-core/src/storage.rs b/crates/corpse-core/src/storage.rs
+index aebb16f..ac5092f 100644
+--- a/crates/corpse-core/src/storage.rs
++++ b/crates/corpse-core/src/storage.rs
+@@ -266,9 +266,15 @@ pub fn validate(run: &Run) -> Result<()> {
+         && run.rooms_first_everdark_birth == crate::Field::Value(true)) {
+         return Err(StorageError("Invalid Man Eating Plant grove generation policy".into()));
+     }
++    if !run.rooms_first_obsidian_birth.is_missing() && !(run.rooms_first_obsidian_birth == crate::Field::Value(true) && run.rooms_first_cleansing_birth.value_or(false)) {
++        return Err(StorageError("Invalid Obsidian Wall generation policy".into()));
++    }
+     if !run.rooms_first_cleansing_birth.is_missing() && !(run.rooms_first_cleansing_birth == crate::Field::Value(true) && run.rooms_first_trap_doors_birth.value_or(false)) {
+         return Err(StorageError("Invalid Cleansing Room generation policy".into()));
+     }
++    if !run.rooms_first_sphincters_birth.is_missing() && !(run.rooms_first_sphincters_birth == crate::Field::Value(true) && run.rooms_first_trap_doors_birth.value_or(false)) {
++        return Err(StorageError("Invalid Sphincter generation policy".into()));
++    }
+     if !run.rooms_first_trap_doors_birth.is_missing() && !(run.rooms_first_trap_doors_birth == crate::Field::Value(true) && run.rooms_first_tongue_slides_birth.value_or(false)) {
+         return Err(StorageError("Invalid Trap Door generation policy".into()));
+     }
+diff --git a/crates/corpse-core/src/travel.rs b/crates/corpse-core/src/travel.rs
+index 4bd050a..0533f75 100644
+--- a/crates/corpse-core/src/travel.rs
++++ b/crates/corpse-core/src/travel.rs
+@@ -77,6 +77,7 @@ pub fn passable(r: &Run, a: &Actor, x: f64, y: f64) -> bool {
+     let at = y as usize * f.width() + x as usize;
+     let phase = ability(a, "Phase Through", true);
+     !crate::revision50_terrain::clay_blocks_run(r,a,x,y)
++        && !crate::sphincters::closed_at(f,at)
+         && !crate::revision50_control_amulets::obstruction_blocks(r,a,x,y)
+         && (!["wall", "tree", "grate"].contains(&f.tiles[at].as_str()) || phase)
+         && (!f.grates.as_ref().is_some_and(|v| v.contains(&(at as f64))) || phase)
+diff --git a/crates/corpse-core/src/turn_schedule.rs b/crates/corpse-core/src/turn_schedule.rs
+index ff0a75d..caebe27 100644
+--- a/crates/corpse-core/src/turn_schedule.rs
++++ b/crates/corpse-core/src/turn_schedule.rs
+@@ -158,6 +158,9 @@ impl<E> Schedule<E> {
+         self.pop_at(deadline)
+     }
+ 
++    /// Iterate existing events in scheduled order without editing the queue.
++    pub fn iter(&self) -> impl Iterator<Item=&Scheduled<E>> { self.buckets.values().flat_map(|b|b.values()) }
++
+     /// The earliest scheduled logical deadline. O(log D) time, O(1) scratch.
+     /// An empty queue is O(1); no search over actors or all event buckets.
+     pub fn next_deadline(&self) -> Option<Deadline> {
+diff --git a/crates/corpse-desktop/src/inspection_ui.rs b/crates/corpse-desktop/src/inspection_ui.rs
+index cf408be..3212fdc 100644
+--- a/crates/corpse-desktop/src/inspection_ui.rs
++++ b/crates/corpse-desktop/src/inspection_ui.rs
+@@ -373,6 +373,9 @@ fn rooms_surface(o: &vision::ObservedCell) -> Option<(&'static str, &'static str
+             "honey" => ("Honey", "honey"),
+             _ => return None,
+         },
++        "wall" if o.rooms_first_material.as_deref()==Some(corpse_core::obsidian::MATERIAL) => {
++            ("Obsidian wall", "an obsidian wall")
++        },
+         "wall" if !o.hazards.as_ref().is_some_and(|h| h.bloody_wall.value_or(false)) => {
+             match o.rooms_first_material.as_deref()? {
+                 "Chiseled stone" => ("Chiseled stone wall", "a chiseled stone wall"),
+@@ -425,10 +428,9 @@ fn terrain_copy_parts(f: &Floor, o: &vision::ObservedCell) -> TerrainCopy {
+     let key = if tile.is_none() {
+         ""
+     } else if let Some(open) = o.door_open {
+-        if open {
+-            "open-door"
+-        } else {
+-            "closed-door"
++        match (open,o.rooms_first_material.as_deref()==Some(corpse_core::sphincters::MATERIAL)) {
++            (true,true)=>"open-sphincter", (false,true)=>"closed-sphincter",
++            (true,false)=>"open-door", (false,false)=>"closed-door",
+         }
+     } else if o.grate {
+         "grate"
+@@ -535,6 +537,8 @@ fn terrain_copy_parts(f: &Floor, o: &vision::ObservedCell) -> TerrainCopy {
+             "A bottomless pit opens before you. Jump in to win.",
+             "the bottomless pit. Jump in to win",
+         ),
++        "open-sphincter" => ("Open sphincter","An open sphincter.","an open sphincter"),
++        "closed-sphincter" => ("Closed sphincter","A closed sphincter.","a closed sphincter"),
+         "open-door" => (
+             "Open door",
+             "A wooden door stands open.",
+@@ -766,7 +770,9 @@ fn creature_scene(r: &Run, a: &Actor, o: Option<&vision::ObservedCell>) -> Strin
+     let ichor = has(|h| &h.ichor);
+     let tile = o.tile.as_deref().unwrap_or("");
+     let liquid = ichor || matches!(tile, "water" | "shallow-water");
+-    let terrain = if o.door_open.is_some() {
++    let terrain = if let Some(open)=o.door_open.filter(|_|o.rooms_first_material.as_deref()==Some(corpse_core::sphincters::MATERIAL)) {
++        if open {"an open sphincter"} else {"a closed sphincter"}
++    } else if o.door_open.is_some() {
+         "the threshold"
+     } else if o.grate {
+         "the grate"
+@@ -1303,7 +1309,13 @@ impl<'a> TileStack<'a> {
+             }.into(),false);}
+         }
+         if o.entrance {fixture("the Flesh Entrance".into(),true);}
+-        if let Some(open)=o.door_open {fixture(if open {"an open door"} else {"a closed door"}.into(),true);}
++        if let Some(open)=o.door_open {
++            let living=o.rooms_first_material.as_deref()==Some(corpse_core::sphincters::MATERIAL);
++            fixture(match (open,living) {
++                (true,true)=>"an open sphincter", (false,true)=>"a closed sphincter",
++                (true,false)=>"an open door", (false,false)=>"a closed door",
++            }.into(),true);
++        }
+         if o.grate {fixture("a grate".into(),true);}
+         if o.bridge {fixture("a bridge".into(),true);}
+         if o.rooms_waterfall!=0 {fixture("a waterfall".into(),false);}
+diff --git a/crates/corpse-desktop/src/rooms_appearance.rs b/crates/corpse-desktop/src/rooms_appearance.rs
+index b7d3691..619f7a2 100644
+--- a/crates/corpse-desktop/src/rooms_appearance.rs
++++ b/crates/corpse-desktop/src/rooms_appearance.rs
+@@ -25,6 +25,9 @@ fn wave(ink: u32, ground: u32) -> Finish {
+     Finish { wave: true, ..fixed("~", ink, ground) }
+ }
+ pub(super) fn at(o: &ObservedCell) -> Option<Finish> {
++    if let Some(open)=o.door_open.filter(|_|o.rooms_first_material.as_deref()==Some(corpse_core::sphincters::MATERIAL)) {
++        return Some(if open {fixed("/",0xe88a9d,0x661b2d)}else{fixed("*",0xffa3ae,0x6f1c34)});
++    }
+     if o.door_open.is_some() || o.grate || o.bridge || o.entrance || o.ice || o.puddles || o.hellfire {
+         return None;
+     }
+@@ -57,6 +60,7 @@ pub(super) fn at(o: &ObservedCell) -> Option<Finish> {
+     }
+     if let Some(material) = o.rooms_first_material.as_deref() {
+         let shape = match (tile, material) {
++            ("wall", corpse_core::obsidian::MATERIAL) => fixed("#", 0xffffff, 0x000000),
+             ("wall", "Chiseled stone") => fixed("#", 0xaa9b98, 0x292527),
+             ("wall", "Rock") => fixed("#", 0x8e8d96, 0x28282d),
+             ("wall", "Flesh") => fixed("#", 0xb93443, 0x460d15),
+diff --git a/crates/corpse-desktop/src/travel_ui.rs b/crates/corpse-desktop/src/travel_ui.rs
+index 57691b7..fae2b9f 100644
+--- a/crates/corpse-desktop/src/travel_ui.rs
++++ b/crates/corpse-desktop/src/travel_ui.rs
+@@ -241,6 +241,7 @@ struct Knowledge {
+     unseen: Vec<bool>,
+     doors: Vec<bool>,
+     closed: Vec<bool>,
++    sealed: Vec<bool>,
+     grates: Vec<bool>,
+     ichor: Vec<f64>,
+     slime: Vec<bool>,
+@@ -303,6 +304,7 @@ impl Knowledge {
+             unseen: vec![false; n],
+             doors: vec![false; n],
+             closed: vec![false; n],
++            sealed: vec![false; n],
+             grates: vec![false; n],
+             ichor: vec![0.; n],
+             slime: vec![false; n],
+@@ -395,6 +397,8 @@ impl Knowledge {
+             };
+             out.doors[i] = door.is_some();
+             out.closed[i] = door == Some(false);
++            out.sealed[i] = door == Some(false) && f.rooms_first_materials.as_ref()
++                .and_then(|m|m.get(i)).and_then(Option::as_deref)==Some(corpse_core::sphincters::MATERIAL);
+             let observed;
+             let h = if current {
+                 observed = corpse_core::hazard_memory::observed_hazards_with_context(
+@@ -564,7 +568,8 @@ impl Knowledge {
+         )
+     }
+     fn traversable(&self, from: usize, to: usize, airborne: bool) -> bool {
+-        ((!matches!(self.tiles[to].as_str(), "wall" | "tree") && !self.grates[to])
++        !self.sealed[to]
++            && ((!matches!(self.tiles[to].as_str(), "wall" | "tree") && !self.grates[to])
+             || self.wall_phase)
+             && (self.forced || self.diagonal(from, to))
+             && (self.forced || (!self.rooted && self.habitat(self.start) && self.habitat(to)))
+@@ -1081,6 +1086,9 @@ impl Travel {
+                     },
+                     ability(p, "Phase Through", true),
+                 )
++                || (f.doors.as_ref().and_then(|d|d.get(&at.to_string())).is_some_and(|d|!d.open)
++                    && f.rooms_first_materials.as_ref().and_then(|m|m.get(at))
++                        .and_then(Option::as_deref)==Some(corpse_core::sphincters::MATERIAL))
+                 || (!travel::can_traverse(r, p, step.x as f64, step.y as f64)
+                     && !f
+                         .doors
+diff --git a/docs/complexity-ledger.md b/docs/complexity-ledger.md
+index a9f6700..7c234f0 100644
+--- a/docs/complexity-ledger.md
++++ b/docs/complexity-ledger.md
+@@ -3129,3 +3129,11 @@ up the existing observed material/terrain in constant time.
+ - Dark, Fire and Acid are separate Rooms First features admitted only in authored biomes for new native runs. Each picks a corner source and an approachable wall switch. Fire has a permanent brazier and uses normal gas ignition; Dark emits through normal dispersion, with shut doors acting as normal gas barriers. Acid keeps one permanent source and restores individual underlying tiles as its bounded overlay dries.
+ - For a room of A open cells, the site finder scans A candidate corner cells, at most 12 paired brazier placements each, and performs local connectivity checks over the original room graph before accepting an ignition or acid hazard. Worst-case O(A × 12 × (M+1) × (A+N)) graph work, ignoring ordered-map lookup factors, where M is exit-mouth count and N is map area for the distance buffer. Allocations are bounded by the room and map sizes. No runtime diffusion is done during generation. Lighting, stairs, loot, landmarks, and shifting pits exclude fixture cells.
+ - Lever lookup is O(log R), where R is the number of cleansing rooms on the floor. Each normal world turn scans R records, uses existing diffusion for active gas vents, and processes sparse acid coverage/frontiers. Inactive gas-only rooms add no custom emission. Saved state, replay birth policy and offscreen exact processing preserve lever states. These are complexity estimates, not measured timings.
++
++### Obsidian Walls
++- Hell, R’lyeh and Apollyonic rooms can generate a small contiguous patch on existing solid walls. A patch uses a bounded neighbor expansion from dry room-floor faces; at most three tiles are marked. Generation scans O(A log A) room floor and wall coordinates, with O(A) extra storage for A room tiles. Obsidian does not carve or connect terrain, and is not used by stair or torch placement. Lookup is O(1): test the live wall tile and the remembered authored material at its map index. No per-turn tile scan is needed.
++- A bank shot rotates the integer Bresenham slope clockwise at the last traversed cell and does not route through solid obsidian. Both preview and casts consume that same sequence, but the preview only uses visible/known reflectors. With T attempted steps (bounded at twice the map cells), B bank contacts, and K portal crossings, the additional work is O(T+B) expected with O(B) repeated-state storage, besides the existing portal/actor searches. A repeated state terminates without a final impact. This is a complexity estimate, not a benchmark.
++
++### Belly of the Beast sphincter doors
++- Native floor placement selects up to one surviving doorway bordering an eligible room per Belly partition after landmark reconciliation. Other door mechanics and all older birth policies stay unchanged. A fresh sphincter is open and begins with a 20–30 turn deadline. On each actual open/close it rolls its next interval; a creature in its throat postpones closure until the next tick without rerolling. Ordinary movement cannot open a sealed sphincter. Real door state drives gas, vision, inspected appearance and last-known state. Exact offscreen ticks use the same scheduler.
++- The installation scans up to 5 adjacency positions per Belly room cell and sorts candidate sets. With R authored room cells, P partitions and D candidate doors, O(R log D + P D) work and O(D) scratch for the candidate sets and selection. Per floor tick, peek earliest deadline in O(log K) for K live sphincters; only a due closure scans A floor actors. K is at most the number of Belly partitions. Each due transition has O(log K + A) work, O(K) serialized event storage, and no per-tile tick countdown allocation. These are complexity estimates, not timing claims.

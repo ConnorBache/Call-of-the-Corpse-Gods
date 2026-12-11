@@ -1,0 +1,32 @@
+name: Verify Obsidian Walls and Sphincters
+on:
+  push:
+    branches: [qa/r52-obsidian-sphincters-20261211]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    env:
+      RUST_MIN_STACK: "33554432"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify candidate tree
+        run: |
+          git rm --cached .github/workflows/verify-feature-doors.yml verification/feature-doors.patch
+          test "$(git write-tree)" = "bb387d2243ee0e399f267695782e4c7270283aad"
+          git apply --index verification/feature-doors.patch
+          git diff --cached --check
+          test "$(git write-tree)" = "207b6a0e94734d97eb926d6eb9d7d867ea34596e"
+      - name: Verify native paths and generation
+        run: |
+          cargo test --locked -p corpse-core --lib obsidian -- --nocapture
+          cargo test --locked -p corpse-core --lib sphincters -- --nocapture
+          cargo test --locked -p corpse-core --lib directional -- --nocapture
+          cargo test --locked -p corpse-core --lib cleansing -- --nocapture
+      - name: Check native desktop integration
+        run: cargo check --locked -p corpse-desktop
