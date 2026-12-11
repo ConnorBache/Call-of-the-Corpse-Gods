@@ -1,0 +1,28 @@
+name: Verify Cleansing Rooms
+on:
+  push:
+    branches: [qa/r52-cleansing-20261211]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    env:
+      RUST_MIN_STACK: "33554432"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify candidate tree
+        run: |
+          git rm --cached .github/workflows/verify-cleansing.yml verification/cleansing.patch
+          test "$(git write-tree)" = "27177f92efc1171c7158978f1eacb2b54c96736a"
+          git apply --index verification/cleansing.patch
+          git diff --cached --check
+          test "$(git write-tree)" = "ca16a831ce767b88e91dd47ff0ef3cbc311ff2c2"
+      - name: Verify native generation, levers, acid, and gas
+        run: cargo test --locked -p corpse-core --lib cleansing -- --nocapture
+      - name: Check native desktop integration
+        run: cargo check --locked -p corpse-desktop
