@@ -44,10 +44,10 @@ pub(super) fn generate_with_population_check_and_blizzard(seed:&str,depth:u32,hi
 }
 pub(super) fn generate_with_population_check_and_shifting(seed:&str,depth:u32,history:Option<&History>,extras:&[Value],
     teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,accept:impl FnMut(&Value)->Result<bool,String>)->Result<Value,String>{
-    generate_with_population_check_and_puddles(seed,depth,history,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false,false,false,false,false,false,false,false,false,accept)
+    generate_with_population_check_and_puddles(seed,depth,history,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false,false,false,false,false,false,false,false,false,false,accept)
 }
 pub(super) fn generate_with_population_check_and_puddles(seed:&str,depth:u32,history:Option<&History>,extras:&[Value],
-    teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_outposts:bool,loot_pacing:bool,tongue_slides:bool,trap_doors:bool,cleansing:bool,obsidian:bool,pollen:bool,least_used:bool,mut accept:impl FnMut(&Value)->Result<bool,String>)->Result<Value,String>{
+    teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_outposts:bool,loot_pacing:bool,tongue_slides:bool,trap_doors:bool,cleansing:bool,obsidian:bool,pollen:bool,least_used:bool,density:bool,mut accept:impl FnMut(&Value)->Result<bool,String>)->Result<Value,String>{
     let empty=std::collections::BTreeMap::new();
     let counts=least_used.then(||history.and_then(|h|h.feature_counts.as_ref()).unwrap_or(&empty));
     let anchor=history.and_then(|h|h.next_up_anchor).map(|[x,y]|(x as i16,y as i16));
@@ -55,7 +55,11 @@ pub(super) fn generate_with_population_check_and_puddles(seed:&str,depth:u32,his
     let mut failures=Vec::new();
     for attempt in 0..16 {
         let terrain_seed=if attempt==0{seed.into()}else{format!("{seed}:horde-layout-retry:{attempt}")};
-        let Some(pre)=wire::prepare_with_puddles(seed,&terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_outposts.then_some(if loot_pacing { 10 } else { 20 }),loot_pacing,tongue_slides,trap_doors,cleansing,obsidian,pollen,counts)else{
+        // In the unlikely case dense layouts cannot support the required
+        // population, spend the last attempts at the established density.
+        let pick=counts.map(|prior|FeaturePick{prior,target:(density&&attempt<12&&depth>1)
+            .then(||depth_feature_target(seed,depth))});
+        let Some(pre)=wire::prepare_with_puddles(seed,&terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_outposts.then_some(if loot_pacing { 10 } else { 20 }),loot_pacing,tongue_slides,trap_doors,cleansing,obsidian,pollen,pick)else{
             failures.push("no compatible layout, objective or loot placement".to_owned());
             continue;
         };
@@ -97,6 +101,32 @@ pub(super) fn generate_with_population_check_and_puddles(seed:&str,depth:u32,his
     failures.sort_unstable();
     failures.dedup();
     Err(format!("Could not populate native rooms-first floor {depth}: {}",failures.join("; ")))
+}
+
+#[derive(Clone,Copy)]
+struct FeaturePick<'a> {
+    prior: &'a std::collections::BTreeMap<String,u32>,
+    target: Option<usize>,
+}
+
+/// About 4.5 non-vent features on floor 1 in the measured baseline.
+/// Linear between 1 / 20 / 40; seeded rounding distributes the half counts.
+fn depth_feature_target(seed:&str,depth:u32)->usize {
+    let depth=depth.clamp(1,40);
+    let (num,den)=if depth<=20 {(9*(18+depth),38)} else {(9*(depth+20),40)};
+    let mut rng=rng::Random::from_str(&format!("{seed}:{depth}:feature-density"));
+    (num/den) as usize + usize::from(rng.below(den as usize)<(num%den) as usize)
+}
+
+#[test]
+fn depth_feature_target_matches_the_requested_curve() {
+    for depth in 1..=40 {
+        let expected=if depth<=20 {4.5+4.5*f64::from(depth-1)/19.} else {9.+4.5*f64::from(depth-20)/20.};
+        let sizes:Vec<_>=(0..256).map(|n|depth_feature_target(&n.to_string(),depth)).collect();
+        assert!(sizes.iter().all(|&n|n==expected.floor() as usize||n==expected.ceil() as usize));
+        let avg=sizes.iter().sum::<usize>() as f64 / sizes.len() as f64;
+        assert!((avg-expected).abs()<0.15,"depth {depth}: {avg} vs {expected}");
+    }
 }
 
 #[test]
@@ -186,7 +216,7 @@ fn corn_outpost_uses_highest_eligible_even_corn_and_next_odd_corn(){
     let [even,odd]=hordes::corn_guard_pair(depth).unwrap();
     for i in 0..48{
         let seed=format!("corn-outpost-{i}");
-        let Ok(p)=generate_with_population_check_and_puddles(&seed,depth,None,&[],true,true,true,true,true,true,true,true,true,false,false,false,false,false,false,false,false,false,false,false,|_|Ok(true))else{continue};
+        let Ok(p)=generate_with_population_check_and_puddles(&seed,depth,None,&[],true,true,true,true,true,true,true,true,true,false,false,false,false,false,false,false,false,false,false,false,false,|_|Ok(true))else{continue};
         let sites=p["loot"].as_array().unwrap().iter().filter(|x|x["id"]==crate::outpost::ELIXIR).collect::<Vec<_>>();
         if sites.is_empty(){continue;}
         for site in sites {
@@ -211,7 +241,7 @@ pub(super) fn is_cage_candidate(depth:u32,kind:&str)->bool {
 #[test]
 fn magick_pacing_and_floor_ten_coven_reach_native_payload() {
     let generate_at = |seed: &str, depth| generate_with_population_check_and_puddles(
-        seed,depth,None,&[],true,true,true,true,true,true,true,true,true,true,true,true,true,true,false,false,false,false,false,false,|_|Ok(true));
+        seed,depth,None,&[],true,true,true,true,true,true,true,true,true,true,true,true,true,true,false,false,false,false,false,false,false,|_|Ok(true));
     let seed = "magick-native-trio";
     let count_at = |depth| {
         let payload = generate_at(seed, depth).unwrap();

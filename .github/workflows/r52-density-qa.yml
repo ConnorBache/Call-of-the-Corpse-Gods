@@ -1,0 +1,156 @@
+name: Measure depth-scaled room-feature density
+on:
+  push:
+    branches: [qa/r52-feature-density]
+permissions:
+  contents: read
+jobs:
+  census:
+    name: census (${{ matrix.offset }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        offset: [0, 40, 80, 120]
+    env:
+      CORPSE_TERRAIN_CENSUS: "1"
+      RUST_MIN_STACK: "33554432"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Add read-only census instrumentation
+        run: |
+          mkdir -p crates/corpse-core/examples tools
+          sed -i 's/if accept(\&payload)? {return Ok(payload);}/if accept(\&payload)? {wire::survey(seed,\&pre,\&payload); return Ok(payload);}/' crates/corpse-core/src/rooms_first/native/mod.rs
+          cat >> crates/corpse-core/src/rooms_first/native/wire.rs <<'END_CENSUS'
+
+          pub(super) fn survey(seed:&str,pre:&Prepared,v:&Value){
+              let s=&pre.stairs;
+              let z=&s.lighting.lakes;
+              let f=&z.terrain.floor;
+              let feats:Vec<_>=z.terrain.features.iter().enumerate().map(|(i,a)|{
+                  let eel = a.kind=="puddle" && v["mobs"].as_array().unwrap().iter().any(
+                      |m| m["species"]=="eel" && m["at"]==json!(a.anchor) && m["scripted"]==true);
+                  let surviving=match a.kind{
+                      "hemogoblin outpost"|"pale outpost"|"corn outpost"|"witch coven"=>v["loot"].as_array().unwrap().iter().any(|item| item["at"]==json!(a.anchor) && item["guard_room"]==json!(a.rooms[0])),
+                      "caged monster"=>a.cage.is_some_and(|(lever,grate)| v["cages"].as_array().is_some_and(|cells| cells.contains(&json!([lever,grate]))) && v["mobs"].as_array().unwrap().iter().any(|m| m["at"]==json!(a.anchor) && m["caged"]==true)),
+                      "obsidian wall"=>!a.obsidian.is_empty() && a.obsidian.iter().all(|&at|
+                          v["tiles"][pos(at)]=="wall" && v["materials"][pos(at)]==crate::obsidian::MATERIAL),
+                      "trap door"=>a.trap_lever.is_some_and(|lever|v["trap_doors"].as_array().is_some_and(|x|
+                          x.iter().any(|entry|entry[0]==json!(pos(lever))))),
+                      "dark cleansing room"|"fire cleansing room"|"acid cleansing room"=>a.trap_lever.is_some_and(|lever|
+                          v["cleansing_rooms"].as_array().is_some_and(|x|x.iter().any(|site|site["lever"]==json!(pos(lever))))),
+                      "puddle"=>!a.tiles.is_empty() && a.tiles.keys().all(|&p|s.tile_at(p)=="shallow water"),
+                      "shifting pit"=>pre.shifting_pits.iter().any(|(center, _)| *center==pos(a.anchor)),
+                      "portal"=>a.destinations.iter().all(|(&p,&q)|s.tile_at(p)=="portal" && s.tile_at(q)=="portal"),
+                      "ground vent"|"wall vent"|"everdark vent"|"torture pit"=>a.tiles.iter().all(|(&p,&t)|s.tile_at(p)==t),
+                      "corpse fungus"=>v["mobs"].as_array().unwrap().iter().any(|m|m["species"]=="bastidion"&&m["at"]==json!(a.anchor)&&m["scripted"]==true),
+                      "waterfall"=>pre.waterfalls.iter().any(|(p,mark)|a.waterfall.first()==Some(p)
+                          && mark&crate::rooms_first::WATERFALL_SOURCE!=0),
+                      "blizzard"=>v["blizzards"].as_array().is_some_and(|cells|a.blizzard.iter().any(|&p|cells.contains(&json!(pos(p))))),
+                      "man eating plant grove"=>v["mobs"].as_array().unwrap().iter().any(|m|m["species"]=="man-eating-plant"
+                          && a.plants.iter().any(|&p|m["at"]==json!(p))),
+                      _=>a.tiles.iter().any(|(&p,&t)|t==if a.kind=="river"{"deep water"}else{a.kind}
+                          &&!z.overlay.contains_key(&p)&&s.tile_at(p)==t)
+                  };
+                  json!([a.kind,surviving,z.terrain.milestone==Some(i),biome_id(f.biomes[f.rooms[a.rooms[0]].part]),eel,if super::features::is_outpost(a.kind){a.garrison.iter().map(|&(_,species)|species).collect::<Vec<_>>()}else{vec![]}])
+              }).collect();
+              let waterfalls=pre.waterfalls.iter().filter(|(_,mark)|mark&crate::rooms_first::WATERFALL_SOURCE!=0).count();
+              let lakes:Vec<_>=z.lakes.iter().filter(|l|l.tiles.iter().any(|(&p,&t)|s.tile_at(p)==t)).map(|l|json!([l.liquid,l.tiles.len(),biome_id(f.biomes[l.part])])).collect();
+              println!("CENSUS {}",json!({"seed":seed,"d":f.depth,"f":feats,"l":lakes,
+                  "b":v["partitions"],"retry":v["geometry_retry"],"sphinx":pre.sphinx.is_some(),"waterfalls":waterfalls,"magick":v["loot"].as_array().unwrap().iter().filter(|i|i["kind"]=="potion"&&i["id"]=="magick").count()}));
+          }
+          END_CENSUS
+          cat > crates/corpse-core/examples/terrain_census.rs <<'END_CENSUS'
+          use corpse_core::startup;
+          fn main(){
+              let offset:usize=std::env::args().nth(1).unwrap().parse().unwrap();
+              let n:usize=std::env::args().nth(2).unwrap().parse().unwrap();
+              std::thread::scope(|s|{
+                  for lane in 0..4 {
+                      s.spawn(move|| {
+                          for i in (offset+lane..offset+n).step_by(4) {
+                              let seed=format!("terrain-census-r52-{i:04}");
+                              let result=startup::create_avatar_run_rooms_first_native(&seed)
+                                  .and_then(|mut r| { assert!(r.rooms_first_pale_outposts_birth.value_or(false) && r.rooms_first_corn_outposts_birth.value_or(false)); startup::ensure_floors(&mut r,40)?;
+                                      assert!(r.rooms_first_caged_monsters_birth.value_or(false) && r.rooms_first_bee_outposts_birth.value_or(false));
+                                      let bees:Vec<_>=r.floors.iter().filter_map(|f| corpse_core::pocket_biomes::nest(f).map(|_|f.depth as u32)).collect();
+                                      let cages:usize=r.floors.iter().filter_map(|f|f.rooms_first_cages.as_ref()).map(|m|m.len()).sum();
+                                      let sphincters:Vec<_>=r.floors.iter().filter_map(|f|f.sphincter_schedule.as_ref().map(|q|
+                          (f.depth as u32,q.iter().count()))).collect();
+                      let flowers:usize=r.floors.iter().filter_map(|f|f.rooms_first_pollen_sources.as_ref()).map(|v|v.len()).sum();
+                      let traps:usize=r.floors.iter().filter_map(|f|f.rooms_first_trap_doors.as_ref()).map(|m|m.len()).sum();
+                      let cleansing:usize=r.floors.iter().filter_map(|f|f.rooms_first_cleansing_rooms.as_ref()).map(|m|m.len()).sum();
+                      println!("SCRIPTED {}",serde_json::json!({"seed":seed,"bees":bees,"cages":cages,"sphincters":sphincters,"flowers":flowers,"traps":traps,"cleansing":cleansing}));
+                                      Ok(r.floors.len()) });
+                              println!("RESULT {}",serde_json::json!({"seed":seed,"ok":matches!(result,Ok(40)),"failure":result.err()}));
+                          }
+                      });
+                  }
+              });
+          }
+          END_CENSUS
+          cat > tools/terrain-census-summary.cjs <<'END_CENSUS'
+          const fs=require('fs');const lines=fs.readFileSync(process.argv[2],'utf-8').split('\n');
+          const get=(p)=>lines.filter(l=>l.startsWith(p)).map(l=>JSON.parse(l.slice(p.length)));
+          const results=get('RESULT '), good=new Set(results.filter(x=>x.ok).map(x=>x.seed));
+          const scripted=get('SCRIPTED ').filter(x=>good.has(x.seed));
+          if(scripted.length!==good.size)throw Error('Missing installed event counts');
+          const perRun={}, kinds={}, outposts={}, unique=new Set();
+          function inc(x,k){x[k]=(x[k]||0)+1;}
+          for (const row of get('CENSUS ')){
+           const seed=row.seed.match(/terrain-census-r52-\d{4}/)?.[0]; if(!good.has(seed))continue;
+           const key=seed+':'+row.d; if(unique.has(key))throw Error('Duplicate '+key);unique.add(key);
+           const run=perRun[seed]??={};
+           function count(k,biome,bonus){
+            const a=kinds[k]??={count:0,bonus:0,biome:{},depth:{}};
+            a.count++;if(bonus)a.bonus++;inc(a.biome,biome);inc(a.depth,row.d);
+            const c=run[k]??={n:0,first:row.d};c.n++;c.first=Math.min(c.first,row.d);
+           }
+           let waterfalls=0;
+           for(const [kind,installed,bonus,biome,eel,garrison] of row.f){
+            if(!installed)continue;count(kind,biome,bonus);
+            if(garrison.length){const t=outposts[kind]??={members:0,rosters:{}};t.members+=garrison.length;if(kind!=='hemogoblin outpost')inc(t.rosters,[...new Set(garrison)].sort().join('/'));}
+            if(kind==='puddle')count(eel?'puddle with eel':'empty puddle',biome,bonus);
+            if(kind==='waterfall')waterfalls++;
+           }
+           for(let n=waterfalls;n<row.waterfalls;n++)count('waterfall','not a room-feature slot',false);
+           for(const [liquid,,biome] of row.l)count('lake: '+liquid,biome,false);
+          }
+          if(unique.size!==good.size*40)throw Error('Incomplete accepted floor census');
+          if(results.length!==40 || new Set(results.map(r=>r.seed)).size!==40)throw Error('Expected 40 distinct seeds');
+          for(const k of Object.keys(kinds)){
+           const seeds=Object.values(perRun).map(r=>r[k]).filter(Boolean);
+           Object.assign(kinds[k],{hit:seeds.length,twoplus:seeds.filter(a=>a.n>=2).length,first:seeds.map(x=>x.first).sort((a,b)=>a-b)});
+          }
+          const confirmedCages=scripted.reduce((n,r)=>n+r.cages,0);
+          if(confirmedCages!==(kinds['caged monster']?.count||0))throw Error('Cage totals do not match installed floor state');
+          const bees={count:0,hit:0,twoplus:0,depth:{}};
+          for(const r of scripted) {
+           if(r.bees.length){bees.hit++;if(r.bees.length>=2)bees.twoplus++;}
+           for(const d of r.bees){bees.count++;inc(bees.depth,d);}
+          }
+          console.log('FEATURE_CENSUS '+JSON.stringify({runs:good.size,floors:unique.size,failures:results.filter(x=>!x.ok),kinds,outposts,bees}));
+          END_CENSUS
+      - name: Measure 40 complete generated worlds
+        run: |
+          cargo run --locked --release -p corpse-core --example terrain_census -- ${{ matrix.offset }} 40 > terrain-census.jsonl
+          node tools/terrain-census-summary.cjs terrain-census.jsonl
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: terrain-census-${{ matrix.offset }}
+          path: terrain-census.jsonl
+          retention-days: 7
+  tests:
+    runs-on: ubuntu-24.04
+    env:
+      RUST_MIN_STACK: "33554432"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: cargo test --locked -p corpse-core --lib depth_feature_target_matches_the_requested_curve
+      - run: cargo test --locked -p corpse-core --lib least_used_picker_round_trips_and_continues_deterministically
+      - run: cargo check --locked -p corpse-desktop

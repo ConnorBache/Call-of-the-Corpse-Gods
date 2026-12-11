@@ -825,7 +825,7 @@ pub(super) fn bare(floor:Floor)->Option<Terrain>{
     Some(Terrain{floor,control,extra,features:vec![],waterfalls:vec![],goal:vec![],blank:BTreeSet::new(),graph:vec![],
         kept_free:Cells::new(),removed_doors:Cells::new(),paint:BTreeMap::new(),actors:BTreeMap::new(),milestone:None})
 }
-pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool,cleansing:bool,obsidian:bool,pollen:bool,feature_counts:Option<&std::collections::BTreeMap<String,u32>>)->Option<Terrain>{
+pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool,cleansing:bool,obsidian:bool,pollen:bool,feature_counts:Option<super::FeaturePick<'_>>)->Option<Terrain>{
     decorate_inner(f,teeth_disks,true,Some(shore),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides,trap_doors,cleansing,obsidian,pollen,feature_counts)
 }
 pub(super) fn standalone_vent(kind:&str)->bool{matches!(kind,"ground vent"|"wall vent"|"everdark vent")}
@@ -852,7 +852,43 @@ fn least_for_rooms(
     fallback
 }
 
-fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool,cleansing:bool,obsidian:bool,pollen:bool,feature_counts:Option<&std::collections::BTreeMap<String,u32>>)->Option<Terrain>{
+/// Keep the existing base placements and milestone, then fill only the
+/// remaining non-vent budget. Spread into unused rooms before stacking.
+fn fill_depth_features(s:&mut Features<'_>,prior:&BTreeMap<String,u32>,target:usize,everdark:bool,teeth_disks:bool){
+    let mut actual=vec![0;s.f.rooms.len()];
+    let mut here=vec![BTreeSet::new();s.f.rooms.len()];
+    let mut placed=0;
+    for z in &s.features {
+        if !standalone_vent(z.kind){placed+=1;}
+        for &i in &z.rooms{actual[i]+=1;here[i].insert(z.kind);}
+    }
+    if placed>=target{return;}
+    let mut rng=Random::from_str(&format!("{}:{}:depth-features",s.f.seed,s.f.depth));
+    let mut ids:Vec<_>=(0..s.f.rooms.len()).collect();
+    rng.shuffle(&mut ids);
+    // Protect route connectivity via the individual fit checks. The original
+    // blank-neighbor spacing applies to base placements but would cap this pass
+    // far below the late-game target.
+    for occupancy in 0..=2 {
+        while placed<target {
+            let open:Vec<_>=ids.iter().copied().filter(|&i|
+                actual[i]==occupancy&&!s.waterfall_rooms.contains(&i)).collect();
+            let Some(feat)=least_for_rooms(prior,s,&open,everdark,teeth_disks,
+                |a,b|actual[b]<=occupancy&&!s.waterfall_rooms.contains(&b)&&!here[a].contains("portal")&&!here[b].contains("portal"),
+                |i,k|!here[i].contains(k)&&(k!="waterfall"||actual[i]==0)
+                    &&(!is_outpost(k)||!here[i].iter().any(|x|is_outpost(x)))
+                    &&(crate::cleansing_rooms::Kind::from_label(k).is_none()
+                        ||!here[i].iter().any(|x|crate::cleansing_rooms::Kind::from_label(x).is_some())),
+                &mut rng,None) else {break;};
+            for &i in &feat.rooms {actual[i]+=1;here[i].insert(feat.kind);}
+            s.blank.retain(|i|!feat.rooms.contains(i));
+            s.install(feat);
+            placed+=1;
+        }
+    }
+}
+
+fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool,cleansing:bool,obsidian:bool,pollen:bool,feature_counts:Option<super::FeaturePick<'_>>)->Option<Terrain>{
     let mut rng=Random::from_str(&format!("{}:{}:meaningful-terrain",f.seed,f.depth));
     let (graph,by_room,chains)=geometry(&f);
     let goal:Vec<_>=f.biomes.iter().map(|_|1+rng.below(2)).collect();
@@ -900,7 +936,7 @@ fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>
                 }
             }
             // Keep ordinary vent winner selection on the baseline rules.
-            if let Some(prior)=feature_counts.filter(|_| found.as_ref().is_none_or(|f|!standalone_vent(f.kind))) {
+            if let Some(prior)=feature_counts.map(|pick|pick.prior).filter(|_| found.as_ref().is_none_or(|f|!standalone_vent(f.kind))) {
                 let mut choice=Random::from_str(&format!("{}:{}:{g}:{}:least-used",
                     f.seed,f.depth,s.features.len()));
                 found=least_for_rooms(prior,&s,&ids,everdark,teeth_disks,may_pair,|_,_|true,&mut choice,found);
@@ -928,7 +964,7 @@ fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>
                 for kind in options {
                     if kind=="waterfall" && actual[i]>0{continue;}
                     if let Some(mut feature)=s.fixture(i,kind,teeth_disks,|a,b|admits(&[a,b]),&mut rng){
-                        if let Some(prior)=feature_counts.filter(|_|!standalone_vent(feature.kind)) {
+                        if let Some(prior)=feature_counts.map(|pick|pick.prior).filter(|_|!standalone_vent(feature.kind)) {
                             let open:Vec<_>=ids.iter().copied().filter(|&i|
                                 admits(&[i])&&(!stacking||actual[i]>0)).collect();
                             let mut choice=Random::from_str(&format!("{}:{}:least-used-milestone",f.seed,f.depth));
@@ -943,6 +979,9 @@ fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>
                 }
             }
         }
+    }
+    if let Some(pick)=feature_counts.filter(|p|p.target.is_some()){
+        fill_depth_features(&mut s,pick.prior,pick.target.unwrap(),everdark,teeth_disks);
     }
     let control=biomes::classify(&f,&s.extra)?;
     let Features{features,goal,blank,graph,fixed,removed_doors,paint,extra,actors,milestone,..}=s;
