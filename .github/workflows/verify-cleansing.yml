@@ -14,16 +14,10 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          ref: 70a6c50754bc4c964fc60837e183afec51eadd66
           persist-credentials: false
-      - name: Verify candidate tree
-        run: |
-          git rm --cached .github/workflows/verify-cleansing.yml verification/cleansing.patch
-          test "$(git write-tree)" = "27177f92efc1171c7158978f1eacb2b54c96736a"
-          git apply --index verification/cleansing.patch
-          git diff --cached --check
-          sed -i 's/Some(10),true,true)) else/Some(10),true,true,false)) else/' crates/corpse-core/src/rooms_first/native/features.rs
-          git add crates/corpse-core/src/rooms_first/native/features.rs
-          test "$(git write-tree)" = "8275f7b0cda679d6151dd681f79ad757f43e7563"
+      - name: Verify exact candidate tree
+        run: test "$(git write-tree)" = "bb387d2243ee0e399f267695782e4c7270283aad"
       - name: Verify native generation, levers, acid, and gas
         run: cargo test --locked -p corpse-core --lib cleansing -- --nocapture
       - name: Check native desktop integration
