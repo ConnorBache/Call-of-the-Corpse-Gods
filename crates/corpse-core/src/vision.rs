@@ -1031,7 +1031,7 @@ pub fn observe_terrain(r: &Run) -> Option<TerrainObservation> {
                     f.remembered_hellfire.as_ref().and_then(|v|v.get(i)).copied().unwrap_or(false)
                 } else { false },
                 cage_lever: current && direct && !dream && f.tiles[i]=="wall"
-                    && crate::monster_cage::lever_at(f,i),
+                    && (crate::monster_cage::lever_at(f,i)||crate::trap_doors::lever_at(f,i)),
                 grate: (current || remembered)
                     && f.grates.as_ref().is_some_and(|v| v.contains(&(i as f64))),
                 bridge: (current || remembered)

@@ -124,6 +124,7 @@ fn clone_snapshot_state(run:&Run)->Run {
         rooms_first_coven_outposts_birth: run.rooms_first_coven_outposts_birth.clone(),
         rooms_first_loot_pacing_birth: run.rooms_first_loot_pacing_birth.clone(),
         rooms_first_tongue_slides_birth: run.rooms_first_tongue_slides_birth.clone(),
+        rooms_first_trap_doors_birth: run.rooms_first_trap_doors_birth.clone(),
             unspeak_cooldowns_birth: run.unspeak_cooldowns_birth.clone(),
             encounter_density_birth: run.encounter_density_birth.clone(),
             apollyon_route_birth: run.apollyon_route_birth.clone(),

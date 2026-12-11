@@ -421,6 +421,13 @@ pub(crate) fn install_classified(r: &mut Run, f: &mut Floor, payload: &Value) ->
         blocked.extend(pocket.cells.iter().copied());
         blocked.extend(pocket.groups.iter().map(|g| g.destination));
     }
+    if let Some(map)=f.rooms_first_trap_doors.as_ref() {
+        for (&lever,cells) in map {
+            blocked.insert(lever);
+            blocked.extend(cells.iter().copied());
+            blocked.extend(crate::generation::cardinal_neighbors(lever,f.width(),f.height()));
+        }
+    }
     install_godbeast(r,f,&mut actors,&mut ground,&mut blocked)?;
     install_nest(r,f,&rooms,&partitions,&mut actors,&mut ground,&blocked)?;
     if r.rooms_first_shifting_pits_birth.value_or(false) {
@@ -529,6 +536,24 @@ fn install_godbeast(r: &mut Run, f: &mut Floor, actors: &mut Vec<Actor>,
     let clear = |at| reach.contains(&at) && dry(f,at) && !blocked.contains(&at) && !waterfall_conflict(at);
     let mut choices:Vec<_> = reach.iter().copied().filter(|&at|clear(at)).collect();
     choices.sort_unstable_by_key(|&at|(std::cmp::Reverse(dist(at)),at));
+    // Existing wall mounts do not carve passages or consume a walkable cell.
+    let mounts = if kind == "Mercuria" && r.rooms_first_trap_doors_birth.value_or(false) {
+        f.tiles.iter().enumerate().filter_map(|(lever,tile)| {
+            let (x,y)=(lever%w,lever/w);
+            if tile!="wall" || x==0 || y==0 || x+1>=w || y+1>=h
+                || blocked.contains(&lever) || crate::monster_cage::lever_at(f,lever)
+                || f.rooms_first_trap_doors.as_ref().is_some_and(|m|m.contains_key(&lever))
+                || f.rooms_first_terrain.as_ref().is_some_and(|ts|ts.get(lever).is_none_or(|t|t!="wall"))
+                || f.light_sources.as_ref().is_some_and(|lights|lights.iter().any(|s|s.x==x as f64 && s.y==y as f64)) {
+                return None;
+            }
+            let approaches=[lever-1,lever+1,lever-w,lever+w].into_iter().filter(|&n|
+                (clear(n) || (f.tiles[n]=="shallow-water" && reach.contains(&n) && !blocked.contains(&n)))
+                    && !f.rooms_first_trap_doors.as_ref().is_some_and(|m|m.values().any(|cells|cells.contains(&n))))
+                .collect::<Vec<_>>();
+            (!approaches.is_empty()).then_some((lever,approaches))
+        }).collect::<Vec<_>>()
+    } else { Vec::new() };
     let mut choice = None;
     for &at in &choices {
         let (x,y) = (at%w,at/w);
@@ -551,8 +576,20 @@ fn install_godbeast(r: &mut Run, f: &mut Floor, actors: &mut Vec<Actor>,
             if !clear(at+1) { continue; }
             landmark_cells.push(at+1); // ritual dagger
         } else if kind == "Mercuria" {
-            let Some(lever) = orth.into_iter().find(|&n|clear(n)) else { continue; };
-            landmark_cells.push(lever);
+            if r.rooms_first_trap_doors_birth.value_or(false) {
+                let Some((_,lever,approach))=mounts.iter().filter_map(|(lever,approaches)| {
+                    let (dx,dy)=(x.abs_diff(lever%w),y.abs_diff(lever/w));
+                    if dx>4 || dy>4 {return None;}
+                    approaches.iter().copied().find(|&p|p!=at
+                        && x.abs_diff(p%w)<=4 && y.abs_diff(p/w)<=4)
+                        .map(|approach|(dx+dy,*lever,approach))
+                }).min() else {continue;};
+                // Keep the cardinal approach open for later scripted placements.
+                landmark_cells.extend([lever,approach]);
+            } else {
+                let Some(lever) = orth.into_iter().find(|&n|clear(n)) else { continue; };
+                landmark_cells.push(lever);
+            }
         }
         if !footprint.is_empty() {
             let mut copy = f.clone();

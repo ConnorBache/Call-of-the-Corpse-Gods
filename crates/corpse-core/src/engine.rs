@@ -1341,6 +1341,16 @@ fn move_actor_step(
         if movement_only { return Ok(false); }
         return crate::borge::interact(r, x, y);
     }
+    // Mercuria's wall fixture uses the existing activation/reward, without entering its wall.
+    if r.rooms_first_trap_doors_birth.value_or(false) && id==r.player.id
+        && !crate::dreamwalking::active(r) && condition(&a,"forcedMove")==0.0
+        && options.len()==1 && (x,y)==(entry_x,entry_y)
+        && crate::godbeast_interactions::wall_lever_at(f,y as usize*f.width()+x as usize)
+        && crate::godbeast_interactions::lever_pending(r,x,y) {
+        if movement_only || !movement::diagonal_step_allowed(&f.tiles,f.width(),point(&a),
+            Point{x:x as i32,y:y as i32},false) {return Ok(false);}
+        return crate::godbeast_interactions::pull_lever(r,x,y).map_err(EngineError);
+    }
     // A cage lever is set into solid wall; handle its bump before wall attacks and passability.
     if id==r.player.id && condition(&a,"forcedMove")==0.0
         && !crate::dreamwalking::active(r) && options.len()==1 && (x,y)==(entry_x,entry_y)
@@ -1348,6 +1358,13 @@ fn move_actor_step(
         if movement_only || !movement::diagonal_step_allowed(&f.tiles,f.width(),point(&a),
             Point{x:x as i32,y:y as i32},false) {return Ok(false);}
         return Ok(crate::monster_cage::pull(r,x,y));
+    }
+    if id==r.player.id && condition(&a,"forcedMove")==0.0
+        && !crate::dreamwalking::active(r) && options.len()==1 && (x,y)==(entry_x,entry_y)
+        && crate::portals::cell(f,x,y).is_some_and(|at|crate::trap_doors::lever_at(f,at)) {
+        if movement_only || !movement::diagonal_step_allowed(&f.tiles,f.width(),point(&a),
+            Point{x:x as i32,y:y as i32},false) {return Ok(false);}
+        return crate::trap_doors::pull(r,x,y).map_err(EngineError);
     }
     if !movement_only && options.len()==1 && (x,y)==(entry_x,entry_y)
         && crate::river_on_stone::bump(r,&a,x,y) {

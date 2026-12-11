@@ -366,6 +366,7 @@ fn rooms_surface(o: &vision::ObservedCell) -> Option<(&'static str, &'static str
             "contorted flesh" => ("Contorted flesh", "contorted flesh"),
             "stomach lining" => ("Stomach lining", "stomach lining"),
             "tongue" => ("Tongue", "a tongue"),
+            "trap door" => ("Trap door", "a closed wooden trap door"),
             "tongue slide" => ("Tongue slide", "A tongue, impossible to grip, and angled harshly."),
             "gums" => ("Gums", "fleshy gums"),
             "otherworldly stone" => ("Otherworldly stone", "otherworldly stone"),
@@ -2926,7 +2927,7 @@ mod tests {
             hellfire: if current { f.hellfire.as_ref() } else { f.remembered_hellfire.as_ref() }
                 .and_then(|v|v.get(at)).copied().unwrap_or(false),
             grate: f.grates.as_ref().is_some_and(|v| v.contains(&(at as f64))),
-            cage_lever: current && corpse_core::monster_cage::lever_at(f,at),
+            cage_lever: current && (corpse_core::monster_cage::lever_at(f,at)||corpse_core::trap_doors::lever_at(f,at)),
             bridge: f
                 .generation_bridges
                 .as_ref()

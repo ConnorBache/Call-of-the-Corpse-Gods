@@ -81,6 +81,7 @@ fn outpost_eligible(biome:usize,expanded:bool)->bool {matches!(biome,1|3|4|6|9)|
 fn pale_outpost_eligible(biome:usize)->bool{matches!(biome,0|1|2|3|4|6|9|11)}
 
 pub(super) const CAGE:&str="caged monster";
+pub(super) const TRAP_DOOR:&str="trap door";
 pub(super) const TONGUE_SLIDE:&str="tongue slide";
 const PUDDLE:&str="puddle";
 fn puddle_eligible(biome:usize)->bool {matches!(biome,1|6|9)}
@@ -124,6 +125,7 @@ pub(super) struct Feature{
     pub actor:Option<&'static str>,
     /// Wall-mounted lever and the one grate that seals the recess.
     pub cage:Option<(Point,Point)>,
+    pub trap_lever:Option<Point>,
     pub plants:Cells,
     pub garrison:Vec<(Point,&'static str)>,
     pub vent:Option<Vent>,
@@ -298,7 +300,7 @@ struct Features<'a>{
     blizzards:bool,
     shifting_pits:bool,
     puddles:bool,
-    outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,
+    outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool,
     blizzard_shapes:std::cell::OnceCell<Vec<super::lakes::Blob>>,
     waterfall_exits:Cells,
     count:Vec<usize>,
@@ -310,6 +312,7 @@ impl Features<'_>{
     fn options(&self,i:usize,everdark:bool)->Vec<&'static str>{
         let biome=self.biome(i);
         let mut list=options(biome).to_vec();
+        if self.trap_doors && matches!(biome,0|12) {list.push(TRAP_DOOR);}
         if self.caged_monsters && biome==0 && self.f.depth<=35 {list.push(CAGE);}
         if everdark && matches!(biome,10|13) {
             list.extend(["everdark vent","torture pit"]);
@@ -405,6 +408,32 @@ impl Features<'_>{
         let pick=|xs:&Cells,r:&mut Random|xs.iter().nth(r.below(xs.len())).copied().unwrap();
         let gas_roll=|r:&mut Random|{ let gas=["caustic","paralysis","flammable"][r.below(3)];r.below(12);gas };
         match kind {
+            TRAP_DOOR=>{
+                let shore=self.shore.as_ref()?;
+                let room_floor:Cells=free.iter().copied()
+                    .filter(|p|shore.tiles.get(p).is_some_and(|&t|safe(t))).collect();
+                let mut candidates:Vec<_>=room_floor.iter().copied().collect();
+                rng.shuffle(&mut candidates);
+                let mut levers:Vec<_>=room_floor.iter().flat_map(|&face|neighbors(face)
+                    .into_iter().filter(|&p|geometry::inner(p)&&rock(&p)&&!shore.protects(&p)
+                        &&!shore.tiles.contains_key(&p)).map(move|p|(p,face))).collect();
+                rng.shuffle(&mut levers);
+                for p in candidates {
+                    let patch=Cells::from([p,add(p,(1,0)),add(p,(0,1)),add(p,(1,1))]);
+                    if !patch.is_subset(&room_floor)||!self.keeps_exits(i,&patch){continue;}
+                    let walkable:Cells=room.tiles.iter().copied().filter(|p|
+                        !patch.contains(p)&&!self.actors.contains_key(p)
+                        &&self.paint.get(p).or_else(||shore.tiles.get(p)).is_some_and(|&t|
+                            !super::lakes::blocked(t)&&t!="deep water")).collect();
+                    let origin=self.by_room[i].iter().map(|q|self.f.mouths[q])
+                        .find(|q|walkable.contains(q)).or_else(||walkable.first().copied())?;
+                    let distance=geometry::distances(&walkable,origin);
+                    if let Some(&(lever,_))=levers.iter().find(|(_,face)|distance[pos(*face)]>=0) {
+                        return Some(Feature{trap_lever:Some(lever),..new(paint(&patch,kind),p)});
+                    }
+                }
+                None
+            },
             CAGE=>{
                 let roster=super::hordes::cage_candidates(self.f.depth);
                 if roster.is_empty(){return None;}
@@ -687,6 +716,7 @@ impl Features<'_>{
         }
         self.fixed.extend(f.blizzard.iter().copied());
         self.fixed.extend(f.river_caps.iter().copied());
+        self.fixed.extend(f.trap_lever);
         if f.kind=="shifting pit" {self.fixed.extend(std::iter::once(f.anchor).chain(neighbors(f.anchor)));}
         if let Some((lever,grate))=f.cage {
             // Keep later wall carving away from the seals, lever and approach.
@@ -712,7 +742,7 @@ impl Features<'_>{
 pub(super) fn decorate(f:Floor)->Option<Terrain>{decorate_with_everdark(f,false,false)}
 
 pub(super) fn decorate_with_everdark(f:Floor,teeth_disks:bool,everdark:bool)->Option<Terrain>{
-    decorate_inner(f,teeth_disks,everdark,None,false,false,false,false,false,false,false,false,false,false,None,false)
+    decorate_inner(f,teeth_disks,everdark,None,false,false,false,false,false,false,false,false,false,false,None,false,false)
 }
 pub(super) fn bare(floor:Floor)->Option<Terrain>{
     let extra=BTreeMap::new();
@@ -720,10 +750,10 @@ pub(super) fn bare(floor:Floor)->Option<Terrain>{
     Some(Terrain{floor,control,extra,features:vec![],waterfalls:vec![],goal:vec![],blank:BTreeSet::new(),graph:vec![],
         kept_free:Cells::new(),removed_doors:Cells::new(),paint:BTreeMap::new(),actors:BTreeMap::new(),milestone:None})
 }
-pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool)->Option<Terrain>{
-    decorate_inner(f,teeth_disks,true,Some(shore),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides)
+pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool)->Option<Terrain>{
+    decorate_inner(f,teeth_disks,true,Some(shore),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides,trap_doors)
 }
-fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool)->Option<Terrain>{
+fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool)->Option<Terrain>{
     let mut rng=Random::from_str(&format!("{}:{}:meaningful-terrain",f.seed,f.depth));
     let (graph,by_room,chains)=geometry(&f);
     let goal:Vec<_>=f.biomes.iter().map(|_|1+rng.below(2)).collect();
@@ -737,7 +767,7 @@ fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>
     if let Some(z)=&shore {fixed.extend(z.waterline.keys().chain(z.diagonal_repairs.keys()).copied());}
     let mut s=Features{f:&f,shore,features:vec![],blank:BTreeSet::new(),graph,by_room,chains,fixed,
         removed_doors:Cells::new(),paint:BTreeMap::new(),extra:BTreeMap::new(),actors:BTreeMap::new(),
-        used:BTreeSet::new(),waterfall_rooms:BTreeSet::new(),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides,blizzard_shapes:Default::default(),waterfall_exits,count:vec![0;goal.len()],goal,milestone:None};
+        used:BTreeSet::new(),waterfall_rooms:BTreeSet::new(),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides,trap_doors,blizzard_shapes:Default::default(),waterfall_exits,count:vec![0;goal.len()],goal,milestone:None};
     let mut order:Vec<_>=(0..f.biomes.len()).collect();
     rng.shuffle(&mut order);
     for _ in 0..2{
@@ -1091,7 +1121,7 @@ fn ground_arms_generation_respects_real_post_lake_placement(){
         for seed in 260..350{
             let Some(f)=biomes::build(seed,26,Some(vec![b;3]))else{continue;};
             let Some(base)=bare(f).and_then(|t|super::lakes::install_before_doors(t,true,true))else{continue;};
-            let Some(z)=super::lakes::finish_features_with_puddles(base,true,true,true,true,true,false,false,false,false,true,false,None,false)else{continue;};
+            let Some(z)=super::lakes::finish_features_with_puddles(base,true,true,true,true,true,false,false,false,false,true,false,None,false,false)else{continue;};
             for arms in z.terrain.features.iter().filter(|f|f.kind==GROUND_ARMS){
                 found=true;
                 let area=arms.tiles.len();
@@ -1154,7 +1184,7 @@ fn tongue_slides_use_native_river_shapes_in_each_authored_biome() {
         let target=10+n as usize%3;
         let Some(f)=biomes::build(n as u64,depth,Some(vec![target;3]))else{continue;};
         let Some(z)=bare(f).and_then(|m|super::lakes::install_current(m,true))
-            .and_then(|m|super::lakes::finish_features_with_puddles(m,true,true,true,true,true,true,true,true,true,true,true,Some(10),true))else{continue;};
+            .and_then(|m|super::lakes::finish_features_with_puddles(m,true,true,true,true,true,true,true,true,true,true,true,Some(10),true,false))else{continue;};
         for f in z.terrain.features.iter().filter(|f|f.kind==TONGUE_SLIDE){
             let biome=z.terrain.floor.biomes[z.terrain.floor.rooms[f.rooms[0]].part];
             assert!(matches!(biome,10..=12));
@@ -1170,4 +1200,28 @@ fn tongue_slides_use_native_river_shapes_in_each_authored_biome() {
         if seen.len()==3{return;}
     }
     panic!("Tongue Slide did not generate in each biome: {seen:?}");
+}
+
+#[test]
+fn trap_door_rooms_generate_in_dungeon_and_rlyeh() {
+    let mut seen=BTreeSet::new();
+    for n in 0..64 {
+        let target=if n%2==0 {0} else {12};
+        let Some(layout)=biomes::build(n,18,Some(vec![target;3])) else{continue;};
+        let Some(terrain)=bare(layout).and_then(|m|super::lakes::install_current(m,true))
+            .and_then(|m|super::lakes::finish_features_with_puddles(m,true,true,true,true,true,
+                true,true,true,true,true,true,Some(10),true,true)) else{continue;};
+        for feature in terrain.terrain.features.iter().filter(|f|f.kind==TRAP_DOOR) {
+            let room=&terrain.terrain.floor.rooms[feature.rooms[0]];
+            assert_eq!(terrain.terrain.floor.biomes[room.part],target);
+            let lever=feature.trap_lever.unwrap();
+            assert!(!terrain.tiles.contains_key(&lever));
+            assert_eq!(feature.tiles.len(),4);
+            assert!(feature.tiles.keys().all(|p|room.tiles.contains(p)&&terrain.tiles.get(p)==Some(&TRAP_DOOR)));
+            assert!(neighbors(lever).into_iter().any(|p|room.tiles.contains(&p)&&!feature.tiles.contains_key(&p)));
+            seen.insert(target);
+        }
+        if seen.len()==2 {break;}
+    }
+    assert_eq!(seen,BTreeSet::from([0,12]));
 }

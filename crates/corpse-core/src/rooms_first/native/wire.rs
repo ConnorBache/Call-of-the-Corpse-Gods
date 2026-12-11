@@ -174,11 +174,11 @@ pub(super) fn prepare_with_terrain_options(seed:&str,terrain_seed:&str,depth:u32
     prepare_with_shifting(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,false)
 }
 pub(super) fn prepare_with_shifting(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool)->Option<Prepared>{
-    prepare_with_puddles(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false,None,false,false)
+    prepare_with_puddles(seed,terrain_seed,depth,anchor,first,extras,teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,false,false,false,false,false,false,None,false,false,false)
 }
-pub(super) fn prepare_with_puddles(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,loot_pacing:bool,tongue_slides:bool)->Option<Prepared>{
+pub(super) fn prepare_with_puddles(seed:&str,terrain_seed:&str,depth:u32,anchor:Option<Point>,first:Option<u32>,extras:&[Value],teeth_disks:bool,everdark:bool,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,loot_pacing:bool,tongue_slides:bool,trap_doors:bool)->Option<Prepared>{
     let mut primary=None;
-    let (stairs,_inner_attempt)=stairs::generate_with_puddles(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides,|s|match objectives::primary(s){
+    let (stairs,_inner_attempt)=stairs::generate_with_puddles(terrain_seed,depth,anchor,&Cells::new(),teeth_disks,everdark,waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides,trap_doors,|s|match objectives::primary(s){
         Ok(obj)=>{primary=obj;true}
         Err(())=>false,
     })?;
@@ -192,6 +192,15 @@ pub(super) fn prepare_with_puddles(seed:&str,terrain_seed:&str,depth:u32,anchor:
             || stairs.tile_at(feature.anchor)!="chiseled stone" || stairs.tile_at(grate)!="grate"
             || stairs.tile_at(lever)!="wall"{return None;}
         occupied.extend([feature.anchor,lever,grate]);
+    }
+    for feature in stairs.terrain().features.iter().filter(|f|f.trap_lever.is_some()) {
+        let lever=feature.trap_lever.unwrap();
+        if stairs.tile_at(lever)!="wall" || occupied.contains(&lever)
+            || feature.tiles.keys().any(|p|occupied.contains(p)||stairs.tile_at(*p)!=super::features::TRAP_DOOR) {
+            return None;
+        }
+        occupied.insert(lever);
+        occupied.extend(feature.tiles.keys().copied());
     }
     let (sphinx,sphinx_first_depth)=objectives::sphinx(&stairs,seed,first,&occupied);
     if let Some(z)=&sphinx {occupied.extend([z.door,z.ring_at]);}
@@ -316,6 +325,12 @@ pub(super) fn express(pre:&Prepared,outer_attempt:usize,extras:&[Value],mut mobs
     });
     let cages:Vec<_>=m.features.iter().filter_map(|f|f.cage.map(|(lever,grate)|(lever,grate))).collect();
     if !cages.is_empty(){output["cages"]=json!(cages);}
+    let traps:Vec<_>=m.features.iter().filter_map(|f|f.trap_lever.map(|lever|{
+        let mut cells:Vec<_>=f.tiles.keys().copied().map(pos).collect();
+        cells.sort_unstable();
+        (pos(lever),cells)
+    })).collect();
+    if !traps.is_empty(){output["trap_doors"]=json!(traps);}
     if !pre.waterfalls.is_empty(){ output["waterfalls"]=json!(pre.waterfalls); }
     let blizzards: BTreeSet<_> = m.features.iter().flat_map(|f| f.blizzard.iter().copied())
         .filter(|p| !pre.occupied.contains(p) && !stairs.reserved.contains(p)
