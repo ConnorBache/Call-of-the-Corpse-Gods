@@ -79,15 +79,38 @@ fn paint_dr(p:&mut Painter,amount:u64,shield:Option<bool>,x:i32,y:i32,w:i32,h:i3
     centered(p,&text,left,y+1,inner,8,INK);
 }
 
+const REACTION_GREEN: [u8; 3] = [100, 255, 114];
+const REACTION_ORANGE: [u8; 3] = [255, 155, 56];
+const REACTION_SPACING: i32 = 9;
+
+// O(capacity), at most three 7px circles. Fill encodes remaining charges;
+// color distinguishes an armed reaction from an inactive or depleted one.
+fn paint_reactions(p: &mut Painter, ready: u8, capacity: u8, armed: bool, r: crate::modal_ui::Rect) {
+    let crate::modal_ui::Rect(x, y, w, h) = r;
+    for i in 0..capacity {
+        let cx = x + w - 5 - i32::from(capacity - 1 - i) * REACTION_SPACING;
+        let cy = y + h / 2;
+        let filled = i < ready;
+        let color = if filled && armed { REACTION_GREEN } else { REACTION_ORANGE };
+        for dy in -3i32..=3 {
+            for dx in -3i32..=3 {
+                let q = dx * dx + dy * dy;
+                if q <= 9 && (filled || q >= 5) {
+                    p.rect(cx + dx, cy + dy, 1, 1, color);
+                }
+            }
+        }
+    }
+}
+
 pub fn paint(p:&mut Painter,value:CustomIndicator,x:i32,y:i32,width:i32) {
     match value {
         CustomIndicator::Nightmares{count,until}=>{
             paint_nightmare_boxes(p,count,until,x,y,width,19);
         }
-        CustomIndicator::Reactions(count)=>{
-            p.rect(x,y,30,21,[218,173,53]);
-            p.border(x,y,30,21,[255,219,113]);
-            centered(p,&count.to_string(),x,y+3,30,12,[30,23,13]);
+        CustomIndicator::Reactions { ready, capacity, armed } => {
+            paint_reactions(p, ready, capacity, armed,
+                crate::modal_ui::Rect(x, y, crate::game_hud::REACTION_PIPS_WIDTH.min(width), 21));
         }
         CustomIndicator::FutureFloors{used,maximum,current}=>{
             paint_full_future(p,used,maximum,current,crate::modal_ui::Rect(x,y,width,0));
@@ -138,7 +161,10 @@ pub fn paint_compact(p:&mut Painter,value:CustomIndicator,r:crate::modal_ui::Rec
             paint_nightmare_boxes(p,count,until,x,y,w,h);
             return;
         },
-        CustomIndicator::Reactions(n)=>(n.to_string(),[77,65,33],[255,219,113]),
+        CustomIndicator::Reactions { ready, capacity, armed } => {
+            paint_reactions(p, ready, capacity, armed, r);
+            return;
+        },
         CustomIndicator::Rescue(ready)|CustomIndicator::Future(ready)=>(if ready{"Ready"}else{"Spent"}.into(),[40,64,105],[126,171,255]),
         CustomIndicator::RagelightCost(bits)=>(ragelight_label(bits),RAGELIGHT_FILL,RAGELIGHT_OUTLINE),
         CustomIndicator::FutureFloors{used,maximum,current}=>{
@@ -245,21 +271,61 @@ mod tests {
         }
     }
     #[test]
-    fn custom_indicators_use_serialized_values_and_acquisition_order() {
+    fn custom_indicators_use_serialized_values_on_each_reaction_row() {
         let mut r=room();let before=r.clone();let v=crate::ability_ui::visible_abilities(&r);
         assert_eq!(v[0].name,"Nightmare");
         assert_eq!(v[0].id,IDS[0]);
         assert_eq!(v[0].indicator,Some(CustomIndicator::Nightmares{count:3,until:43}));
-        assert_eq!(v[1].indicator,Some(CustomIndicator::Reactions(2)));assert_eq!(v[2].indicator,None);
+        let armed = Some(CustomIndicator::Reactions { ready: 2, capacity: 2, armed: true });
+        assert_eq!(v[1].indicator, armed);
+        assert_eq!(v[2].indicator, armed);
         assert_eq!(v[3].indicator,Some(CustomIndicator::Rescue(true)));
         assert_eq!(v[4].indicator,Some(CustomIndicator::Blood{count:12,progress:27}));assert!(r==before);
         r.player.abilities.swap(1,2);
-        assert_eq!(crate::ability_ui::observe(&r,IDS[2]).indicator,Some(CustomIndicator::Reactions(2)));
-        assert_eq!(crate::ability_ui::observe(&r,IDS[1]).indicator,None);
+        assert_eq!(crate::ability_ui::observe(&r,IDS[2]).indicator,armed);
+        assert_eq!(crate::ability_ui::observe(&r,IDS[1]).indicator,armed);
         r.player.conditions.insert("pelianUsed".into(),1.);
         assert_eq!(crate::ability_ui::observe(&r,IDS[3]).indicator,Some(CustomIndicator::Rescue(false)));
         r.player.abilities.insert(0,"isheilah-missed-me".into());
         assert_eq!(crate::ability_ui::observe(&r,"isheilah-missed-me").indicator,None);
+        r.simulation_revision = 51.0.into();
+        assert_eq!(crate::ability_ui::observe(&r,"isheilah-missed-me").indicator,
+            Some(CustomIndicator::Reactions { ready: 2, capacity: 3, armed: false }));
+    }
+
+    #[test]
+    fn reaction_circles_share_pool_and_show_ready_disabled_and_spent_in_hud() {
+        use crate::game_hud::{right_slot, divine_name_width, ABILITY_LABEL_SIZE};
+        let mut r = room();
+        r.status = "playing".into();
+        r.player.abilities = vec![IDS[1].into(), IDS[2].into()];
+        r.player.active = vec![IDS[1].into()];
+        r.player.reactions = 1.0.into();
+        let mut full = Painter::new();
+        full.try_resize(1920, 1080).unwrap();
+        full.set_responsive_canvas(true);
+        let v = crate::observe::observe_with_profile(&r, &full.profile);
+        full.game_at(&v, "", false, 0.);
+        let pixel = |x, y| {
+            let cell = full.logical_damage_rect(x, y, 1, 1).unwrap();
+            let i = (cell.y as usize * full.width + cell.x as usize) * 4;
+            [full.pixels[i], full.pixels[i + 1], full.pixels[i + 2]]
+        };
+        for (id, filled_color, armed) in [(IDS[1], REACTION_GREEN, true), (IDS[2], REACTION_ORANGE, false)] {
+            let i = v.abilities.iter().position(|a| a.id == id).unwrap();
+            let ability = &v.abilities[i];
+            assert_eq!(ability.indicator, Some(CustomIndicator::Reactions { ready: 1, capacity: 2, armed }));
+            let row = full.game_ability_rect(i);
+            assert!(resource_ui::text_width(&full, &ability.name, ABILITY_LABEL_SIZE)
+                <= divine_name_width(ability, row.2));
+            let slot = right_slot(row);
+            let right = slot.0 + slot.2;
+            let y = slot.1 + slot.3 / 2;
+            assert_eq!(pixel(right - 5 - REACTION_SPACING, y), filled_color);
+            assert_eq!(pixel(right - 5 - 3, y), REACTION_ORANGE);
+            assert_ne!(pixel(right - 5, y), REACTION_ORANGE);
+        }
+        save(&full, "reaction-circles");
     }
 
     #[test]

@@ -44,7 +44,7 @@ pub fn god_color(id: usize) -> Rgb {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CustomIndicator {
     Nightmares { count: u64, until: u64 },
-    Reactions(u64),
+    Reactions { ready: u8, capacity: u8, armed: bool },
     Rescue(bool),
     /// Raw cost bits retain equality for HUD damage tracking without truncating energy.
     RagelightCost(u64),
@@ -448,12 +448,10 @@ fn observe_with_forecast(r:&Run,id:&str,forecast:&corpse_core::abilities::Upkeep
         row.fortunes=Some((count,until));
     }
     if id=="morae-all-seeing-eyes" {row.description="Spend 30 energy to reveal the entire current floor, including enemies and contents, until your next turn.".into();}
-    // Serialized ability order is acquisition order; only the first reaction
-    // power owns the shared pool display. Never confuse modern Hanged with it.
-    let first_reaction = r.player.abilities.iter().find(|a| {
-        matches!(a.as_str(), "isheilah-quick-hand" | "isheilah-are-you-sure-about-that")
-            || (a.as_str()=="isheilah-missed-me" && !corpse_core::hanged::enabled(r.simulation_revision.value_or(29.)))
-    });
+    let revision = r.simulation_revision.value_or(29.);
+    let uses_reactions = r.player.abilities.iter().any(|owned| owned == id)
+        && (matches!(id, corpse_core::divine_reactions::QUICK_HAND | corpse_core::divine_reactions::DEFLECT)
+            || (id == corpse_core::hanged::ID && !corpse_core::hanged::enabled(revision)));
     row.indicator = match id {
         "pelian-never-surrender" if corpse_core::divine_combat::dr_rules_current(r) =>
             Some(CustomIndicator::SurrenderShield { amount: corpse_core::divine_reactions::surrender_dr(r,&r.player,0.) as u64, active: row.active }),
@@ -475,7 +473,15 @@ fn observe_with_forecast(r:&Run,id:&str,forecast:&corpse_core::abilities::Upkeep
             count:r.player.blood.value_or(0.).max(0.) as u64,
             progress:r.player.damage_bank.value_or(0.).max(0.).round() as u64,
         }),
-        _ if first_reaction.is_some_and(|first| first==id) => Some(CustomIndicator::Reactions(r.player.reactions.value_or(0.).max(0.) as u64)),
+        _ if uses_reactions => {
+            let capacity = corpse_core::engine::max_reactions_for_revision(revision, &r.player) as u8;
+            let ready = r.player.reactions.value_or(0.).clamp(0., f64::from(capacity)) as u8;
+            Some(CustomIndicator::Reactions {
+                ready,
+                capacity,
+                armed: corpse_core::abilities::endpoint_active(r, &r.player, id),
+            })
+        },
         _ => None,
     };
     row.name=display_text(&row.name).into_owned();
