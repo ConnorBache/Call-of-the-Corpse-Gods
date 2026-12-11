@@ -229,6 +229,11 @@ pub fn observed_hazards_with_context(
             })
             .into();
     }
+    if let Some((glyph,color,name,description))=crate::cleansing_rooms::fixture_at(f,at) {
+        out.feature=crate::HazardSnapshotFeature {
+            glyph:glyph.into(),color:color.into(),name:name.into(),description:description.into()
+        }.into();
+    }
     if let Some(e) = f.godbeast_event.as_ref() {
         let x = (at % width) as f64;
         let y = (at / width) as f64;

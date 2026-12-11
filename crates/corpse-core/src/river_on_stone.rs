@@ -68,6 +68,7 @@ fn eligible(f: &Floor, at: usize) -> bool {
 pub fn wall_health(r: &Run, f: &Floor, at: usize) -> Option<u16> {
     (owned(r) && eligible(f,at)
         && !crate::trap_doors::lever_at(f,at)
+        && !crate::cleansing_rooms::lever_at(f,at)
         && !(r.rooms_first_trap_doors_birth.value_or(false) && crate::godbeast_interactions::wall_lever_at(f,at)))
         .then(|| f.river_wall_hp.as_ref()
         .and_then(|v|v.get(&at)).copied().unwrap_or(HP))

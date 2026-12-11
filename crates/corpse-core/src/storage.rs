@@ -266,6 +266,9 @@ pub fn validate(run: &Run) -> Result<()> {
         && run.rooms_first_everdark_birth == crate::Field::Value(true)) {
         return Err(StorageError("Invalid Man Eating Plant grove generation policy".into()));
     }
+    if !run.rooms_first_cleansing_birth.is_missing() && !(run.rooms_first_cleansing_birth == crate::Field::Value(true) && run.rooms_first_trap_doors_birth.value_or(false)) {
+        return Err(StorageError("Invalid Cleansing Room generation policy".into()));
+    }
     if !run.rooms_first_trap_doors_birth.is_missing() && !(run.rooms_first_trap_doors_birth == crate::Field::Value(true) && run.rooms_first_tongue_slides_birth.value_or(false)) {
         return Err(StorageError("Invalid Trap Door generation policy".into()));
     }

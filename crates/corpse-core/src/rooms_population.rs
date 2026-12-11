@@ -428,6 +428,12 @@ pub(crate) fn install_classified(r: &mut Run, f: &mut Floor, payload: &Value) ->
             blocked.extend(crate::generation::cardinal_neighbors(lever,f.width(),f.height()));
         }
     }
+    for at in crate::cleansing_rooms::fixtures(f) {
+        blocked.insert(at);
+        if crate::cleansing_rooms::lever_at(f,at) {
+            blocked.extend(crate::generation::cardinal_neighbors(at,f.width(),f.height()));
+        }
+    }
     install_godbeast(r,f,&mut actors,&mut ground,&mut blocked)?;
     install_nest(r,f,&rooms,&partitions,&mut actors,&mut ground,&blocked)?;
     if r.rooms_first_shifting_pits_birth.value_or(false) {

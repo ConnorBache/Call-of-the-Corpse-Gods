@@ -126,6 +126,7 @@ pub(super) struct Feature{
     /// Wall-mounted lever and the one grate that seals the recess.
     pub cage:Option<(Point,Point)>,
     pub trap_lever:Option<Point>,
+    pub cleansing:Option<(crate::cleansing_rooms::Kind,Point,Option<Point>,usize)>,
     pub plants:Cells,
     pub garrison:Vec<(Point,&'static str)>,
     pub vent:Option<Vent>,
@@ -300,7 +301,7 @@ struct Features<'a>{
     blizzards:bool,
     shifting_pits:bool,
     puddles:bool,
-    outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool,
+    outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool,cleansing:bool,
     blizzard_shapes:std::cell::OnceCell<Vec<super::lakes::Blob>>,
     waterfall_exits:Cells,
     count:Vec<usize>,
@@ -312,6 +313,7 @@ impl Features<'_>{
     fn options(&self,i:usize,everdark:bool)->Vec<&'static str>{
         let biome=self.biome(i);
         let mut list=options(biome).to_vec();
+        if self.cleansing {list.extend(crate::cleansing_rooms::kinds(biome).iter().map(|k|k.label()));}
         if self.trap_doors && matches!(biome,0|12) {list.push(TRAP_DOOR);}
         if self.caged_monsters && biome==0 && self.f.depth<=35 {list.push(CAGE);}
         if everdark && matches!(biome,10|13) {
@@ -408,6 +410,49 @@ impl Features<'_>{
         let pick=|xs:&Cells,r:&mut Random|xs.iter().nth(r.below(xs.len())).copied().unwrap();
         let gas_roll=|r:&mut Random|{ let gas=["caustic","paralysis","flammable"][r.below(3)];r.below(12);gas };
         match kind {
+            name if crate::cleansing_rooms::Kind::from_label(name).is_some() => {
+                let kind=crate::cleansing_rooms::Kind::from_label(name)?;
+                let shore=self.shore.as_ref()?;
+                let room_floor:Cells=free.iter().copied().filter(|p|
+                    shore.tiles.get(p).is_some_and(|&t|safe(t))).collect();
+                let wall=|p:Point| geometry::inner(p)&&rock(&p)&&!shore.protects(&p)
+                    &&!shore.tiles.contains_key(&p);
+                let mut corners:Vec<_>=room_floor.iter().copied().filter(|&p|{
+                    let n=neighbors(p);
+                    (0..4).any(|d|wall(n[d])&&wall(n[(d+1)%4]))
+                }).collect();
+                rng.shuffle(&mut corners);
+                let mut switches:Vec<_>=room_floor.iter().flat_map(|&face|neighbors(face)
+                    .into_iter().filter(|&p|wall(p)).map(move |p|(p,face))).collect();
+                rng.shuffle(&mut switches);
+                for source in corners {
+                    let mut fires:Vec<Option<Point>>=if kind==crate::cleansing_rooms::Kind::Fire {
+                        room_floor.iter().copied().filter(|&p|geometry::l1(p,source)>=2).map(Some).collect()
+                    }else{vec![None]};
+                    rng.shuffle(&mut fires);
+                    for ignition in fires.into_iter().take(12) {
+                        let mut hazard:Cells=ignition.into_iter().collect();
+                        if kind==crate::cleansing_rooms::Kind::Acid {hazard.insert(source);}
+                        if !self.keeps_exits(i,&hazard){continue;}
+                        let tiles:Cells=room.tiles.iter().copied().filter(|p|!hazard.contains(p)
+                            && !self.actors.contains_key(p)
+                            && self.paint.get(p).or_else(||shore.tiles.get(p)).is_some_and(|&t|
+                                !super::lakes::blocked(t)&&t!="deep water")).collect();
+                        let start=self.by_room[i].iter().map(|m|self.f.mouths[m])
+                            .find(|p|tiles.contains(p)).or_else(||tiles.first().copied());
+                        let Some(start)=start else{continue;};
+                        let distance=geometry::distances(&tiles,start);
+                        let Some(&(lever,_))=switches.iter().find(|(_,face)|*face!=source&&distance[pos(*face)]>=0)
+                            else{continue;};
+                        if !neighbors(source).iter().any(|q|distance[pos(*q)]>=0){continue;}
+                        let mut paint=BTreeMap::from([(source,kind.source_tile())]);
+                        if let Some(p)=ignition{paint.insert(p,"cleansing brazier");}
+                        return Some(Feature{trap_lever:Some(lever),
+                            cleansing:Some((kind,source,ignition,room.tiles.len())),..new(paint,source)});
+                    }
+                }
+                None
+            },
             TRAP_DOOR=>{
                 let shore=self.shore.as_ref()?;
                 let room_floor:Cells=free.iter().copied()
@@ -742,7 +787,7 @@ impl Features<'_>{
 pub(super) fn decorate(f:Floor)->Option<Terrain>{decorate_with_everdark(f,false,false)}
 
 pub(super) fn decorate_with_everdark(f:Floor,teeth_disks:bool,everdark:bool)->Option<Terrain>{
-    decorate_inner(f,teeth_disks,everdark,None,false,false,false,false,false,false,false,false,false,false,None,false,false)
+    decorate_inner(f,teeth_disks,everdark,None,false,false,false,false,false,false,false,false,false,false,None,false,false,false)
 }
 pub(super) fn bare(floor:Floor)->Option<Terrain>{
     let extra=BTreeMap::new();
@@ -750,10 +795,10 @@ pub(super) fn bare(floor:Floor)->Option<Terrain>{
     Some(Terrain{floor,control,extra,features:vec![],waterfalls:vec![],goal:vec![],blank:BTreeSet::new(),graph:vec![],
         kept_free:Cells::new(),removed_doors:Cells::new(),paint:BTreeMap::new(),actors:BTreeMap::new(),milestone:None})
 }
-pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool)->Option<Terrain>{
-    decorate_inner(f,teeth_disks,true,Some(shore),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides,trap_doors)
+pub(super) fn decorate_on_lakes(f:Floor,teeth_disks:bool,shore:Shore<'_>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool,cleansing:bool)->Option<Terrain>{
+    decorate_inner(f,teeth_disks,true,Some(shore),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides,trap_doors,cleansing)
 }
-fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool)->Option<Terrain>{
+fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>,waterfall_slots:bool,plant_groves:bool,blizzards:bool,shifting_pits:bool,puddles:bool,outposts:bool,corn_outposts:bool,pale_outposts:bool,bee_outposts:bool,caged_monsters:bool,coven_from:Option<u32>,tongue_slides:bool,trap_doors:bool,cleansing:bool)->Option<Terrain>{
     let mut rng=Random::from_str(&format!("{}:{}:meaningful-terrain",f.seed,f.depth));
     let (graph,by_room,chains)=geometry(&f);
     let goal:Vec<_>=f.biomes.iter().map(|_|1+rng.below(2)).collect();
@@ -767,7 +812,7 @@ fn decorate_inner(f:Floor,teeth_disks:bool,everdark:bool,shore:Option<Shore<'_>>
     if let Some(z)=&shore {fixed.extend(z.waterline.keys().chain(z.diagonal_repairs.keys()).copied());}
     let mut s=Features{f:&f,shore,features:vec![],blank:BTreeSet::new(),graph,by_room,chains,fixed,
         removed_doors:Cells::new(),paint:BTreeMap::new(),extra:BTreeMap::new(),actors:BTreeMap::new(),
-        used:BTreeSet::new(),waterfall_rooms:BTreeSet::new(),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides,trap_doors,blizzard_shapes:Default::default(),waterfall_exits,count:vec![0;goal.len()],goal,milestone:None};
+        used:BTreeSet::new(),waterfall_rooms:BTreeSet::new(),waterfall_slots,plant_groves,blizzards,shifting_pits,puddles,outposts,corn_outposts,pale_outposts,bee_outposts,caged_monsters,coven_from,tongue_slides,trap_doors,cleansing,blizzard_shapes:Default::default(),waterfall_exits,count:vec![0;goal.len()],goal,milestone:None};
     let mut order:Vec<_>=(0..f.biomes.len()).collect();
     rng.shuffle(&mut order);
     for _ in 0..2{
@@ -1121,7 +1166,7 @@ fn ground_arms_generation_respects_real_post_lake_placement(){
         for seed in 260..350{
             let Some(f)=biomes::build(seed,26,Some(vec![b;3]))else{continue;};
             let Some(base)=bare(f).and_then(|t|super::lakes::install_before_doors(t,true,true))else{continue;};
-            let Some(z)=super::lakes::finish_features_with_puddles(base,true,true,true,true,true,false,false,false,false,true,false,None,false,false)else{continue;};
+            let Some(z)=super::lakes::finish_features_with_puddles(base,true,true,true,true,true,false,false,false,false,true,false,None,false,false,false)else{continue;};
             for arms in z.terrain.features.iter().filter(|f|f.kind==GROUND_ARMS){
                 found=true;
                 let area=arms.tiles.len();
@@ -1184,7 +1229,7 @@ fn tongue_slides_use_native_river_shapes_in_each_authored_biome() {
         let target=10+n as usize%3;
         let Some(f)=biomes::build(n as u64,depth,Some(vec![target;3]))else{continue;};
         let Some(z)=bare(f).and_then(|m|super::lakes::install_current(m,true))
-            .and_then(|m|super::lakes::finish_features_with_puddles(m,true,true,true,true,true,true,true,true,true,true,true,Some(10),true,false))else{continue;};
+            .and_then(|m|super::lakes::finish_features_with_puddles(m,true,true,true,true,true,true,true,true,true,true,true,Some(10),true,false,false))else{continue;};
         for f in z.terrain.features.iter().filter(|f|f.kind==TONGUE_SLIDE){
             let biome=z.terrain.floor.biomes[z.terrain.floor.rooms[f.rooms[0]].part];
             assert!(matches!(biome,10..=12));
@@ -1210,7 +1255,7 @@ fn trap_door_rooms_generate_in_dungeon_and_rlyeh() {
         let Some(layout)=biomes::build(n,18,Some(vec![target;3])) else{continue;};
         let Some(terrain)=bare(layout).and_then(|m|super::lakes::install_current(m,true))
             .and_then(|m|super::lakes::finish_features_with_puddles(m,true,true,true,true,true,
-                true,true,true,true,true,true,Some(10),true,true)) else{continue;};
+                true,true,true,true,true,true,Some(10),true,true,false)) else{continue;};
         for feature in terrain.terrain.features.iter().filter(|f|f.kind==TRAP_DOOR) {
             let room=&terrain.terrain.floor.rooms[feature.rooms[0]];
             assert_eq!(terrain.terrain.floor.biomes[room.part],target);
@@ -1224,4 +1269,37 @@ fn trap_door_rooms_generate_in_dungeon_and_rlyeh() {
         if seen.len()==2 {break;}
     }
     assert_eq!(seen,BTreeSet::from([0,12]));
+}
+
+#[test]
+fn cleansing_room_candidates_match_authored_biomes() {
+    use crate::cleansing_rooms::{kinds,Kind};
+    for biome in 0..14 {
+        assert_eq!(kinds(biome).contains(&Kind::Fire),matches!(biome,0|10..=13));
+        assert_eq!(kinds(biome).contains(&Kind::Acid),matches!(biome,10..=13));
+        assert_eq!(kinds(biome).contains(&Kind::Dark),matches!(biome,10|12|13));
+    }
+    for biome in [0,10,11,12,13] {
+        let mut observed=vec![];
+        for seed in 0..44 {
+            let Some(layout)=biomes::build(seed,25,Some(vec![biome;3])) else{continue;};
+            let Some(z)=bare(layout).and_then(|m|super::lakes::install_current(m,true))
+                .and_then(|m|super::lakes::finish_features_with_puddles(m,true,true,true,true,true,
+                    true,true,true,true,true,true,Some(10),true,true,true))else{continue;};
+            for f in &z.terrain.features {
+                if let Some((kind,source,ignition,area))=f.cleansing {
+                    assert!(kinds(biome).contains(&kind));
+                    let room=&z.terrain.floor.rooms[f.rooms[0]];
+                    assert_eq!(room.tiles.len(),area);
+                    assert!(room.tiles.contains(&source));
+                    assert!(f.trap_lever.is_some_and(|p|!z.tiles.contains_key(&p)));
+                    assert_eq!(ignition.is_some(),kind==Kind::Fire);
+                    assert!(ignition.is_none_or(|p|p!=source&&room.tiles.contains(&p)));
+                    if !observed.contains(&kind){observed.push(kind);}
+                }
+            }
+            if observed.len()==kinds(biome).len(){break;}
+        }
+        assert_eq!(observed.len(),kinds(biome).len(),"Missing kind for biome {biome}: {observed:?}");
+    }
 }
